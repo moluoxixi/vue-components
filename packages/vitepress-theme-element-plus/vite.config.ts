@@ -27,7 +27,7 @@ function injectBuiltThemeStyles(): Plugin {
       for (const output of Object.values(bundle)) {
         if (output.type !== 'chunk')
           continue
-          const cssPath = relative(dirname(output.fileName), cssAsset.fileName).replaceAll('\\', '/')
+        const cssPath = relative(dirname(output.fileName), cssAsset.fileName).replaceAll('\\', '/')
         const cssImport = cssPath.startsWith('.') ? cssPath : `./${cssPath}`
         output.code = output.code.replace(
           new RegExp(`Promise\\.resolve\\((["'])${themeStylesMarker}\\1\\)`, 'g'),
