@@ -149,9 +149,6 @@ catalogs:
     '@orama/orama':
       specifier: ^3.1.18
       version: 3.1.18
-    '@orama/plugin-data-persistence':
-      specifier: ^3.1.18
-      version: 3.1.18
     '@tanstack/vue-query':
       specifier: ^5.101.0
       version: 5.101.0
@@ -367,9 +364,6 @@ catalogs:
       specifier: ^3.0.5
       version: 3.0.5
   ui:
-    '@floating-ui/dom':
-      specifier: ^1.8.0
-      version: 1.8.0
     '@lucide/vue':
       specifier: ^1.28.0
       version: 1.28.0
@@ -453,6 +447,9 @@ importers:
       typescript:
         specifier: catalog:dev
         version: 5.9.3
+      vite:
+        specifier: catalog:dev
+        version: 6.4.2(@types/node@25.6.0)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.100.0)(terser@5.49.2)(yaml@2.9.0)
       vitest:
         specifier: catalog:dev
         version: 3.2.4(@types/debug@4.1.13)(@types/node@25.6.0)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@28.1.0(@noble/hashes@2.3.0))(lightningcss@1.32.0)(sass@1.100.0)(terser@5.49.2)(yaml@2.9.0)
@@ -1459,9 +1456,6 @@ importers:
       '@orama/orama':
         specifier: catalog:data
         version: 3.1.18
-      '@orama/plugin-data-persistence':
-        specifier: catalog:data
-        version: 3.1.18
       '@types/json-schema':
         specifier: catalog:type
         version: 7.0.15
@@ -1545,9 +1539,6 @@ importers:
 
   packages/components:
     dependencies:
-      '@floating-ui/dom':
-        specifier: catalog:ui
-        version: 1.8.0
       '@lucide/vue':
         specifier: catalog:ui
         version: 1.28.0(vue@3.5.33(typescript@5.9.3))

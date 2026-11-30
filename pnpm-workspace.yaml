@@ -123,7 +123,6 @@ catalogs:
     vite: ^7.3.1
   data:
     '@orama/orama': ^3.1.18
-    '@orama/plugin-data-persistence': ^3.1.18
     '@tanstack/vue-query': ^5.101.0
     vue-component-meta: 3.1.8
   dev:
@@ -173,7 +172,6 @@ catalogs:
   types:
     '@types/markdown-it-link-attributes': ^3.0.5
   ui:
-    '@floating-ui/dom': ^1.8.0
     '@lucide/vue': ^1.28.0
     '@tiptap/core': ^3.29.2
     '@tiptap/extension-placeholder': ^3.29.2

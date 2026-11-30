@@ -71,6 +71,7 @@
     "publint": "catalog:",
     "turbo": "catalog:",
     "typescript": "catalog:dev",
+    "vite": "catalog:dev",
     "vitest": "catalog:dev",
     "yaml": "catalog:"
   },
