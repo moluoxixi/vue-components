@@ -1,4 +1,3 @@
-import type { OutputAsset, OutputChunk } from 'rollup'
 import type { Plugin } from 'vite'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,7 +15,7 @@ function injectBuiltThemeStyles(): Plugin {
     name: 'moluoxixi-inject-built-theme-styles',
     enforce: 'post',
     generateBundle(_, bundle) {
-      const cssAsset = Object.values(bundle).find((output): output is OutputAsset => (
+      const cssAsset = Object.values(bundle).find((output): output is Extract<(typeof bundle)[string], { type: 'asset' }> => (
         output.type === 'asset' && output.fileName.endsWith('vitepress-theme-element-plus.css')
       ))
       if (!cssAsset)
@@ -28,10 +27,9 @@ function injectBuiltThemeStyles(): Plugin {
       for (const output of Object.values(bundle)) {
         if (output.type !== 'chunk')
           continue
-        const chunk = output as OutputChunk
-        const cssPath = relative(dirname(chunk.fileName), cssAsset.fileName).replaceAll('\\', '/')
+        const cssPath = relative(dirname(output.fileName), cssAsset.fileName).replaceAll('\\', '/')
         const cssImport = cssPath.startsWith('.') ? cssPath : `./${cssPath}`
-        chunk.code = chunk.code.replace(
+        output.code = output.code.replace(
           new RegExp(`Promise\\.resolve\\((["'])${themeStylesMarker}\\1\\)`, 'g'),
           () => {
             replacements += 1

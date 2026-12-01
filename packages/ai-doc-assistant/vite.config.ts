@@ -71,7 +71,6 @@ const config = {
         /^@ai-sdk\//,
         'ai',
         '@orama/orama',
-        '@orama/plugin-data-persistence',
         'vue-component-meta',
         'vue3-sfc-loader',
         'typescript',

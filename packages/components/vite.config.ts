@@ -55,7 +55,6 @@ export default defineConfig({
     rollupOptions: {
       external: [
         '@moluoxixi/hooks',
-        '@floating-ui/dom',
         /^@tiptap\//,
         'vue',
         'element-plus',
