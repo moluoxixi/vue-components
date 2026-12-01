@@ -118,7 +118,10 @@ describe('release workflow topology', () => {
     expect(releaseWorkflow).toContain('workflow_run:')
     expect(releaseWorkflow).toContain('- CI')
     expect(releaseWorkflow).toContain('github.event.workflow_run.conclusion == \'success\'')
-    expect(releaseWorkflow).toContain('contains(fromJSON(\'["push", "schedule", "workflow_dispatch"]\'), github.event.workflow_run.event)')
+    expect(releaseWorkflow).toContain('github.event.workflow_run.event == \'push\'')
+    expect(releaseWorkflow).not.toContain('schedule')
+    expect(releaseWorkflow).not.toContain('workflow_dispatch')
+    expect(Object.keys(parse(releaseWorkflow).on)).toEqual(['workflow_run'])
     expect(releaseWorkflow).toContain('github.event.workflow_run.head_branch == \'main\'')
     expect(releaseWorkflow).toContain('id: freshness')
     expect(releaseWorkflow).toContain('contents: write')
@@ -182,9 +185,12 @@ describe('release workflow topology', () => {
       expect(steps.find(step => step.name === name).if).toBe('steps.freshness.outputs.release == \'true\'')
   })
 
-  it.each([['release.yml', 'release'], ['pages.yml', 'build-pages']])(
-    'gates %s by successful same-repository main CI, never PR or failed CI',
-    (file, job) => {
+  it.each([
+    ['release.yml', 'release', ['push']],
+    ['pages.yml', 'build-pages', ['push', 'schedule', 'workflow_dispatch']],
+  ])(
+    'gates %s by its allowed CI events and successful same-repository main CI',
+    (file, job, allowedEvents) => {
       const workflow = parse(readFileSync(resolve(workflowDirectory, file), 'utf8'))
       // Evaluate the actual declarative job condition, not a duplicate policy.
       const github = {
@@ -203,7 +209,7 @@ describe('release workflow topology', () => {
       const allowed = () => runInNewContext(workflow.jobs[job].if, { github, contains: (values, value) => values.includes(value), fromJSON: JSON.parse })
       for (const event of ['push', 'schedule', 'workflow_dispatch']) {
         github.event.workflow_run.event = event
-        expect(allowed()).toBe(true)
+        expect(allowed()).toBe(allowedEvents.includes(event))
       }
       for (const event of ['pull_request', 'pull_request_target']) {
         github.event.workflow_run.event = event
@@ -224,6 +230,7 @@ describe('release workflow topology', () => {
       expect(allowed()).toBe(false)
       expect(workflow.on.workflow_dispatch).toBeUndefined()
       expect(Object.hasOwn(parse(ciWorkflow).on, 'workflow_dispatch')).toBe(true)
+      expect(parse(ciWorkflow).on.schedule).toBeDefined()
       github.ref = 'refs/heads/feature/example'
       expect(allowed()).toBe(false)
     },
@@ -265,7 +272,8 @@ describe('release workflow topology', () => {
         const successor = git('rev-parse', 'HEAD')
         git('update-ref', 'refs/remotes/origin/main', successor)
         expect(gate(verified)).toBe(`${output}=false`)
-        // A new manual/nightly CI can validate this successor and restore release.
+        // A newer CI run can validate this successor; the job-level event gate
+        // separately controls whether the run may publish or deploy.
         expect(gate(successor)).toBe(`${output}=true`)
         if (file === 'pages.yml') {
           git('checkout', '--detach', verified)
