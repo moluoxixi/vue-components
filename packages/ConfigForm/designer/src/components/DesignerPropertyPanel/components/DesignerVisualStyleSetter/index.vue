@@ -39,7 +39,23 @@ function commit(next: string | null | undefined): void {
 
 function commitOnEnter(event: Event): void {
   event.preventDefault()
-  ;(event.target as HTMLElement).blur()
+  const control = event.target as HTMLElement
+  control.blur()
+}
+
+function stepLength(event: Event): void {
+  if (!(event instanceof KeyboardEvent) || props.disabled || event.altKey || event.metaKey || event.ctrlKey)
+    return
+  const current = value.value?.trim() || '0'
+  const match = /^(-?(?:\d+(?:\.\d*)?|\.\d+))(px|%|em|rem|vw|vh)?$/.exec(current)
+  if (!match)
+    return
+  const magnitude = event.shiftKey ? 10 : 1
+  const direction = event.key === 'ArrowUp' ? 1 : -1
+  const next = Number(match[1]) + direction * magnitude
+  event.preventDefault()
+  const bounded = props.field.allowNegative ? next : Math.max(0, next)
+  commit(`${bounded}${match[2] ?? 'px'}`)
 }
 </script>
 
@@ -84,6 +100,8 @@ function commitOnEnter(event: Event): void {
         @update:model-value="!props.disabled && emit('update:modelValue', $event)"
         @change="commit"
         @keydown.enter="commitOnEnter"
+        @keydown.up="stepLength"
+        @keydown.down="stepLength"
       />
       <div v-else-if="props.field.control === 'color'" class="mx-config-form-designer__visual-color">
         <ElColorPicker

@@ -78,6 +78,8 @@ test('phone safe areas keep navigation, dialogs and source handoff inside the us
   const appBounds = await page.locator('.workbench-app').boundingBox()
   expect(appBounds!.y).toBe(47)
   expect(appBounds!.y + appBounds!.height).toBeCloseTo(810, 0)
+  const context = page.getByRole('group', { name: 'Current project and page', exact: true })
+  await fits(context.getByRole('button', { name: 'Element Plus profile form', exact: true }))
   await page.getByRole('button', { name: 'Handoff', exact: true }).click()
   const source = page.locator('.source-pane')
   await fits(source)

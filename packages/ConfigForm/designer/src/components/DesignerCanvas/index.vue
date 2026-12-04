@@ -65,6 +65,8 @@ const {
   spacePressed,
   updateCameraPan,
   zoomCamera,
+  zoomAt,
+  handleWheel,
 } = useDesignerCanvasCamera({
   breakpoint: () => props.breakpoint,
   cameraViewportRef,
@@ -187,7 +189,7 @@ const {
 
 const runtimeSlotScope = computed<DesignerRuntimeSlotScope>(() => ({
   breakpoint: props.breakpoint ?? 'desktop',
-  bridge: runtimeHostBridge,
+  bridge: { ...runtimeHostBridge, zoom: zoomAt },
   cameraScale: camera.scale,
   candidateId: candidateId.value,
   candidateUsesFallback: candidateUsesFallback.value,
@@ -427,8 +429,13 @@ onBeforeUnmount(() => {
       class="mx-config-form-designer__canvas-viewport"
       data-canvas-camera-viewport
       @scroll="updateCameraPan"
+      @wheel="handleWheel"
     >
       <div class="mx-config-form-designer__camera-sizer" :style="cameraSizerStyle">
+        <div v-if="props.frameName" class="mx-config-form-designer__artboard-label" aria-hidden="true">
+          <span>{{ props.frameName }}</span>
+          <span>{{ intrinsicFrameWidth }} px</span>
+        </div>
         <div
           ref="sheetRef"
           class="mx-config-form-designer__canvas-sheet mx-config-form-designer__runtime-surface"
@@ -444,7 +451,9 @@ onBeforeUnmount(() => {
           <slot name="runtime" v-bind="runtimeSlotScope" />
 
           <div v-if="showEmptyCanvas" :id="emptyCanvasDescriptionId" class="mx-config-form-designer__canvas-empty">
-            {{ locale.t('canvas.emptyGuide', 'Drag or click a component on the left to add a field') }}
+            <slot name="empty">
+              {{ locale.t('canvas.emptyGuide', 'Drag or click a component on the left to add a field') }}
+            </slot>
           </div>
 
           <DesignerCanvasOverlay

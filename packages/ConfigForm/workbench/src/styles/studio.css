@@ -7,7 +7,7 @@
 }
 
 .embedded-designer[data-workspace-mode='medium'] .mx-config-form-designer__workspace-panel.is-palette {
-  @apply w-84;
+  width: var(--designer-palette-width, 276px);
   max-width: calc(100% - 17.5rem);
 }
 

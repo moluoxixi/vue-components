@@ -3,9 +3,9 @@ import type { DesignerLocaleOptions } from '@moluoxixi/config-form-designer'
 import type { ProjectDocument, ProjectOperation, ProjectRepository, ReadonlyProjectDocument } from '@moluoxixi/config-form-model'
 import type { AssistantStatus, StudioEditProposal } from '@moluoxixi/config-form-studio/client'
 import type { RevisionPreviewCapture } from '../types/revision-preview'
-import { Sparkles } from '@lucide/vue'
+import { ArrowLeft, Columns2, Sparkles, X } from '@lucide/vue'
 import { WORKSPACE_API_PATH, workspaceRequest } from '@moluoxixi/config-form-studio/client'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
 import { provideRuntimeResourceUrls } from '../../runtime-host'
 import { cloneWorkbenchJson } from '../../utils'
@@ -19,11 +19,12 @@ const props = defineProps<{
   editVersion: number
   locale?: DesignerLocaleOptions
   readEmbedded: ProjectRepository['readEmbedded']
+  reviewTarget?: HTMLElement
   selectedIds: readonly string[]
   surfaceId: string
   apply: (operations: ProjectOperation[], editVersion: number) => string | undefined
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [], request: [], review: [] }>()
 
 const zh = computed(() => props.locale?.locale === 'zh-CN')
 const workspace = ref<string>()
@@ -31,12 +32,16 @@ const status = ref<AssistantStatus>()
 const connecting = ref(true)
 const generating = ref(false)
 const message = ref('')
+const input = useTemplateRef<{ focus: () => void }>('input')
+const headingId = useId()
 const scope = ref<'selection' | 'page'>(props.selectedIds.length ? 'selection' : 'page')
+const requestedScope = ref('')
 const device = ref<'desktop' | 'mobile'>('desktop')
 const error = ref('')
 const frameError = ref('')
 const removalAccepted = ref(false)
 const proposal = shallowRef<StudioEditProposal>()
+const reviewOpen = ref(false)
 const baseVersion = ref<number>()
 const frames = shallowRef<RevisionPreviewCapture[]>([])
 const frameDocuments = shallowRef<ProjectDocument[]>([])
@@ -50,6 +55,11 @@ const targetNames = computed(() => {
     const node = nodes?.[id]
     return node ? [node.kind === 'field' ? node.label ?? node.field : typeof node.props.text === 'string' ? node.props.text : node.component] : []
   })
+})
+
+watch(targetNames, (names) => {
+  if (!names.length)
+    scope.value = 'page'
 })
 
 const generateReason = computed(() => {
@@ -98,11 +108,22 @@ async function connect(): Promise<void> {
 
 function discard(): void {
   proposal.value = undefined
+  reviewOpen.value = false
   frames.value = []
   frameDocuments.value = []
   frameError.value = ''
   readyFrames.value.clear()
   removalAccepted.value = false
+}
+
+function showReview(): void {
+  reviewOpen.value = true
+  emit('review')
+}
+
+function closeReview(): void {
+  reviewOpen.value = false
+  emit('request')
 }
 
 async function generate(): Promise<void> {
@@ -115,6 +136,9 @@ async function generate(): Promise<void> {
   activeRequest = abort
   const snapshot = { document: cloneWorkbenchJson(props.document) as ProjectDocument, version: props.editVersion }
   const target = { surfaceId: props.surfaceId, selectedIds: scope.value === 'selection' ? [...props.selectedIds] : [] }
+  requestedScope.value = target.selectedIds.length
+    ? targetNames.value.join(', ')
+    : (zh.value ? '当前页面' : 'Current page')
   try {
     const next = await workspaceRequest<StudioEditProposal>(
       `${workspace.value}${WORKSPACE_API_PATH}/ai/propose`,
@@ -131,6 +155,7 @@ async function generate(): Promise<void> {
         repositoryRevision: snapshot.version + index,
       }))
       frameDocuments.value = documents
+      reviewOpen.value = true
     }
     baseVersion.value = snapshot.version
     proposal.value = next
@@ -155,44 +180,50 @@ function applyProposal(): void {
     emit('close')
 }
 
-onMounted(connect)
+onMounted(() => {
+  void connect()
+  void nextTick(() => input.value?.focus())
+})
 onBeforeUnmount(() => activeRequest?.abort())
 </script>
 
 <template>
-  <ElDialog
-    :model-value="true"
-    :title="zh ? 'AI 编辑' : 'AI edit'"
-    width="min(1080px, calc(var(--wb-viewport-width) - 24px))"
-    top="1rem"
-    append-to="#workbench-overlays"
-    @close="emit('close')"
-  >
-    <div class="studio-assistant">
-      <p v-if="connecting" role="status">
+  <aside class="studio-assistant" :aria-labelledby="headingId" @keydown.esc.stop="emit('close')">
+    <header class="studio-assistant__heading">
+      <Sparkles :size="16" aria-hidden="true" />
+      <h2 :id="headingId">
+        {{ zh ? 'AI 编辑' : 'AI edit' }}
+      </h2>
+      <button type="button" class="studio-chrome-icon" :aria-label="zh ? '关闭 AI 编辑' : 'Close AI edit'" @click="emit('close')">
+        <X :size="17" aria-hidden="true" />
+      </button>
+    </header>
+    <div class="studio-assistant__body">
+      <p v-if="connecting" role="status" class="studio-assistant__connection">
         {{ zh ? '正在连接本地服务…' : 'Connecting to the local service…' }}
       </p>
-      <p v-else-if="!workspace">
+      <p v-else-if="!workspace" class="studio-assistant__connection">
         {{ zh ? '从已配置模型的 ConfigForm 本地工作区打开设计器，便可使用 AI 编辑。' : 'Open the designer from a local ConfigForm workspace with a configured model to edit with AI.' }}
       </p>
-      <p v-else-if="!status?.configured">
-        {{ zh ? '在服务端配置 CONFIG_FORM_AI_API_FORMAT、CONFIG_FORM_AI_MODEL 和 CONFIG_FORM_AI_API_KEY，重启后重试。' : 'Set CONFIG_FORM_AI_API_FORMAT, CONFIG_FORM_AI_MODEL and CONFIG_FORM_AI_API_KEY on the service, then restart it.' }}
+      <p v-else-if="!status?.configured" class="studio-assistant__connection">
+        {{ zh ? '配置本地工作区的模型后重新连接。' : 'Configure a model in the local workspace, then reconnect.' }}
       </p>
       <ElButton v-if="workspace && !connecting && !status?.configured" native-type="button" @click="connect">
         {{ zh ? '重新连接' : 'Reconnect' }}
       </ElButton>
       <ElAlert v-if="error || frameError" :title="error || frameError" type="error" :closable="false" role="alert" />
       <form class="studio-assistant__request" @submit.prevent="generate">
-        <label v-if="targetNames.length" class="studio-assistant__scope">
+        <label class="studio-assistant__scope">
           <span>{{ zh ? '修改范围' : 'Edit target' }}</span>
-          <ElSelect v-model="scope" :aria-label="zh ? '修改范围' : 'Edit target'">
-            <ElOption value="selection" :label="`${zh ? '所选组件' : 'Selection'} · ${targetNames.join(', ')}`" />
+          <ElSelect v-if="targetNames.length" v-model="scope" :aria-label="zh ? '修改范围' : 'Edit target'">
+            <ElOption value="selection" :label="(zh ? '所选组件 · ' : 'Selection · ') + targetNames.join(', ')" />
             <ElOption value="page" :label="zh ? '当前页面' : 'Current page'" />
           </ElSelect>
+          <span v-else class="studio-assistant__target">{{ zh ? '当前页面' : 'Current page' }}</span>
         </label>
         <label>
           <span>{{ zh ? '修改要求' : 'Describe the change' }}</span>
-          <ElInput v-model="message" type="textarea" :rows="3" maxlength="8000" :aria-label="zh ? '修改要求' : 'Describe the change'" />
+          <ElInput ref="input" v-model="message" type="textarea" :rows="4" maxlength="8000" :aria-label="zh ? '修改要求' : 'Describe the change'" :placeholder="zh ? '例如，把所选按钮加宽到 160px' : 'For example, make the selected button 160 px wide'" />
         </label>
         <div class="studio-assistant__actions">
           <ElButton v-if="generating" native-type="button" @click="activeRequest?.abort()">
@@ -206,63 +237,79 @@ onBeforeUnmount(() => activeRequest?.abort())
           <span v-if="generating" role="status">{{ zh ? '正在生成提议…' : 'Generating proposal…' }}</span>
         </div>
       </form>
-      <template v-if="proposal">
+      <section v-if="proposal" class="studio-assistant__result">
+        <h3>{{ zh ? '修改提议' : 'Proposal' }}</h3>
+        <p class="studio-assistant__target">
+          {{ requestedScope }}
+        </p>
         <p v-if="proposal.explanation" role="status">
           {{ proposal.explanation }}
         </p>
         <p v-if="!proposal.operations.length">
           {{ zh ? '本轮没有产生可应用的修改。' : 'This request produced no changes.' }}
         </p>
-        <template v-if="frames.length">
-          <label class="studio-assistant__device">
-            {{ zh ? '对照尺寸' : 'Comparison viewport' }}
-            <ElSelect v-model="device" :aria-label="zh ? '对照尺寸' : 'Comparison viewport'">
-              <ElOption value="desktop" :label="zh ? '桌面' : 'Desktop'" />
-              <ElOption value="mobile" :label="zh ? '手机 · 390 px' : 'Phone · 390 px'" />
-            </ElSelect>
-          </label>
-          <div class="studio-assistant__compare" :class="{ 'is-phone': device === 'mobile' }">
-            <section v-for="(frame, index) in frames" :key="frame.revision">
-              <h3>{{ index === 0 ? (zh ? '当前设计' : 'Current design') : (zh ? '提议结果' : 'Proposed design') }}</h3>
-              <PreviewRuntimeHostFrame
-                :adapter="frame.preset"
-                :breakpoint="device"
-                :compilation="frame.compilation"
-                :locale="zh ? 'zh-CN' : 'en-US'"
-                :revision="frame.revision"
-                :session="frame.session"
-                :session-id="frame.sessionId"
-                :title="index === 0 ? (zh ? '修改前预览' : 'Before preview') : (zh ? '修改后预览' : 'After preview')"
-                @mounted="readyFrames.add(frame.revision)"
-                @error="frameError = $event.message"
-              />
-            </section>
-          </div>
-          <div v-if="proposal.removed.length" class="studio-assistant__removals">
-            <strong>{{ zh ? '拟移除的内容' : 'Proposed removals' }}</strong>
-            <ul>
-              <li v-for="(item, index) in proposal.removed" :key="index">
-                {{ item }}
-              </li>
-            </ul>
-            <ElCheckbox v-model="removalAccepted">
-              {{ zh ? '确认移除上述内容' : 'Confirm these removals' }}
-            </ElCheckbox>
-          </div>
-          <div class="studio-assistant__actions">
-            <ElButton native-type="button" @click="discard">
-              {{ zh ? '放弃提议' : 'Discard proposal' }}
-            </ElButton>
-            <ControlHint :reason="applyReason">
-              <ElButton native-type="button" type="primary" :disabled="Boolean(applyReason)" @click="applyProposal">
-                {{ zh ? '应用修改' : 'Apply changes' }}
-              </ElButton>
-            </ControlHint>
-          </div>
-        </template>
-      </template>
+        <ElButton v-if="frames.length" native-type="button" @click="showReview">
+          <Columns2 :size="15" aria-hidden="true" /> {{ zh ? '查看前后预览' : 'Review before and after' }}
+        </ElButton>
+        <div v-if="proposal.removed.length" class="studio-assistant__removals">
+          <strong>{{ zh ? '拟移除的内容' : 'Proposed removals' }}</strong>
+          <ul>
+            <li v-for="(item, index) in proposal.removed" :key="index">
+              {{ item }}
+            </li>
+          </ul>
+          <ElCheckbox v-model="removalAccepted">
+            {{ zh ? '确认移除上述内容' : 'Confirm these removals' }}
+          </ElCheckbox>
+        </div>
+      </section>
     </div>
-  </ElDialog>
+    <footer v-if="frames.length" class="studio-assistant__actions studio-assistant__footer">
+      <ElButton native-type="button" @click="discard">
+        {{ zh ? '放弃提议' : 'Discard proposal' }}
+      </ElButton>
+      <ControlHint :reason="applyReason">
+        <ElButton native-type="button" type="primary" :disabled="Boolean(applyReason)" @click="applyProposal">
+          {{ zh ? '应用修改' : 'Apply changes' }}
+        </ElButton>
+      </ControlHint>
+    </footer>
+  </aside>
+
+  <Teleport v-if="props.reviewTarget && frames.length" :to="props.reviewTarget">
+    <section v-show="reviewOpen" class="studio-assistant-review" :data-open="reviewOpen" :aria-label="zh ? 'AI 修改预览' : 'AI proposal preview'" @keydown.esc.stop="closeReview">
+      <header class="studio-assistant-review__heading">
+        <h2>{{ zh ? '前后对照' : 'Before and after' }}</h2>
+        <label class="studio-assistant__device">
+          <span>{{ zh ? '对照尺寸' : 'Comparison viewport' }}</span>
+          <ElSelect v-model="device" :aria-label="zh ? '对照尺寸' : 'Comparison viewport'">
+            <ElOption value="desktop" :label="zh ? '桌面' : 'Desktop'" />
+            <ElOption value="mobile" :label="zh ? '手机 · 390 px' : 'Phone · 390 px'" />
+          </ElSelect>
+        </label>
+        <ElButton native-type="button" @click="closeReview">
+          <ArrowLeft :size="15" aria-hidden="true" /> {{ zh ? '返回 AI 编辑' : 'Back to AI edit' }}
+        </ElButton>
+      </header>
+      <div class="studio-assistant__compare" :class="{ 'is-phone': device === 'mobile' }">
+        <section v-for="(frame, index) in frames" :key="frame.revision">
+          <h3>{{ index === 0 ? (zh ? '当前设计' : 'Current design') : (zh ? '提议结果' : 'Proposed design') }}</h3>
+          <PreviewRuntimeHostFrame
+            :adapter="frame.preset"
+            :breakpoint="device"
+            :compilation="frame.compilation"
+            :locale="zh ? 'zh-CN' : 'en-US'"
+            :revision="frame.revision"
+            :session="frame.session"
+            :session-id="frame.sessionId"
+            :title="index === 0 ? (zh ? '修改前预览' : 'Before preview') : (zh ? '修改后预览' : 'After preview')"
+            @mounted="readyFrames.add(frame.revision)"
+            @error="frameError = $event.message"
+          />
+        </section>
+      </div>
+    </section>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -270,17 +317,93 @@ onBeforeUnmount(() => activeRequest?.abort())
 
 .studio-assistant {
   display: grid;
-  @apply gap-4 pt-4;
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--wb-surface);
 }
-.studio-assistant p,
-.studio-assistant h3 {
+
+.studio-assistant :is(h2, h3, p),
+.studio-assistant-review :is(h2, h3) {
   @apply m-0;
 }
+
+.studio-assistant__heading,
+.studio-assistant-review__heading {
+  display: flex;
+  min-height: 44px;
+  @apply py-0 px-3;
+  align-items: center;
+  @apply gap-2;
+  border-bottom: 1px solid var(--wb-separator);
+  background: var(--wb-surface);
+}
+
+.studio-assistant__heading :is(h2, svg),
+.studio-assistant-review__heading h2 {
+  color: var(--wb-text-strong);
+}
+
+.studio-assistant__heading h2,
+.studio-assistant-review__heading h2,
+.studio-assistant h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.studio-assistant__heading button {
+  @apply ms-auto;
+}
+
+.studio-assistant__body {
+  display: grid;
+  align-content: start;
+  @apply gap-4;
+  @apply py-4 px-3;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.studio-assistant__connection {
+  @apply p-3;
+  color: var(--wb-muted);
+  background: var(--wb-elevated);
+  border-inline-start: 2px solid var(--wb-control-border);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
 .studio-assistant__request,
-.studio-assistant__request label {
+.studio-assistant__request label,
+.studio-assistant__result {
   display: grid;
   @apply gap-2;
+  min-width: 0;
 }
+
+.studio-assistant__request > label > span:first-child,
+.studio-assistant__device span {
+  color: var(--wb-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.studio-assistant__result {
+  border-top: 1px solid var(--wb-separator);
+  @apply pt-3;
+}
+
+.studio-assistant__result > p {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.studio-assistant__target {
+  color: var(--wb-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .studio-assistant__actions,
 .studio-assistant__device {
   display: flex;
@@ -288,35 +411,90 @@ onBeforeUnmount(() => activeRequest?.abort())
   flex-wrap: wrap;
   @apply gap-2;
 }
-.studio-assistant__device .el-select {
-  width: 150px;
+
+.studio-assistant :deep(.el-button > span),
+.studio-assistant-review :deep(.el-button > span) {
+  @apply gap-2;
 }
+
+.studio-assistant__footer {
+  justify-content: flex-end;
+  @apply py-2 px-3;
+  border-top: 1px solid var(--wb-separator);
+}
+
+.studio-assistant__removals {
+  @apply p-2;
+  border-inline-start: 2px solid var(--wb-warning);
+  overflow-wrap: anywhere;
+}
+
+.studio-assistant__removals ul {
+  @apply my-2;
+  @apply ps-4;
+}
+
+.studio-assistant-review {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  color: var(--wb-text);
+  background: var(--wb-workspace-bg);
+}
+
+.studio-assistant-review__heading {
+  flex-wrap: wrap;
+  @apply py-2;
+}
+
+.studio-assistant__device {
+  @apply ms-auto;
+}
+
+.studio-assistant__device .el-select {
+  width: 112px;
+}
+
 .studio-assistant__compare {
   display: grid;
-  grid-template-columns: repeat(2, minmax(250px, 1fr));
+  grid-template-columns: repeat(2, minmax(248px, 1fr));
   @apply gap-3;
-  overflow-x: auto;
+  @apply p-4;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
+
 .studio-assistant__compare.is-phone {
   grid-template-columns: repeat(2, 390px);
   justify-content: safe center;
 }
+
 .studio-assistant__compare section {
+  display: grid;
   min-width: 0;
+  grid-template-rows: auto minmax(350px, 1fr);
+  @apply gap-2;
 }
+
 .studio-assistant__compare h3 {
-  @apply mb-4;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
 }
+
 .studio-assistant__compare iframe {
   display: block;
   width: 100%;
-  height: clamp(240px, 46dvh, 500px);
-  border: 1px solid var(--wb-separator);
+  height: 100%;
+  min-height: 350px;
+  border: 1px solid var(--wb-control-border);
   background: #fff;
 }
-.studio-assistant__removals {
-  @apply p-3;
-  border-inline-start: 2px solid var(--wb-warning);
+
+@media (max-width: 480px) {
+  .studio-assistant__compare:not(.is-phone) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(400px, 1fr);
+  }
 }
 </style>

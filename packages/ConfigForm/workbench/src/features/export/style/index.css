@@ -208,7 +208,10 @@
   line-height: 1.6;
 }
 .source-workspace__guidance > div { flex: 1; min-width: 0; }
-.source-workspace__guide-trigger { display: none; }
+.source-workspace__guide-trigger {
+  display: inline-flex;
+  color: var(--wb-muted);
+}
 .source-workspace__guidance p { @apply m-0; }
 .source-workspace__guidance p + p { @apply mt-1; }
 .source-workspace__guidance > .control-hint { flex: none; }

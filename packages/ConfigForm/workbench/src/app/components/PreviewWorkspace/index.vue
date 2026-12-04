@@ -35,6 +35,7 @@ const viewports = computed(() => [
   { icon: Tablet, id: 'tablet' as const, width: 720, label: locale.value.t('preview.tablet', 'Tablet preview') },
   { icon: Smartphone, id: 'mobile' as const, width: 390, label: locale.value.t('preview.mobile', 'Mobile preview') },
 ])
+const currentViewport = computed(() => viewports.value.find(viewport => viewport.id === props.viewport))
 
 function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
   if (event.revision === props.revision && event.sessionId === props.sessionId)
@@ -43,11 +44,10 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
 </script>
 
 <template>
-  <aside
+  <section
     v-if="props.open"
     ref="workspace"
     class="preview-workspace"
-    :aria-label="locale.t('preview.page', 'Page preview')"
     aria-labelledby="preview-workspace-title"
     tabindex="-1"
     @keydown.esc.prevent="emit('close')"
@@ -59,11 +59,12 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
     >
       <header class="pane-header">
         <div class="preview-heading">
-          <strong id="preview-workspace-title">{{ locale.t('preview.title', 'Preview') }}</strong>
+          <strong id="preview-workspace-title">{{ locale.locale === 'zh-CN' ? '页面预览' : 'Page preview' }}</strong>
           <span class="preview-live-state" :data-tone="props.state.tone" role="status" aria-live="polite">
             <span aria-hidden="true" />
             {{ props.state.label }}
           </span>
+          <span class="preview-viewport-readout">{{ currentViewport?.width }} px</span>
         </div>
         <div class="preview-toolbar">
           <WorkbenchCommandHint :label="locale.locale === 'zh-CN' ? '重置体验：回到首页并恢复所有初始值' : 'Reset experience: return home and restore all initial values'">
@@ -143,5 +144,5 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
         <StudioExperienceInspector v-if="inspect" :states="props.instanceStates ?? {}" :locale="locale.locale" />
       </div>
     </aside>
-  </aside>
+  </section>
 </template>

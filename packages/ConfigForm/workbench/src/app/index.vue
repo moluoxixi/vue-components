@@ -4,7 +4,7 @@ import type { DatasetReference, NodeSubgraph, ProjectOperation } from '@moluoxix
 import type { PersistenceDialogMode } from '../features/persistence'
 import type { MobileStudioView, WorkbenchExportCommand } from './types'
 import type { StudioDiagnostic } from './types/editor-session'
-import { Blocks, Database, Files, Layers3, Monitor, Paintbrush, RefreshCw, SlidersHorizontal, Undo2 } from '@lucide/vue'
+import { Blocks, Database, Files, Layers3, Monitor, Paintbrush, Plus, RefreshCw, SlidersHorizontal, Undo2 } from '@lucide/vue'
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
 import { createInsertCommand, DesignSurface } from '@moluoxixi/config-form-designer'
 
@@ -35,7 +35,7 @@ import {
   useWorkbenchUiStore,
 } from './composables'
 import { useStudioCommands } from './composables/studio-commands'
-import { projectDataPath, projectPagesPath, projectsPath } from './navigation'
+import { pageDesignPath, projectDataPath, projectPagesPath, projectsPath } from './navigation'
 import { evaluateStudioExpression } from './services/expression-preview'
 import { normalizeDiagnostics, uniqueDiagnostics } from './state/editor-session'
 
@@ -144,6 +144,8 @@ const {
 } = ui
 
 const designer = useTemplateRef<DesignSurfaceExpose>('designer')
+const leftPanel = useTemplateRef<{ focusMaterials: () => void }>('leftPanel')
+const assistantReview = useTemplateRef<HTMLElement>('assistantReview')
 const mobileDock = useTemplateRef<HTMLElement>('mobileDock')
 const { commandOpen, issuesOpen, designerDiagnostics, exportDiagnostics } = ui.editorSession
 const studioDiagnostics = computed(() =>
@@ -443,15 +445,44 @@ function showSurfaceManager(): void {
     void router.push(projectPagesPath(projectId))
 }
 
+async function createPageFromNavigator(): Promise<void> {
+  const projectId = currentProject.value?.id
+  if (!projectId || busy.value || !await controller.createSurface('page'))
+    return
+  const surfaceId = currentSurfaceId.value
+  if (surfaceId) {
+    await router.push(pageDesignPath(projectId, surfaceId))
+    showNotice({ message: workbenchLocale.value.locale === 'zh-CN' ? '已创建页面。' : 'Page created.', tone: 'success' })
+  }
+}
+
 function showDesign(): void {
   closeExportPreview()
   if (previewOpen.value)
     togglePreview()
 }
 
-function openAssistant(): void {
+async function openAssistant(): Promise<void> {
+  if (assistantOpen.value && !previewOpen.value && !exportPreviewMode.value) {
+    closeAssistant()
+    return
+  }
   showDesign()
   assistantOpen.value = true
+  selectMobileStudioView('inspector')
+  await nextTick()
+  designer.value?.selectWorkspaceView('properties')
+}
+
+function closeAssistant(): void {
+  assistantOpen.value = false
+  void nextTick(() => document.querySelector<HTMLElement>('[data-studio-assistant-trigger]')?.focus())
+}
+
+async function findComponent(): Promise<void> {
+  selectMobileStudioView('components')
+  await nextTick()
+  leftPanel.value?.focusMaterials()
 }
 
 function applyAssistantProposal(operations: ProjectOperation[], version: number): string | undefined {
@@ -534,6 +565,7 @@ watch(
   >
     <WorkbenchTopbar
       :project="currentProject"
+      :assistant-open="assistantOpen && !previewOpen && !exportPreviewMode"
       :busy="busy"
       :config-error="configError"
       :current-surface="currentSurface"
@@ -581,6 +613,7 @@ watch(
             :key="`${currentProject.registryLock.adapter}-${currentSurfaceId}`"
             class="embedded-designer"
             :graph="currentGraph"
+            compact-panels
             :surface-id="currentSurfaceId"
             :component-registry="componentRegistry"
             :datasets="designerDatasets"
@@ -610,6 +643,7 @@ watch(
 
             <template #palette="{ materials, addMaterial, readonly, form }">
               <StudioLeftPanel
+                ref="leftPanel"
                 v-model:active-view="studioLeftView"
                 :project="currentProject"
                 :current-surface-id="currentSurfaceId"
@@ -631,6 +665,7 @@ watch(
                 @manage-assets="showAssetManager"
                 @open-data-management="showDataManagement"
                 @manage-surfaces="showSurfaceManager"
+                @create-page="createPageFromNavigator"
                 @select-layer="selectDesignerLayer"
                 @select-surface="selectSurfaceFromDesigner"
               >
@@ -643,6 +678,36 @@ watch(
                   />
                 </template>
               </StudioLeftPanel>
+            </template>
+            <template #emptyCanvas>
+              <div class="studio-canvas-start">
+                <Blocks :size="27" aria-hidden="true" />
+                <strong>{{ workbenchLocale.t('canvas.emptyTitle', 'Start with a component') }}</strong>
+                <p>{{ workbenchLocale.t('canvas.emptyGuide', 'Drag a component onto the canvas, or click a component to add it.') }}</p>
+                <button type="button" @pointerdown.stop @click.stop="findComponent">
+                  <Plus :size="16" aria-hidden="true" />
+                  {{ workbenchLocale.locale === 'zh-CN' ? '查找组件' : 'Find a component' }}
+                </button>
+              </div>
+            </template>
+            <template #canvasOverlay>
+              <div ref="assistantReview" class="studio-review-outlet" />
+            </template>
+            <template v-if="assistantOpen && currentSurface" #properties>
+              <StudioAssistant
+                :document="currentProject"
+                :surface-id="currentSurfaceId"
+                :selected-ids="selectedDesignerIds"
+                :edit-version="controller.modelRevision.value"
+                :busy="busy"
+                :locale="localeOptions"
+                :read-embedded="readEmbeddedResource"
+                :review-target="assistantReview ?? undefined"
+                :apply="applyAssistantProposal"
+                @close="closeAssistant"
+                @review="selectMobileStudioView('canvas')"
+                @request="selectMobileStudioView('inspector')"
+              />
             </template>
             <template #runtime="scope">
               <StudioDesignRuntime
@@ -759,18 +824,6 @@ watch(
       :save-status="controller.statusLabel.value"
     />
     <StudioCommandPalette v-model:open="commandOpen" :commands="studioCommands" :locale="localeId" />
-    <StudioAssistant
-      v-if="assistantOpen && currentProject && currentSurface"
-      :document="currentProject"
-      :surface-id="currentSurfaceId"
-      :selected-ids="selectedDesignerIds"
-      :edit-version="controller.modelRevision.value"
-      :busy="busy"
-      :locale="localeOptions"
-      :read-embedded="readEmbeddedResource"
-      :apply="applyAssistantProposal"
-      @close="assistantOpen = false"
-    />
 
     <PersistenceDialog
       :controller="controller"

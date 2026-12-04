@@ -1,0 +1,510 @@
+{
+  "kind": "config-form-project",
+  "version": 1,
+  "document": {
+    "version": 8,
+    "id": "studio-page-a9f5984d-0688-4255-8211-1b3cb1648610-1",
+    "name": "Studio visit",
+    "homeSurfaceId": "template-page-93cda9be-0dff-4d45-9de1-1412d15d6143-2",
+    "surfaceOrder": [
+      "template-page-93cda9be-0dff-4d45-9de1-1412d15d6143-2"
+    ],
+    "surfacesById": {
+      "template-page-93cda9be-0dff-4d45-9de1-1412d15d6143-2": {
+        "id": "template-page-93cda9be-0dff-4d45-9de1-1412d15d6143-2",
+        "name": "Studio visit",
+        "graph": {
+          "version": 3,
+          "props": {},
+          "form": {
+            "columns": 24,
+            "fieldSpan": 24,
+            "labelPosition": "left",
+            "labelWidth": 120,
+            "responsive": {
+              "tablet": {
+                "columns": 12,
+                "fieldSpan": 12,
+                "labelWidth": 96
+              },
+              "mobile": {
+                "columns": 1,
+                "fieldSpan": 1,
+                "labelWidth": 72
+              }
+            }
+          },
+          "root": [
+            {
+              "nodeId": "layout-69487894-e07c-460a-828f-e8c9532cf97f",
+              "placement": {}
+            },
+            {
+              "nodeId": "element-6fc5df40-c9c8-404e-b5c1-e1680a8c1332",
+              "placement": {}
+            },
+            {
+              "nodeId": "field-53035548-8bfc-4b5c-a5ed-57aec1a495bf",
+              "placement": {}
+            },
+            {
+              "nodeId": "element-efc9449f-ac0a-4d76-8136-3704f48cce5a",
+              "placement": {}
+            }
+          ],
+          "nodesById": {
+            "layout-69487894-e07c-460a-828f-e8c9532cf97f": {
+              "id": "layout-69487894-e07c-460a-828f-e8c9532cf97f",
+              "component": "native.section",
+              "props": {
+                "style": {
+                  "padding": "16px"
+                }
+              },
+              "kind": "layout",
+              "slots": {
+                "default": [
+                  {
+                    "nodeId": "element-92060ead-b658-4c9c-a2fa-18ab17578eaa",
+                    "placement": {}
+                  }
+                ]
+              }
+            },
+            "element-92060ead-b658-4c9c-a2fa-18ab17578eaa": {
+              "id": "element-92060ead-b658-4c9c-a2fa-18ab17578eaa",
+              "component": "native.title",
+              "props": {
+                "text": "Book a studio visit",
+                "style": {
+                  "margin": 0,
+                  "fontSize": "32px",
+                  "lineHeight": 1.2,
+                  "letterSpacing": "-0.03em"
+                }
+              },
+              "kind": "element"
+            },
+            "element-6fc5df40-c9c8-404e-b5c1-e1680a8c1332": {
+              "id": "element-6fc5df40-c9c8-404e-b5c1-e1680a8c1332",
+              "component": "native.text",
+              "props": {
+                "text": "Tell us when you would like to come by.",
+                "style": {
+                  "margin": 0,
+                  "lineHeight": 1.6
+                }
+              },
+              "kind": "element"
+            },
+            "field-53035548-8bfc-4b5c-a5ed-57aec1a495bf": {
+              "id": "field-53035548-8bfc-4b5c-a5ed-57aec1a495bf",
+              "component": "native.input",
+              "props": {
+                "type": "text",
+                "style": {
+                  "boxSizing": "border-box",
+                  "width": "100%",
+                  "minHeight": "36px",
+                  "padding": "7px 10px",
+                  "font": "inherit",
+                  "border": "1px solid #b8c1cf",
+                  "borderRadius": "6px",
+                  "backgroundColor": "#fff"
+                },
+                "placeholder": "Enter your name"
+              },
+              "kind": "field",
+              "field": "input",
+              "label": "Your name",
+              "defaultValue": ""
+            },
+            "element-efc9449f-ac0a-4d76-8136-3704f48cce5a": {
+              "id": "element-efc9449f-ac0a-4d76-8136-3704f48cce5a",
+              "component": "native.button",
+              "props": {
+                "text": "Request a visit",
+                "style": {
+                  "minHeight": "36px",
+                  "maxWidth": "100%",
+                  "padding": "7px 16px",
+                  "font": "inherit",
+                  "fontWeight": 600,
+                  "backgroundColor": "#2c4766",
+                  "border": "1px solid transparent",
+                  "color": "#fff",
+                  "borderRadius": "6px",
+                  "cursor": "pointer"
+                }
+              },
+              "kind": "element"
+            }
+          }
+        },
+        "parameters": [],
+        "outputs": [],
+        "interactions": [
+          {
+            "kind": "primaryUiAction",
+            "id": "interaction-d2c38e67-9c48-47c5-b900-8a4c8ea64c75",
+            "nodeId": "element-efc9449f-ac0a-4d76-8136-3704f48cce5a",
+            "trigger": "activate",
+            "action": {
+              "kind": "notify",
+              "message": "Request received"
+            }
+          }
+        ],
+        "kind": "page",
+        "route": "/"
+      }
+    },
+    "datasetOrder": [],
+    "datasetsById": {},
+    "resources": {},
+    "theme": {
+      "version": 1
+    },
+    "registryLock": {
+      "adapter": "studio",
+      "version": "1",
+      "fingerprint": "fnv1a:d6444a11",
+      "components": {
+        "antd.alert": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:be7e0d68"
+        },
+        "antd.array-subform": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:582f20e7"
+        },
+        "antd.auto-complete": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:8e212dc6"
+        },
+        "antd.button": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:8bb6051a"
+        },
+        "antd.card": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:541804cc"
+        },
+        "antd.checkbox": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:3fa5533b"
+        },
+        "antd.collapse": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:90f4bca1"
+        },
+        "antd.collapse-item": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:5f0a4818"
+        },
+        "antd.date": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:94af19f1"
+        },
+        "antd.detail-table": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:536c641d"
+        },
+        "antd.divider": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:bbaecd0a"
+        },
+        "antd.empty": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:16d72dd6"
+        },
+        "antd.flex": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:73986a15"
+        },
+        "antd.grid": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:8e6f0e4d"
+        },
+        "antd.icon": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:389a43a9"
+        },
+        "antd.image": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:39e35f4c"
+        },
+        "antd.input": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:1b6fe2a9"
+        },
+        "antd.input-number": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:b5034f93"
+        },
+        "antd.link": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:b7945670"
+        },
+        "antd.list": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:c3e55d2b"
+        },
+        "antd.object-group": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:90853450"
+        },
+        "antd.pagination": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:d5137e29"
+        },
+        "antd.password": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:541d53ac"
+        },
+        "antd.radio": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:930c9cc9"
+        },
+        "antd.rate": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:27d339a9"
+        },
+        "antd.search": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:036d9632"
+        },
+        "antd.section": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:9db07091"
+        },
+        "antd.select": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:de22b242"
+        },
+        "antd.slider": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:995160d1"
+        },
+        "antd.switch": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:e141f9ac"
+        },
+        "antd.tab-pane": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:0b5bbc9a"
+        },
+        "antd.table": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:5d388228"
+        },
+        "antd.tabs": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:8faac000"
+        },
+        "antd.tag": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:36029379"
+        },
+        "antd.text": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:f1d7f011"
+        },
+        "antd.textarea": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:1fcf9f13"
+        },
+        "antd.time": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:532ddd28"
+        },
+        "antd.title": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:a34fb0a7"
+        },
+        "element.alert": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:51272b05"
+        },
+        "element.array-subform": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:82436e7a"
+        },
+        "element.button": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:6f88ba8b"
+        },
+        "element.card": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:c659a2c3"
+        },
+        "element.checkbox": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:32cc9c56"
+        },
+        "element.collapse": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:63765a08"
+        },
+        "element.collapse-item": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:acb790f5"
+        },
+        "element.date": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:2cac3632"
+        },
+        "element.detail-table": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:8c35e2f6"
+        },
+        "element.divider": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:20b1c7bf"
+        },
+        "element.empty": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:4a561847"
+        },
+        "element.flex": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:d8045630"
+        },
+        "element.grid": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:9187019e"
+        },
+        "element.icon": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:9e787658"
+        },
+        "element.image": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:ad253c5b"
+        },
+        "element.input": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:eb6a8f0e"
+        },
+        "element.input-number": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:88a9f650"
+        },
+        "element.link": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:e27dca97"
+        },
+        "element.list": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:fdc25688"
+        },
+        "element.object-group": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:5320bd8d"
+        },
+        "element.pagination": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:46b2097c"
+        },
+        "element.radio": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:674825ea"
+        },
+        "element.section": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:e9a2df7e"
+        },
+        "element.select": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:a0be6a8d"
+        },
+        "element.switch": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:cf3c6287"
+        },
+        "element.tab-pane": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:54b2f88d"
+        },
+        "element.table": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:1f8e0413"
+        },
+        "element.tabs": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:0f97d91b"
+        },
+        "element.tag": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:484f5a68"
+        },
+        "element.text": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:3dcdadac"
+        },
+        "element.textarea": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:134873e2"
+        },
+        "element.time": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:cd99dbf9"
+        },
+        "element.title": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:142b45d8"
+        },
+        "native.button": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:28ddb9b8"
+        },
+        "native.flex": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:07a84156"
+        },
+        "native.grid": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:de7e19c1"
+        },
+        "native.image": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:153793bc"
+        },
+        "native.input": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:6e392b07"
+        },
+        "native.input-number": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:c2225b07"
+        },
+        "native.section": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:0ae9e125"
+        },
+        "native.select": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:ef6d2ec2"
+        },
+        "native.switch": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:14c602d9"
+        },
+        "native.text": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:dfbcecec"
+        },
+        "native.textarea": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:43cff8c0"
+        },
+        "native.title": {
+          "contractVersion": "1",
+          "fingerprint": "fnv1a:67f1dcba"
+        }
+      }
+    },
+    "settings": {}
+  },
+  "embeddedContents": []
+}

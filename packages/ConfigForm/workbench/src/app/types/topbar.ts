@@ -7,6 +7,7 @@ export type WorkbenchExportMode = 'source' | 'config'
 export type WorkbenchExportCommand = WorkbenchExportMode | 'project-json' | 'surface-json' | 'surface-source'
 
 export interface WorkbenchTopbarProps {
+  assistantOpen?: boolean
   project?: ReadonlyProjectDocument
   busy?: boolean
   configError?: string

@@ -14,6 +14,7 @@ import type { DesignerInteractionSurfaceOption } from '../../DesignerPropertyPan
 import type { DesignerCommandControl, DesignerHistoryControl } from './domain'
 
 export interface DesignSurfaceProps {
+  compactPanels?: boolean
   commandHint?: Component
   expressionEvaluator?: DesignerExpressionEvaluator
   commandControl: DesignerCommandControl

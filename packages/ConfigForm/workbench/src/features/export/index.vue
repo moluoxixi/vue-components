@@ -478,8 +478,7 @@ async function downloadBundle(scope: 'project' | 'surface' = 'project'): Promise
     </header>
     <div class="source-workspace__guidance">
       <div class="source-workspace__guide-copy">
-        <p>{{ deliveryPurpose }}</p>
-        <p>{{ designBoundary }}</p>
+        <p>{{ locale.locale === 'zh-CN' ? '下载独立 Vue 项目，运行方式见压缩包中的 README。' : 'Download the standalone Vue project. Follow the README to run it.' }}</p>
       </div>
       <ElPopover trigger="click" :width="280" append-to="#workbench-overlays" :title="locale.t('export.guide', 'Handoff guide')">
         <template #reference>

@@ -30,9 +30,11 @@ const path = computed(() => {
       label:
         location.node.kind === 'field'
           ? location.node.label || location.node.field
-          : material
-            ? locale.materialTitle(material)
-            : location.node.component,
+          : typeof location.node.props.text === 'string' && location.node.props.text.trim()
+            ? location.node.props.text.trim()
+            : material
+              ? locale.materialTitle(material)
+              : location.node.component,
       slot: location.slot,
     })
     id = location.parentId ?? undefined

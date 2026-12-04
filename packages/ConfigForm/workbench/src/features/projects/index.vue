@@ -273,13 +273,13 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
           <FileJson2 :size="16" aria-hidden="true" />
           <span class="project-manager__command-label">{{ locale.t('projects.import', 'Import JSON') }}</span>
         </ElButton>
-        <ElButton native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
-          <Plus :size="16" aria-hidden="true" />
-          {{ locale.t('projects.create', 'New project') }}
-        </ElButton>
         <ElButton native-type="button" data-quick-form-create :aria-label="locale.t('projects.quickForm', 'Create a form')" :title="locale.t('projects.quickForm', 'Create a form')" @click="emit('quickCreate')">
           <PanelTop :size="16" aria-hidden="true" />
           <span class="project-manager__command-label">{{ locale.t('projects.quickForm', 'Create a form') }}</span>
+        </ElButton>
+        <ElButton v-if="props.controller.projects.value.length" native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
+          <Plus :size="16" aria-hidden="true" />
+          {{ locale.t('projects.create', 'New project') }}
         </ElButton>
       </div>
     </header>
@@ -314,14 +314,14 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
                   <FolderOpen v-else :size="20" />
                 </span>
                 <span class="project-card__heading">
-                  <small class="project-card__adapter">{{ adapterLabel(project.registryLock.adapter) }}</small>
                   <strong :title="project.name">{{ project.name }}</strong>
+                  <small class="project-card__adapter">{{ adapterLabel(project.registryLock.adapter) }}</small>
                 </span>
               </span>
               <span class="project-row__counts project-card__counts">
                 <span><Layers3 :size="14" aria-hidden="true" /><b>{{ project.surfaceCount }}</b> {{ locale.t('projects.surfaces', 'pages') }}</span>
-                <span><Database :size="14" aria-hidden="true" /><b>{{ project.datasetCount }}</b> {{ locale.t('projects.datasets', 'datasets') }}</span>
-                <span><Image :size="14" aria-hidden="true" /><b>{{ project.resourceCount }}</b> {{ locale.t('projects.resources', 'resources') }}</span>
+                <span v-if="project.datasetCount"><Database :size="14" aria-hidden="true" /><b>{{ project.datasetCount }}</b> {{ locale.t('projects.datasets', 'datasets') }}</span>
+                <span v-if="project.resourceCount"><Image :size="14" aria-hidden="true" /><b>{{ project.resourceCount }}</b> {{ locale.t('projects.resources', 'resources') }}</span>
               </span>
               <span v-if="openingId === project.id" class="project-card__open-state" role="status">
                 <LoaderCircle :size="15" class="is-loading" aria-hidden="true" />
@@ -388,18 +388,18 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
           <Search v-if="hasQuery" :size="26" aria-hidden="true" /><FolderOpen v-else :size="26" aria-hidden="true" />
         </div>
         <div>
-          <strong>{{ hasQuery ? locale.t('projects.noResults', 'No matching projects') : locale.t('projects.empty', 'Create your first project') }}</strong>
-          <p>{{ hasQuery ? locale.t('projects.noResultsHint', 'Try a project name or component library, or clear the search.') : locale.t('projects.quickFormHint', 'Choose a form template and start designing. A project is created for you; export Vue source when ready.') }}</p>
+          <h2>{{ hasQuery ? locale.t('projects.noResults', 'No matching projects') : locale.t('projects.empty', 'Create your first project') }}</h2>
+          <p>{{ hasQuery ? locale.t('projects.noResultsHint', 'Try a project name or component library, or clear the search.') : locale.t('projects.firstRunHint', 'Start with a blank page. Add components, preview the result, and export the Vue project when ready.') }}</p>
         </div>
         <ElButton v-if="hasQuery" native-type="button" @click="clearSearch">
           {{ locale.t('projects.clearSearch', 'Clear search') }}
         </ElButton>
         <div v-else class="project-manager__empty-actions">
-          <ElButton native-type="button" @click="emit('create', 'json')">
+          <ElButton native-type="button" data-create-trigger="project-manager-import" @click="emit('create', 'json')">
             <FileJson2 :size="15" aria-hidden="true" />{{ locale.t('projects.import', 'Import JSON') }}
           </ElButton>
-          <ElButton native-type="button" type="primary" @click="emit('quickCreate')">
-            <Plus :size="16" aria-hidden="true" />{{ locale.t('projects.quickForm', 'Create a form') }}
+          <ElButton native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
+            <Plus :size="16" aria-hidden="true" />{{ locale.t('projects.create', 'New project') }}
           </ElButton>
         </div>
       </div>

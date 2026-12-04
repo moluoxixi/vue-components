@@ -80,6 +80,197 @@
 .editor-pane {
   grid-template-rows: minmax(0, 1fr) auto;
 }
+
+.workbench-app .embedded-designer {
+  --studio-control-size: 32px;
+  --studio-control-radius: 5px;
+  --studio-feedback-duration: 120ms;
+}
+
+.embedded-designer :is(.mx-config-form-designer__icon-button, .studio-chrome-icon) {
+  border-radius: var(--studio-control-radius);
+  transition: background-color var(--studio-feedback-duration) ease, color var(--studio-feedback-duration) ease;
+}
+
+.studio-chrome-icon {
+  display: grid;
+  width: var(--studio-control-size, 32px);
+  height: var(--studio-control-size, 32px);
+  flex: none;
+  place-items: center;
+  border: 0;
+  color: var(--wb-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.studio-chrome-icon:hover {
+  color: var(--wb-text-strong);
+  background: var(--wb-hover);
+}
+
+.embedded-designer .mx-config-form-designer__toolbar {
+  background: var(--wb-surface);
+  box-shadow: none;
+}
+
+.embedded-designer .mx-config-form-designer__selection-spine code {
+  display: none;
+}
+
+.embedded-designer .mx-config-form-designer__canvas-viewport,
+.preview-workspace .preview-canvas {
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--wb-muted) 23%, transparent) 0.8px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.workbench-app .embedded-designer .mx-config-form-designer__canvas-viewport {
+  @apply pt-4;
+}
+
+.embedded-designer .mx-config-form-designer__camera-sizer {
+  @apply mt-4;
+}
+
+.embedded-designer .mx-config-form-designer__artboard-label {
+  position: absolute;
+  inset: -24px 0 auto;
+  display: flex;
+  @apply gap-3;
+  justify-content: space-between;
+  color: var(--wb-muted);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.embedded-designer .mx-config-form-designer__artboard-label span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.embedded-designer .mx-config-form-designer__artboard-label span:last-child {
+  flex: none;
+  font-family: ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.workbench-app[data-theme] .embedded-designer .mx-config-form-designer__canvas-sheet {
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgb(20 33 42 / 7%);
+}
+
+.embedded-designer .mx-config-form-designer__camera-controls {
+  box-shadow: 0 3px 10px rgb(20 33 42 / 12%);
+}
+
+.embedded-designer[data-workspace-mode='medium'][data-properties-open='true'] .mx-config-form-designer__camera-controls {
+  right: calc(14px + min(var(--designer-inspector-width, 300px), 100% - 280px));
+}
+
+.embedded-designer .mx-config-form-designer__selection-box.is-primary {
+  border-color: var(--wb-accent);
+}
+
+.preview-viewport-readout {
+  @apply ps-2;
+  border-inline-start: 1px solid var(--wb-separator);
+  color: var(--wb-muted);
+  font: 11px ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .preview-viewport-readout { display: none; }
+}
+
+.embedded-designer .mx-config-form-designer__property-group-count {
+  display: none;
+}
+
+.studio-canvas-start {
+  display: grid;
+  justify-items: center;
+  @apply gap-2;
+  max-width: 380px;
+  @apply p-4;
+}
+
+.studio-canvas-start > svg {
+  color: #216459;
+}
+
+.studio-canvas-start strong {
+  color: #1c2a32;
+  font-size: 21px;
+  font-weight: 650;
+}
+
+.studio-canvas-start p {
+  @apply m-0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.studio-canvas-start button {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  @apply gap-2;
+  @apply py-0 px-3;
+  border: 1px solid #b9ccc7;
+  border-radius: 5px;
+  color: #17574c;
+  background: #eef6f3;
+  font-weight: 600;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.studio-canvas-start button:hover { background: #e1f0ec; }
+
+.embedded-designer .mx-config-form-designer__workspace-panel.is-canvas {
+  position: relative;
+  isolation: isolate;
+}
+
+.studio-review-outlet:not(:empty) {
+  position: absolute;
+  z-index: 11;
+  inset: 0;
+}
+
+.studio-review-outlet {
+  pointer-events: none;
+}
+
+.studio-review-outlet > section {
+  pointer-events: auto;
+}
+
+.embedded-designer .mx-config-form-designer__workspace-panel.is-canvas:has(.studio-assistant-review[data-open='true']) > .mx-config-form-designer__canvas {
+  visibility: hidden;
+}
+
+.embedded-designer .mx-config-form-designer__drag-feedback {
+  position: absolute;
+  z-index: 12;
+  bottom: 14px;
+  left: 14px;
+  max-width: calc(100% - 170px);
+  @apply py-2 px-3;
+  border: 1px solid var(--wb-accent-line);
+  border-radius: var(--studio-control-radius);
+  color: var(--wb-accent-text);
+  background: var(--wb-surface-raised);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-app .embedded-designer { --studio-feedback-duration: 0ms; }
+}
 .workbench-app .embedded-designer.mx-config-form-designer {
   grid-template-rows: var(--studio-canvas-toolbar-height, 44px) minmax(0, 1fr);
 }

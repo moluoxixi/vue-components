@@ -53,6 +53,7 @@ let syncRetryTimer: ReturnType<typeof setTimeout> | undefined
 let geometryRefreshFrame: number | undefined
 let lastGeometry: { payload: RuntimeHostGeometryPayload, revision: string } | undefined
 let disposed = false
+let wheelDocument: Document | null | undefined
 const SYNC_RETRY_INTERVAL_MS = 400
 const SYNC_RETRY_LIMIT = 25
 const compilationCloneCache = new WeakMap<object, unknown>()
@@ -184,12 +185,25 @@ function emitGeometry(payload: RuntimeHostGeometryPayload, messageRevision: stri
 }
 
 function handleLoad(): void {
+  wheelDocument?.removeEventListener('wheel', handleFrameWheel)
+  wheelDocument = props.variant === 'canvas' ? frame.value?.contentDocument : undefined
+  wheelDocument?.addEventListener('wheel', handleFrameWheel, { passive: false })
   loaded = true
   lastChildSequence = -1
   syncAcknowledged = false
   stopSyncRetry()
   syncRuntime()
   scheduleSyncRetry()
+}
+
+function handleFrameWheel(event: WheelEvent): void {
+  const rect = frame.value?.getBoundingClientRect()
+  if (!rect || (!event.ctrlKey && !event.metaKey))
+    return
+  event.preventDefault()
+  const scale = frameScale(rect)
+  const unit = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? 16 : 180
+  emit('zoom', event.deltaY * unit, { x: rect.left + event.clientX * scale.x, y: rect.top + event.clientY * scale.y })
 }
 
 function handleMessage(event: MessageEvent<unknown>): void {
@@ -288,6 +302,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  wheelDocument?.removeEventListener('wheel', handleFrameWheel)
   stopSyncRetry()
   window.removeEventListener('message', handleMessage)
   window.removeEventListener('scroll', scheduleGeometryRefresh, true)

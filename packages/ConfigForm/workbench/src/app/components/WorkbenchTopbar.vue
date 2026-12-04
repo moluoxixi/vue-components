@@ -122,15 +122,24 @@ function handleSaveMenuVisibility(visible: boolean): void {
     <div
       v-if="props.project && props.currentSurface"
       class="workspace-context"
-      :aria-label="locale.t('workbench.context', 'Current project and Surface')"
+      role="group"
+      :aria-label="locale.t('workbench.context', 'Current project and page')"
     >
       <WorkbenchCommandHint :label="locale.t('pages.manage', 'Manage pages')">
-        <button type="button" @click="emit('openSurfaces')">
+        <button
+          type="button"
+          :class="{ 'workspace-context__current': props.project.name === props.currentSurface.name }"
+          :title="props.project.name"
+          @click="emit('openSurfaces')"
+        >
           {{ props.project.name }}
+          <ChevronDown v-if="props.project.name === props.currentSurface.name" :size="12" aria-hidden="true" />
         </button>
       </WorkbenchCommandHint>
-      <span class="workspace-context__separator" aria-hidden="true">/</span>
-      <strong>{{ props.currentSurface.name }}</strong>
+      <template v-if="props.project.name !== props.currentSurface.name">
+        <span class="workspace-context__separator" aria-hidden="true">/</span>
+        <strong :title="props.currentSurface.name">{{ props.currentSurface.name }}</strong>
+      </template>
       <WorkspaceStatus v-if="props.storageInfo" :storage="props.storageInfo" :locale="props.localeId" />
     </div>
 
@@ -161,7 +170,7 @@ function handleSaveMenuVisibility(visible: boolean): void {
           @click="emit('togglePreview')"
         >
           <Play :size="14" aria-hidden="true" />
-          <span>{{ locale.t('preview.title', 'Experience') }}</span>
+          <span>{{ locale.locale === 'zh-CN' ? '预览' : 'Preview' }}</span>
         </button>
       </WorkbenchCommandHint>
       <WorkbenchCommandHint :label="locale.locale === 'zh-CN' ? '查看、复制或下载源码' : 'Inspect, copy or download source code'">
@@ -186,6 +195,8 @@ function handleSaveMenuVisibility(visible: boolean): void {
         <button
           type="button"
           class="studio-assistant-trigger"
+          data-studio-assistant-trigger
+          :aria-pressed="Boolean(props.assistantOpen)"
           :aria-label="locale.locale === 'zh-CN' ? 'AI 编辑' : 'AI edit'"
           @click="emit('openAssistant')"
         >

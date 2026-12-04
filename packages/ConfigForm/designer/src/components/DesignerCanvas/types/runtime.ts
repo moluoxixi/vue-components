@@ -61,6 +61,7 @@ export interface DesignerRuntimeHostBridge {
   pointerMove: (payload: DesignerRuntimePointerPayload) => void
   pointerUp: (payload: DesignerRuntimePointerPayload) => void
   updateGeometry: (snapshot: DesignerRuntimeGeometrySnapshot) => void
+  zoom?: (delta: number, point: { x: number, y: number }) => void
 }
 
 export interface DesignerRuntimeSlotScope {

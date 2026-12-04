@@ -17,5 +17,6 @@ export interface DesignerCanvasProps {
   interactive?: boolean
   pasteAvailable?: boolean
   showInteractiveToggle?: boolean
+  frameName?: string
   model?: ModelJsonObject
 }

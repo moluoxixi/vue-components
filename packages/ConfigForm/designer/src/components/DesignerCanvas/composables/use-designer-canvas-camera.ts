@@ -96,10 +96,12 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     options.onGeometryChange()
   }
 
-  function setCameraScale(scale: number): void {
+  function setCameraScale(scale: number, point?: { x: number, y: number }): void {
     const viewport = options.cameraViewportRef.value
     const sheet = options.sheetRef.value
     const nextScale = clampCameraScale(scale)
+    if (camera.mode === 'manual' && nextScale === camera.scale)
+      return
     if (!viewport || !sheet) {
       camera.mode = 'manual'
       camera.scale = nextScale
@@ -108,20 +110,36 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
 
     const viewportRect = viewport.getBoundingClientRect()
     const sheetRect = sheet.getBoundingClientRect()
+    const x = point?.x ?? viewportRect.left + viewport.clientWidth / 2
+    const y = point?.y ?? viewportRect.top + viewport.clientHeight / 2
     const anchor = {
-      x: (viewportRect.left + viewport.clientWidth / 2 - sheetRect.left) / camera.scale,
-      y: (viewportRect.top + viewport.clientHeight / 2 - sheetRect.top) / camera.scale,
+      x: (x - sheetRect.left) / camera.scale,
+      y: (y - sheetRect.top) / camera.scale,
     }
     camera.mode = 'manual'
     camera.scale = nextScale
     void nextTick(() => {
       const nextSheetRect = sheet.getBoundingClientRect()
       viewport.scrollBy({
-        left: nextSheetRect.left + anchor.x * nextScale - (viewportRect.left + viewport.clientWidth / 2),
-        top: nextSheetRect.top + anchor.y * nextScale - (viewportRect.top + viewport.clientHeight / 2),
+        left: nextSheetRect.left + anchor.x * nextScale - x,
+        top: nextSheetRect.top + anchor.y * nextScale - y,
       })
       updateCameraPan()
     })
+  }
+
+  function zoomAt(delta: number, point: { x: number, y: number }): void {
+    const movement = Math.max(-180, Math.min(180, delta))
+    if (movement)
+      setCameraScale(camera.scale * Math.exp(-movement / 380), point)
+  }
+
+  function handleWheel(event: WheelEvent): void {
+    if (!event.ctrlKey && !event.metaKey)
+      return
+    event.preventDefault()
+    const unit = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? 16 : 180
+    zoomAt(event.deltaY * unit, { x: event.clientX, y: event.clientY })
   }
 
   function zoomCamera(direction: 'in' | 'out'): void {
@@ -158,7 +176,7 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
       return
     if (event.code === 'Space') {
       const target = event.target instanceof Element ? event.target : undefined
-      if (target?.closest('[data-designer-editor-control], [data-editor-focus-node-id]'))
+      if (target?.closest('button, [data-designer-editor-control], [data-editor-focus-node-id]'))
         return
       event.preventDefault()
       spacePressed.value = true
@@ -306,5 +324,7 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     unobserveRuntimeElement,
     updateCameraPan,
     zoomCamera,
+    zoomAt,
+    handleWheel,
   }
 }

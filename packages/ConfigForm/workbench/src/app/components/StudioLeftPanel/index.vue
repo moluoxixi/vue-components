@@ -48,7 +48,7 @@ const dataQuery = ref('')
 const activeView = computed(() => props.activeView ?? internalActiveView.value)
 const layerTree = useTemplateRef<HTMLElement>('layerTree')
 const pageList = useTemplateRef<HTMLElement>('pageList')
-const materialSearch = useTemplateRef<{ focus: () => void }>('materialSearch')
+const materialSearch = useTemplateRef<{ focus: () => void, $el: HTMLElement }>('materialSearch')
 const layerSearch = useTemplateRef<{ focus: () => void }>('layerSearch')
 const locale = computed(() => createDesignerLocale(props.locale))
 const studioProject = computed(() => props.project.registryLock.adapter === 'studio')
@@ -282,6 +282,11 @@ watch(
       }
     }
     collapsedLayers.value = next
+    if (ids.length === 1 && activeView.value === 'layers') {
+      void nextTick(() => Array.from(layerTree.value?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])
+        .find(row => row.dataset.layerId === ids[0])
+        ?.scrollIntoView({ block: 'nearest' }))
+    }
   },
   { deep: true },
 )
@@ -307,6 +312,41 @@ function historyTime(timestamp?: number): string {
 function selectView(view: StudioLeftView): void {
   internalActiveView.value = view
   emit('update:activeView', view)
+}
+
+defineExpose({
+  focusMaterials() {
+    selectView('components')
+    materialFilter.value = 'all'
+    void nextTick(() => materialSearch.value?.focus())
+  },
+})
+
+function handleSearchKeydown(event: Event): void {
+  if (!(event instanceof KeyboardEvent) || event.isComposing || props.readonly)
+    return
+  if (event.key === 'Enter' && materialQuery.value.trim() && filteredMaterials.value.length === 1) {
+    event.preventDefault()
+    insertMaterial(filteredMaterials.value[0]!.key)
+  }
+  else if (event.key === 'ArrowDown') {
+    const first = materialSearch.value?.$el.closest('.designer-components-panel')?.querySelector<HTMLButtonElement>('[data-material-row-key]:not([disabled])')
+    if (first) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+}
+
+function openLayerContextMenu(event: MouseEvent, nodeId: string): void {
+  const trigger = (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>('[data-layer-menu-trigger]')
+  if (!trigger)
+    return
+  event.preventDefault()
+  if (!props.selectedIds.includes(nodeId))
+    emit('selectLayer', nodeId, 'replace')
+  trigger.focus()
+  trigger.click()
 }
 
 function selectViewName(view: string | number): void {
@@ -495,6 +535,18 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
       <span v-else-if="activeView === 'layers'">{{ visibleLayers.length }}</span>
       <span v-else-if="activeView === 'pages'">{{ props.project.surfaceOrder.length }}</span>
       <span v-else-if="activeView === 'data'">{{ props.project.datasetOrder.length + Object.keys(props.project.resources).length }}</span>
+      <ControlHint v-if="activeView === 'pages'" class="studio-pages-add" :reason="props.readonly ? locale.t('action.busyUnavailable', 'Wait for the current operation to finish') : undefined">
+        <button
+          type="button"
+          class="studio-chrome-icon"
+          :aria-label="locale.t('pages.new', 'New page')"
+          :title="locale.t('pages.new', 'New page')"
+          :disabled="props.readonly"
+          @click="emit('createPage')"
+        >
+          <Plus :size="17" aria-hidden="true" />
+        </button>
+      </ControlHint>
     </header>
     <ElTabs class="designer-left-tabs" tab-position="left" :model-value="activeView" @tab-change="selectViewName">
       <ElTabPane v-for="view in views" :key="view.id" :name="view.id">
@@ -508,6 +560,19 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
     </ElTabs>
 
     <div v-if="activeView === 'components'" class="designer-components-panel" :class="{ 'has-library-switcher': studioProject }">
+      <ElInput
+        ref="materialSearch"
+        v-model="materialQuery"
+        class="designer-material-search"
+        clearable
+        :placeholder="locale.t('palette.search', 'Search')"
+        :aria-label="locale.t('palette.searchMaterials', 'Search materials')"
+        @keydown="handleSearchKeydown"
+      >
+        <template #prefix>
+          <Search :size="14" aria-hidden="true" />
+        </template>
+      </ElInput>
       <div v-if="studioProject" class="studio-library-switcher">
         <ElSelect v-model="libraryScope" :aria-label="locale.locale === 'zh-CN' ? '物料来源' : 'Material source'">
           <ElOption value="native" :label="locale.t('library.native', 'Built-in components')" />
@@ -517,18 +582,6 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
           <LibraryBig :size="16" aria-hidden="true" />
         </button>
       </div>
-      <ElInput
-        ref="materialSearch"
-        v-model="materialQuery"
-        class="designer-material-search"
-        clearable
-        :placeholder="locale.t('palette.search', 'Search')"
-        :aria-label="locale.t('palette.searchMaterials', 'Search materials')"
-      >
-        <template #prefix>
-          <Search :size="14" aria-hidden="true" />
-        </template>
-      </ElInput>
       <div
         class="studio-material-filters"
         role="group"
@@ -645,6 +698,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
           }"
           :draggable="!props.readonly"
           @keydown="handleLayerKeydown($event, layer.id)"
+          @contextmenu="openLayerContextMenu($event, layer.id)"
           @dragstart="handleLayerDragStart($event, layer.id)"
           @dragover="handleLayerDragOver($event, layer.id)"
           @drop="handleLayerDrop($event, layer.id)"

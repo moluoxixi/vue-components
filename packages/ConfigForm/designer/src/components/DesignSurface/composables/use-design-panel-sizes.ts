@@ -2,16 +2,23 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 
 type Panel = 'palette' | 'properties'
 const storageKey = 'config-form.designer.panel-sizes.v1'
-const defaults = { palette: 336, properties: 332 }
-const minimums = { palette: 320, properties: 220 }
-
-export function useDesignPanelSizes() {
-  const widths = ref({ ...defaults })
+export function useDesignPanelSizes(compact: boolean, workspaceWidth: () => number | undefined) {
+  const defaults = compact ? { palette: 276, properties: 300 } : { palette: 336, properties: 332 }
+  const minimums = { palette: compact ? 248 : 320, properties: 220 }
+  const preferredWidths = ref({ ...defaults })
+  const maximum = computed(() => {
+    const width = workspaceWidth()
+    return compact && width && width > 1100 ? Math.min(480, Math.floor((width - 440) / 2)) : 480
+  })
+  const widths = computed(() => ({
+    palette: Math.min(maximum.value, preferredWidths.value.palette),
+    properties: Math.min(maximum.value, preferredWidths.value.properties),
+  }))
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? '{}')
     for (const key of ['palette', 'properties'] as const) {
       if (Number.isFinite(saved[key]))
-        widths.value[key] = Math.max(minimums[key], Math.min(480, saved[key]))
+        preferredWidths.value[key] = Math.max(minimums[key], Math.min(480, saved[key]))
     }
   }
   catch {
@@ -20,14 +27,18 @@ export function useDesignPanelSizes() {
   let cleanup: (() => void) | undefined
   function save(): void {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(widths.value))
+      localStorage.setItem(storageKey, JSON.stringify(preferredWidths.value))
     }
     catch {
       /* The current session remains usable without storage. */
     }
   }
   function setWidth(panel: Panel, value: number): void {
-    widths.value = { ...widths.value, [panel]: Math.max(minimums[panel], Math.min(480, value)) }
+    preferredWidths.value = { ...preferredWidths.value, [panel]: Math.max(minimums[panel], Math.min(maximum.value, value)) }
+  }
+  function resetWidth(panel: Panel): void {
+    setWidth(panel, defaults[panel])
+    save()
   }
   function startResize(event: PointerEvent, panel: Panel): void {
     if (event.button !== 0)
@@ -78,6 +89,9 @@ export function useDesignPanelSizes() {
   onBeforeUnmount(() => cleanup?.())
   return {
     widths,
+    minimums,
+    maximum,
+    resetWidth,
     startResize,
     resizeWithKeyboard,
     panelStyle: computed(() => ({

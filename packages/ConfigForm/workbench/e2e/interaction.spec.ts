@@ -793,7 +793,8 @@ test('keeps the empty canvas hint out of runtime geometry and removes it after a
   await page.locator('[data-layer-id^="profile-active-"] .designer-layer-select').click()
   await page.keyboard.press('Delete')
   const empty = page.locator('.mx-config-form-designer__canvas-empty')
-  await expect(empty).toHaveText('Drag a component onto the canvas, or click a component to add it.')
+  await expect(empty).toContainText('Drag a component onto the canvas, or click a component to add it.')
+  await expect(empty.getByRole('button', { name: 'Find a component' })).toBeVisible()
   expect(
     await empty.evaluate(element => ({
       pointerEvents: getComputedStyle(element).pointerEvents,
@@ -934,7 +935,7 @@ for (const adapter of [
       await page.locator(`[data-material-key="${adapter.id}.${material}"]`).click()
       await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
       if (material === 'input')
-        await expectInspectorTabGeometry(page, 332)
+        await expectInspectorTabGeometry(page, 300)
     }
   })
 
@@ -983,7 +984,7 @@ for (const adapter of [
     await expect(propertyHeading).toBeVisible()
     await expect(propertyHeading).not.toContainText('element.input')
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
-    await expectInspectorTabGeometry(page, 332)
+    await expectInspectorTabGeometry(page, 300)
 
     const nodeToolbar = selection.getByRole('toolbar', { name: 'Node actions' })
     await expect(nodeToolbar.locator('[data-node-toolbar-button]')).toHaveCount(4)
@@ -1137,7 +1138,7 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(propertiesPanel).toBeVisible()
     await expect(selection).toBeFocused()
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
-    await expectInspectorTabGeometry(page, 332)
+    await expectInspectorTabGeometry(page, 300)
     await selection.focus()
     await page.keyboard.press('Escape')
     await expect(propertiesPanel).toBeHidden()
@@ -1574,6 +1575,7 @@ test('separates the intrinsic canvas frame from fit, manual zoom, and pan state'
 
   await page.getByRole('button', { name: 'Actual size' }).click()
   await expect(canvas).toHaveAttribute('data-camera-scale', '1')
+  await page.locator('[data-sidebar-trigger="properties"]').click()
   await canvas.focus()
   const viewportBox = await visibleBox(viewport)
   await page.keyboard.down('Space')
@@ -1926,8 +1928,12 @@ test('keeps left-panel names readable and hides unavailable layer actions', asyn
   expect(Math.abs(searchBox.x - panelBox.x - 8)).toBeLessThanOrEqual(1)
   expect(Math.abs(panelBox.x + panelBox.width - searchBox.x - searchBox.width - 8)).toBeLessThanOrEqual(1)
   const materialGrid = page.locator('.designer-material-list').first()
+  const columns = () => materialGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.trim().split(/\s+/).length)
+  expect(await columns()).toBe(1)
+  const navigator = page.getByRole('separator', { name: 'Resize navigator', exact: true })
+  await navigator.press('Shift+ArrowRight')
   expect(
-    await materialGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.trim().split(/\s+/).length),
+    await columns(),
   ).toBe(2)
   expect(
     await page.locator('.designer-material-button .mx-config-form-designer__palette-item-name').evaluateAll(names => names.every((name) => {
@@ -1938,6 +1944,7 @@ test('keeps left-panel names readable and hides unavailable layer actions', asyn
   ).toBe(true)
   const checkboxName = page.locator('[data-material-key="element.checkbox"] .mx-config-form-designer__palette-item-name')
   expect(await checkboxName.evaluate(element => element.getBoundingClientRect().height <= Number.parseFloat(getComputedStyle(element).lineHeight) + 1)).toBe(true)
+  await navigator.press('Home')
 
   await page.getByRole('tab', { name: 'Layers' }).click()
   const firstLayer = page.getByRole('treeitem').first()

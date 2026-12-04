@@ -30,7 +30,6 @@ const props = withDefaults(defineProps<DesignSurfaceProps>(), {
 })
 const emit = defineEmits<DesignSurfaceEmits>()
 defineSlots<DesignSurfaceSlots>()
-const { widths, panelStyle, startResize, resizeWithKeyboard } = useDesignPanelSizes()
 const locale = reactive(createDesignerLocale(props.locale))
 provide(DESIGNER_LOCALE_KEY, locale)
 provide(DESIGNER_EXPRESSION_EVALUATOR_KEY, () => props.expressionEvaluator)
@@ -58,9 +57,12 @@ const {
   workspaceId,
   workspaceMode,
   workspaceViews,
+  workspaceWidth,
 } = useDesignSurfaceWorkspace({
   navigation: () => props.workspaceNavigation,
 })
+const { widths, minimums, maximum, panelStyle, startResize, resizeWithKeyboard, resetWidth }
+  = useDesignPanelSizes(Boolean(props.compactPanels), () => workspaceWidth.value)
 
 let lastAcceptedCommandId: string | undefined
 const controller = useDesignerController({
@@ -144,11 +146,11 @@ async function handleCanvasInspect(nodeId: string, path?: readonly (string | num
       : 'properties'
   rootRef.value?.querySelector<HTMLButtonElement>(`[data-property-tab="${tab}"]`)?.click()
   await nextTick()
-  rootRef.value
-    ?.querySelector<HTMLElement>(
-      '[data-workspace-panel="properties"] input, [data-workspace-panel="properties"] select, [data-workspace-panel="properties"] textarea, [data-workspace-panel="properties"] button',
-    )
-    ?.focus({ preventScroll: false })
+  const panel = rootRef.value?.querySelector(`[data-property-panel="${tab}"]`)
+  const fields = panel?.querySelectorAll<HTMLElement>('input:not([disabled], [type="hidden"]), textarea:not([disabled]), select:not([disabled]), [role="combobox"]:not([aria-disabled="true"])')
+  const field = Array.from(fields ?? []).find(control => control.getClientRects().length)
+  const focusTarget = field ?? rootRef.value?.querySelector<HTMLElement>(`[data-property-tab="${tab}"]`)
+  focusTarget?.focus()
 }
 
 function dragSourceLabel(source: DesignerDragSource): string {
@@ -205,6 +207,14 @@ function formatDragAnnouncement(announcement: DesignerDragAnnouncement): string 
 const dragAnnouncement = computed(() => {
   const announcement = dragController.announcement.value
   return announcement ? formatDragAnnouncement(announcement) : ''
+})
+const dragFeedback = computed(() => {
+  const session = dragController.session.value
+  if (!session?.active)
+    return ''
+  return session.target
+    ? formatDragAnnouncement({ type: 'target', source: session.source, target: session.target })
+    : locale.t('drag.chooseTarget', 'Move over the canvas to place this component')
 })
 const selectionAnnouncement = computed(() => {
   const ids = controller.selectedIds.value
@@ -426,9 +436,10 @@ defineExpose<DesignSurfaceExpose>({
           aria-orientation="vertical"
           :aria-label="locale.t('panel.resizeNavigator', 'Resize navigator')"
           :aria-valuenow="widths.palette"
-          :aria-valuemin="320"
-          :aria-valuemax="480"
+          :aria-valuemin="minimums.palette"
+          :aria-valuemax="maximum"
           @pointerdown="startResize($event, 'palette')"
+          @dblclick="resetWidth('palette')"
           @keydown="resizeWithKeyboard($event, 'palette')"
         />
         <div v-if="workspaceMode === 'medium'" class="mx-config-form-designer__drawer-header">
@@ -481,6 +492,7 @@ defineExpose<DesignSurfaceExpose>({
           :selected-ids="controller.selectedIds.value"
           :readonly="props.readonly"
           :breakpoint="activeBreakpoint"
+          :frame-name="props.compactPanels ? props.surface?.name : undefined"
           :candidate-preview="props.commandControl.preview"
           :interactive="false"
           :paste-available="controller.pasteAvailable.value"
@@ -492,6 +504,9 @@ defineExpose<DesignSurfaceExpose>({
           @action="handleAction"
           @resize="handleResize"
         >
+          <template v-if="$slots.emptyCanvas" #empty>
+            <slot name="emptyCanvas" />
+          </template>
           <template #runtime="scope">
             <slot name="runtime" v-bind="scope" />
           </template>
@@ -499,6 +514,10 @@ defineExpose<DesignSurfaceExpose>({
             <slot name="dragVisual" v-bind="scope" />
           </template>
         </DesignerCanvas>
+        <div v-if="props.compactPanels && dragFeedback" class="mx-config-form-designer__drag-feedback" aria-hidden="true">
+          {{ dragFeedback }}
+        </div>
+        <slot name="canvasOverlay" />
       </section>
 
       <section
@@ -517,9 +536,10 @@ defineExpose<DesignSurfaceExpose>({
           aria-orientation="vertical"
           :aria-label="locale.t('panel.resizeInspector', 'Resize inspector')"
           :aria-valuenow="widths.properties"
-          :aria-valuemin="220"
-          :aria-valuemax="480"
+          :aria-valuemin="minimums.properties"
+          :aria-valuemax="maximum"
           @pointerdown="startResize($event, 'properties')"
+          @dblclick="resetWidth('properties')"
           @keydown="resizeWithKeyboard($event, 'properties')"
         />
         <div v-if="workspaceMode === 'medium'" class="mx-config-form-designer__drawer-header">

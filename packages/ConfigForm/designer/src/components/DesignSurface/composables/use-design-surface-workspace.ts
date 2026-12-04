@@ -15,9 +15,13 @@ const workspaceViews = [
   { id: 'properties' as const, label: 'Inspector' },
 ]
 
-function recommendedBreakpoint(): ConfigFormBreakpoint {
+function recommendedBreakpoint(navigation: 'external' | 'internal'): ConfigFormBreakpoint {
   if (typeof window === 'undefined')
     return 'desktop'
+  if (navigation === 'external') {
+    const onPhone = window.innerWidth <= 480 || (window.innerWidth <= 720 && window.matchMedia?.('(pointer: coarse)').matches)
+    return onPhone ? 'mobile' : 'desktop'
+  }
   if (window.innerWidth <= 720)
     return 'mobile'
   if (window.innerWidth <= 1024)
@@ -27,7 +31,7 @@ function recommendedBreakpoint(): ConfigFormBreakpoint {
 
 export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOptions) {
   const rootRef = ref<HTMLElement>()
-  const activeBreakpoint = ref<ConfigFormBreakpoint>(recommendedBreakpoint())
+  const activeBreakpoint = ref<ConfigFormBreakpoint>(recommendedBreakpoint(options.navigation()))
   const activeWorkspaceView = ref<WorkspaceView>('canvas')
   const workspaceWidth = ref<number>()
   const paletteOpen = ref(true)
@@ -73,7 +77,7 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
 
   function syncBreakpointToViewport(): void {
     if (!breakpointManuallySelected)
-      activeBreakpoint.value = recommendedBreakpoint()
+      activeBreakpoint.value = recommendedBreakpoint(options.navigation())
   }
 
   function selectBreakpoint(breakpoint: ConfigFormBreakpoint): void {
@@ -83,8 +87,18 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
 
   function selectWorkspaceView(view: WorkspaceView): void {
     activeWorkspaceView.value = view
-    if (workspaceMode.value === 'medium' && view !== 'canvas')
+    if (view === 'canvas') {
+      if (workspaceMode.value === 'medium')
+        mediumPanel.value = undefined
+      return
+    }
+    canvasFocused.value = false
+    if (workspaceMode.value === 'medium')
       mediumPanel.value = view
+    else if (view === 'palette')
+      paletteOpen.value = true
+    else
+      propertiesOpen.value = true
   }
 
   function measureWorkspace(): void {
@@ -261,5 +275,6 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
     workspaceId,
     workspaceMode,
     workspaceViews,
+    workspaceWidth,
   }
 }

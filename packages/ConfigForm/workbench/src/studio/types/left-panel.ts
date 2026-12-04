@@ -43,6 +43,7 @@ export interface StudioLeftPanelEmits {
   'addLibrary': [library: StudioLibraryId, onAdded: () => void]
   'addMaterial': [materialKey: string]
   'arrangeLayer': [action: StudioLayerAction, nodeId: string]
+  'createPage': []
   'jumpHistory': [position: number]
   'manageAssets': [kind?: 'dataset' | 'resource', id?: string]
   'openDataManagement': []

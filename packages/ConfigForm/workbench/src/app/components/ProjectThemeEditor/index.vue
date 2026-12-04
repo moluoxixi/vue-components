@@ -223,9 +223,9 @@ function shadowPreview(key: ProjectThemeShadowKey): string {
 
     <footer class="project-theme-actions">
       <WorkbenchCommandHint detached :label="locale.t('theme.resetHint', 'Restore the default colors, typography and styles for this project')" :disabled-reason="readonlyReason">
-        <ElButton native-type="button" :disabled="props.readonly" @click="reset">
+        <ElButton native-type="button" :aria-label="locale.t('theme.reset', 'Restore defaults')" :disabled="props.readonly" @click="reset">
           <RotateCcw :size="14" aria-hidden="true" />
-          <span>{{ locale.t('theme.reset', 'Restore defaults') }}</span>
+          <span class="project-theme-reset-label">{{ locale.t('theme.reset', 'Restore defaults') }}</span>
         </ElButton>
       </WorkbenchCommandHint>
       <WorkbenchCommandHint detached :label="locale.t('theme.applyHint', 'Apply theme changes to all pages in this project')" :disabled-reason="applyUnavailableReason">

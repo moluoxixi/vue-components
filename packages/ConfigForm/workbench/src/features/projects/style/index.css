@@ -380,9 +380,11 @@
   @apply gap-1;
 }
 
-.project-manager__empty strong {
+.project-manager__empty h2 {
+  @apply m-0;
   color: var(--wb-text-strong);
-  font-size: 14px;
+  font-size: 22px;
+  line-height: 1.3;
 }
 .project-manager__empty p {
   max-width: 420px;

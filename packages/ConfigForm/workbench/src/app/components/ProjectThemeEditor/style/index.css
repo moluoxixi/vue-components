@@ -276,6 +276,10 @@
   @apply gap-1;
 }
 
+@container project-theme (max-width: 245px) {
+  .project-theme-reset-label { display: none; }
+}
+
 @container project-theme (max-width: 360px) {
   .designer-theme-type-grid {
     grid-template-columns: minmax(0, 1fr);

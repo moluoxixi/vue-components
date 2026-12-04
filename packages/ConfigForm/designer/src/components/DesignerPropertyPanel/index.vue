@@ -54,9 +54,11 @@ const selectionTitle = computed(() => selectedNodes.value.length > 1
   : selectedNodes.value[0]
     ? selectedNodes.value[0].kind === 'field'
       ? selectedNodes.value[0].label || selectedNodes.value[0].field
-      : primaryMaterial.value
-        ? locale.materialTitle(primaryMaterial.value)
-        : selectedNodes.value[0].component
+      : typeof selectedNodes.value[0].props.text === 'string' && selectedNodes.value[0].props.text.trim()
+        ? selectedNodes.value[0].props.text.trim()
+        : primaryMaterial.value
+          ? locale.materialTitle(primaryMaterial.value)
+          : selectedNodes.value[0].component
     : locale.t('property.form', 'Form'),
 )
 const selectionKind = computed(() => selectedNodes.value.length > 1
@@ -74,7 +76,7 @@ const selectionContext = computed(() => {
   const title = primaryMaterial.value ? locale.materialTitle(primaryMaterial.value) : selected.component
   return selected.kind === 'field'
     ? `${title} · ${selected.field}`
-    : `${locale.t('property.componentScope', 'Component')} · ${selected.component}`
+    : title
 })
 function propertyGroupId(entry: (typeof propertyEntries.value.properties)[number]): PropertyGroupId {
   const path = entry.setter.path.join('.')

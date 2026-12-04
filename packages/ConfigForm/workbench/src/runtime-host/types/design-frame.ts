@@ -32,4 +32,5 @@ export interface DesignRuntimeHostFrameEmits {
   pointerDown: [payload: DesignerRuntimePointerPayload]
   pointerMove: [payload: DesignerRuntimePointerPayload]
   pointerUp: [payload: DesignerRuntimePointerPayload]
+  zoom: [delta: number, point: { x: number, y: number }]
 }

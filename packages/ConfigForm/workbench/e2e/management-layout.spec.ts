@@ -528,9 +528,10 @@ test('focuses the canvas, restores panels and uses the full workspace for experi
   await expect(palette).toBeVisible()
   await expect(properties).not.toBeVisible()
   const initialWidth = (await canvas.boundingBox())!.width
+  const paletteWidth = (await palette.boundingBox())!.width
   await page.locator('[data-canvas-focus]').click()
   await expect(palette).not.toBeVisible()
-  expect((await canvas.boundingBox())!.width - initialWidth).toBeGreaterThan(300)
+  expect((await canvas.boundingBox())!.width - initialWidth).toBeCloseTo(paletteWidth, 0)
   await page.locator('[data-canvas-focus]').click()
   await expect(palette).toBeVisible()
   const input = page.frameLocator('iframe[data-design-runtime-variant="canvas"]').locator('input').first()
