@@ -1,11 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { basename, dirname, resolve } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const COMPONENT_EXCEPTION_KINDS = new Set(['dynamic', 'framework', 'public'])
 const IMPORT_EXCEPTION_KINDS = new Set(['cycle', 'lazy', 'platform'])
 const PACKAGE_EXCEPTION_KINDS = new Set(['cli', 'framework', 'private-app'])
 const PATH_EXCEPTION_KINDS = new Set(['generated', 'third-party'])
-const PACKAGES_GOVERNANCE_TASK_ID = 'packages-architecture-governance'
 
 function assertArray(value, name) {
   if (!Array.isArray(value))
@@ -43,41 +42,6 @@ function assertRepositoryPath(repositoryRoot, path, name, suffix = '') {
     throw new Error(`Package architecture manifest ${name} points to missing path ${path}.`)
 }
 
-function collectTasks(directory, tasks = new Map()) {
-  if (!existsSync(directory))
-    return tasks
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = resolve(directory, entry.name)
-    if (entry.isDirectory()) {
-      collectTasks(path, tasks)
-      continue
-    }
-    if (entry.isFile() && entry.name === 'task.json') {
-      const task = JSON.parse(readFileSync(path, 'utf8'))
-      for (const key of [task.id, task.name, basename(dirname(path))]) {
-        if (typeof key === 'string')
-          tasks.set(key, task)
-      }
-    }
-  }
-  return tasks
-}
-
-function isTaskDescendantOf(taskId, ancestorId, tasks) {
-  let task = tasks.get(taskId)
-  const visited = new Set()
-  while (task?.parent && !visited.has(task.parent)) {
-    if (task.parent === ancestorId)
-      return true
-    visited.add(task.parent)
-    const parent = tasks.get(task.parent)
-    if (parent?.id === ancestorId || parent?.name === ancestorId)
-      return true
-    task = parent
-  }
-  return false
-}
-
 export function validatePackageArchitectureManifest(manifest, repositoryRoot) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest))
     throw new Error('Package architecture manifest must be an object.')
@@ -88,9 +52,6 @@ export function validatePackageArchitectureManifest(manifest, repositoryRoot) {
   assertArray(manifest.componentExceptions, 'componentExceptions')
   assertArray(manifest.importExceptions, 'importExceptions')
   assertArray(manifest.debt, 'debt')
-  const tasks = repositoryRoot
-    ? collectTasks(resolve(repositoryRoot, '.trellis/tasks'))
-    : undefined
 
   for (const [index, exception] of manifest.packageExceptions.entries()) {
     assertString(exception.package, `packageExceptions[${index}].package`)
@@ -142,16 +103,6 @@ export function validatePackageArchitectureManifest(manifest, repositoryRoot) {
     assertString(debt.rule, `debt[${index}].rule`)
     assertString(debt.targetTask, `debt[${index}].targetTask`)
     assertString(debt.reason, `debt[${index}].reason`)
-    if (tasks && !tasks.has(debt.targetTask)) {
-      throw new Error(
-        `Package architecture manifest debt[${index}].targetTask points to missing task ${debt.targetTask}.`,
-      )
-    }
-    if (tasks && !isTaskDescendantOf(debt.targetTask, PACKAGES_GOVERNANCE_TASK_ID, tasks)) {
-      throw new Error(
-        `Package architecture manifest debt[${index}].targetTask must belong to ${PACKAGES_GOVERNANCE_TASK_ID}.`,
-      )
-    }
     if (debt.owners !== undefined) {
       assertArray(debt.owners, `debt[${index}].owners`)
       debt.owners.forEach((owner, ownerIndex) => assertString(owner, `debt[${index}].owners[${ownerIndex}]`))

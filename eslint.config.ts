@@ -40,7 +40,6 @@ export default antfu({
     '.agents/**',
     '.codex/**',
     '.moluoxixi/**',
-    '.trellis/**',
     '.workbuddy/**',
     'spikes/**',
     // Markdown code fences are formatted by Prettier, not the Vue SFC processor.

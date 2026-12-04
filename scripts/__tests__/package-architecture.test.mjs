@@ -761,26 +761,6 @@ describe('package architecture collector', () => {
     })).toThrow(/must be unique/u)
 
     const root = createFixture({})
-    expect(() => validatePackageArchitectureManifest({
-      ...baseManifest,
-      debt: [debt],
-    }, root)).toThrow(/points to missing task fixture-cleanup/u)
-
-    const taskPath = resolve(root, '.trellis/tasks/09-03-fixture-cleanup/task.json')
-    mkdirSync(dirname(taskPath), { recursive: true })
-    writeFileSync(taskPath, JSON.stringify({ id: 'fixture-cleanup' }))
-    expect(() => validatePackageArchitectureManifest({
-      ...baseManifest,
-      debt: [debt],
-    }, root)).toThrow(/must belong to packages-architecture-governance/u)
-
-    const parentPath = resolve(root, '.trellis/tasks/09-03-packages-architecture-governance/task.json')
-    mkdirSync(dirname(parentPath), { recursive: true })
-    writeFileSync(parentPath, JSON.stringify({ id: 'packages-architecture-governance' }))
-    writeFileSync(taskPath, JSON.stringify({
-      id: 'fixture-cleanup',
-      parent: '09-03-packages-architecture-governance',
-    }))
     expect(validatePackageArchitectureManifest({
       ...baseManifest,
       debt: [debt],
