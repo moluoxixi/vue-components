@@ -444,3 +444,11 @@
     @apply pb-4;
   }
 }
+
+@media (max-width: 380px) {
+  .project-manager__commands {
+    max-width: 100%;
+    @apply gap-1;
+  }
+  .project-manager__command-label { display: none; }
+}

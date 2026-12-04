@@ -42,6 +42,8 @@ export function createPrototypeVueEffectExecutor(
       case 'instance.projection.replace':
         options.registry.replaceProjection(effect.instanceId, effect.projection)
         break
+      case 'notice.show':
+        break
       case 'focus.restore': {
         const focus = () => {
           if (generation !== executionGeneration)

@@ -417,6 +417,8 @@ export type PrimaryUiAction
     }
     | { kind: 'closeCurrent', result?: { name: string, value: SafeExpression } }
     | { kind: 'closeAll' }
+    | { kind: 'notify', message: string }
+    | { kind: 'setValue', targetFieldId: NodeId, value: SafeExpression }
 
 export interface PrimaryUiActionBinding {
   kind: 'primaryUiAction'

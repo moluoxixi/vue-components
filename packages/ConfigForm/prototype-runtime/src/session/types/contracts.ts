@@ -157,6 +157,8 @@ export type PrimaryUiAction
     }
     | { kind: 'closeCurrent', result?: { name: string, value: SafeExpressionV1 } }
     | { kind: 'closeAll' }
+    | { kind: 'notify', message: string }
+    | { kind: 'setValue', targetFieldId: NodeId, value: SafeExpressionV1 }
 
 export interface PrimaryUiActionBinding {
   kind: 'primaryUiAction'
@@ -282,6 +284,7 @@ export type PrototypeSessionEffect
       projection: PrototypeInstanceProjectionV1
     }
     | { type: 'focus.restore', instanceId: SurfaceInstanceId, address: PrototypeNodeAddressV1 }
+    | { type: 'notice.show', instanceId: SurfaceInstanceId, message: string }
 
 export interface PrototypeDiagnostic {
   code: string

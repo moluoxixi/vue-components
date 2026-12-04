@@ -1,0 +1,1300 @@
+{
+  "version": 1,
+  "preset": "studio",
+  "materials": [
+    {
+      "contract": {
+        "key": "native.section",
+        "version": "1",
+        "kind": "layout",
+        "props": [],
+        "bindings": [],
+        "slots": [
+          {
+            "name": "default",
+            "accepts": [
+              "layout",
+              "element",
+              "field"
+            ]
+          }
+        ],
+        "allowedParents": [],
+        "defaults": {
+          "style": {
+            "padding": "16px"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "容器",
+      "category": "布局",
+      "properties": [],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.section",
+            "props": {
+              "style": {
+                "padding": "16px"
+              }
+            },
+            "kind": "layout",
+            "slots": {
+              "default": []
+            }
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "section",
+        "tag": "section",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {}
+      }
+    },
+    {
+      "contract": {
+        "key": "native.grid",
+        "version": "1",
+        "kind": "layout",
+        "props": [
+          {
+            "key": "columns",
+            "path": [
+              "props",
+              "columns"
+            ]
+          },
+          {
+            "key": "minColumnWidth",
+            "path": [
+              "props",
+              "minColumnWidth"
+            ]
+          },
+          {
+            "key": "gap",
+            "path": [
+              "props",
+              "gap"
+            ]
+          }
+        ],
+        "bindings": [],
+        "slots": [
+          {
+            "name": "default",
+            "accepts": [
+              "layout",
+              "element",
+              "field"
+            ]
+          }
+        ],
+        "allowedParents": [],
+        "defaults": {
+          "columns": 2,
+          "gap": 16,
+          "minColumnWidth": 240
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "Grid 网格",
+      "category": "布局",
+      "properties": [
+        {
+          "key": "columns",
+          "path": [
+            "props",
+            "columns"
+          ],
+          "label": "Max columns",
+          "control": "number"
+        },
+        {
+          "key": "minColumnWidth",
+          "path": [
+            "props",
+            "minColumnWidth"
+          ],
+          "label": "Minimum column width",
+          "control": "number"
+        },
+        {
+          "key": "gap",
+          "path": [
+            "props",
+            "gap"
+          ],
+          "label": "Gap",
+          "control": "number"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.grid",
+            "props": {
+              "columns": 2,
+              "gap": 16,
+              "minColumnWidth": 240
+            },
+            "kind": "layout",
+            "slots": {
+              "default": []
+            }
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "div",
+        "tag": "div",
+        "render": "layout-grid",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {}
+      }
+    },
+    {
+      "contract": {
+        "key": "native.flex",
+        "version": "1",
+        "kind": "layout",
+        "props": [
+          {
+            "key": "direction",
+            "path": [
+              "props",
+              "direction"
+            ]
+          },
+          {
+            "key": "wrap",
+            "path": [
+              "props",
+              "wrap"
+            ]
+          },
+          {
+            "key": "gap",
+            "path": [
+              "props",
+              "gap"
+            ]
+          },
+          {
+            "key": "justify",
+            "path": [
+              "props",
+              "justify"
+            ]
+          },
+          {
+            "key": "align",
+            "path": [
+              "props",
+              "align"
+            ]
+          }
+        ],
+        "bindings": [],
+        "slots": [
+          {
+            "name": "default",
+            "accepts": [
+              "layout",
+              "element",
+              "field"
+            ]
+          }
+        ],
+        "allowedParents": [],
+        "defaults": {
+          "direction": "row",
+          "wrap": true,
+          "gap": 12
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "Flex 布局",
+      "category": "布局",
+      "properties": [
+        {
+          "key": "direction",
+          "path": [
+            "props",
+            "direction"
+          ],
+          "label": "Direction",
+          "control": "select",
+          "options": [
+            {
+              "value": "row",
+              "label": "Row"
+            },
+            {
+              "value": "column",
+              "label": "Column"
+            }
+          ]
+        },
+        {
+          "key": "wrap",
+          "path": [
+            "props",
+            "wrap"
+          ],
+          "label": "Wrap",
+          "control": "boolean"
+        },
+        {
+          "key": "gap",
+          "path": [
+            "props",
+            "gap"
+          ],
+          "label": "Gap",
+          "control": "number"
+        },
+        {
+          "key": "justify",
+          "path": [
+            "props",
+            "justify"
+          ],
+          "label": "Justify",
+          "control": "select",
+          "options": [
+            {
+              "value": "flex-start",
+              "label": "Start"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            },
+            {
+              "value": "flex-end",
+              "label": "End"
+            },
+            {
+              "value": "space-between",
+              "label": "Between"
+            }
+          ]
+        },
+        {
+          "key": "align",
+          "path": [
+            "props",
+            "align"
+          ],
+          "label": "Align",
+          "control": "select",
+          "options": [
+            {
+              "value": "flex-start",
+              "label": "Start"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            },
+            {
+              "value": "flex-end",
+              "label": "End"
+            },
+            {
+              "value": "stretch",
+              "label": "Stretch"
+            }
+          ]
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.flex",
+            "props": {
+              "direction": "row",
+              "wrap": true,
+              "gap": 12
+            },
+            "kind": "layout",
+            "slots": {
+              "default": []
+            }
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "div",
+        "tag": "div",
+        "render": "layout-flex",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {}
+      }
+    },
+    {
+      "contract": {
+        "key": "native.title",
+        "version": "1",
+        "kind": "element",
+        "props": [
+          {
+            "key": "text",
+            "path": [
+              "props",
+              "text"
+            ]
+          }
+        ],
+        "bindings": [],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "text": "Heading",
+          "style": {
+            "margin": 0,
+            "fontSize": "32px",
+            "lineHeight": 1.2,
+            "letterSpacing": "-0.03em"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "标题",
+      "category": "内容",
+      "properties": [
+        {
+          "key": "text",
+          "path": [
+            "props",
+            "text"
+          ],
+          "label": "Text",
+          "control": "text"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.title",
+            "props": {
+              "text": "Heading",
+              "style": {
+                "margin": 0,
+                "fontSize": "32px",
+                "lineHeight": 1.2,
+                "letterSpacing": "-0.03em"
+              }
+            },
+            "kind": "element"
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "h1",
+        "tag": "h1",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {}
+      }
+    },
+    {
+      "contract": {
+        "key": "native.text",
+        "version": "1",
+        "kind": "element",
+        "props": [
+          {
+            "key": "text",
+            "path": [
+              "props",
+              "text"
+            ]
+          }
+        ],
+        "bindings": [],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "text": "Text",
+          "style": {
+            "margin": 0,
+            "lineHeight": 1.6
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "正文",
+      "category": "内容",
+      "properties": [
+        {
+          "key": "text",
+          "path": [
+            "props",
+            "text"
+          ],
+          "label": "Text",
+          "control": "textarea"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.text",
+            "props": {
+              "text": "Text",
+              "style": {
+                "margin": 0,
+                "lineHeight": 1.6
+              }
+            },
+            "kind": "element"
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "p",
+        "tag": "p",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {}
+      }
+    },
+    {
+      "contract": {
+        "key": "native.image",
+        "version": "1",
+        "kind": "element",
+        "props": [
+          {
+            "key": "src",
+            "path": [
+              "props",
+              "src"
+            ]
+          },
+          {
+            "key": "alt",
+            "path": [
+              "props",
+              "alt"
+            ]
+          }
+        ],
+        "bindings": [],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "alt": "",
+          "style": {
+            "display": "block",
+            "maxWidth": "100%",
+            "minHeight": "72px",
+            "height": "auto"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": [
+          {
+            "key": "src",
+            "mediaTypes": [
+              "image/*"
+            ]
+          }
+        ]
+      },
+      "title": "图片",
+      "category": "内容",
+      "properties": [
+        {
+          "key": "src",
+          "path": [
+            "props",
+            "src"
+          ],
+          "label": "Source",
+          "control": "text"
+        },
+        {
+          "key": "alt",
+          "path": [
+            "props",
+            "alt"
+          ],
+          "label": "Alternative text",
+          "control": "text"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.image",
+            "props": {
+              "alt": "",
+              "style": {
+                "display": "block",
+                "maxWidth": "100%",
+                "minHeight": "72px",
+                "height": "auto"
+              }
+            },
+            "kind": "element"
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "img",
+        "tag": "img",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {}
+      }
+    },
+    {
+      "contract": {
+        "key": "native.button",
+        "version": "1",
+        "kind": "element",
+        "props": [
+          {
+            "key": "text",
+            "path": [
+              "props",
+              "text"
+            ]
+          }
+        ],
+        "bindings": [],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "text": "Button",
+          "style": {
+            "minHeight": "36px",
+            "maxWidth": "100%",
+            "padding": "7px 16px",
+            "font": "inherit",
+            "fontWeight": 600,
+            "backgroundColor": "#2c4766",
+            "border": "1px solid transparent",
+            "color": "#fff",
+            "borderRadius": "6px",
+            "cursor": "pointer"
+          }
+        },
+        "semanticTriggers": [
+          "activate"
+        ],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "按钮",
+      "category": "操作",
+      "properties": [
+        {
+          "key": "text",
+          "path": [
+            "props",
+            "text"
+          ],
+          "label": "Text",
+          "control": "text"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.button",
+            "props": {
+              "text": "Button",
+              "style": {
+                "minHeight": "36px",
+                "maxWidth": "100%",
+                "padding": "7px 16px",
+                "font": "inherit",
+                "fontWeight": 600,
+                "backgroundColor": "#2c4766",
+                "border": "1px solid transparent",
+                "color": "#fff",
+                "borderRadius": "6px",
+                "cursor": "pointer"
+              }
+            },
+            "kind": "element"
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "button",
+        "tag": "button",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {
+          "activate": {
+            "event": "click",
+            "listenerProp": "onClick",
+            "item": {
+              "kind": "none"
+            }
+          }
+        },
+        "staticProps": {
+          "type": "button"
+        }
+      }
+    },
+    {
+      "contract": {
+        "key": "native.input",
+        "version": "1",
+        "kind": "field",
+        "props": [
+          {
+            "key": "placeholder",
+            "path": [
+              "props",
+              "placeholder"
+            ]
+          }
+        ],
+        "bindings": [
+          {
+            "name": "value",
+            "valueProp": "value",
+            "trigger": "input"
+          }
+        ],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "type": "text",
+          "style": {
+            "boxSizing": "border-box",
+            "width": "100%",
+            "minHeight": "36px",
+            "padding": "7px 10px",
+            "font": "inherit",
+            "border": "1px solid #b8c1cf",
+            "borderRadius": "6px",
+            "backgroundColor": "#fff"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "输入框",
+      "category": "表单",
+      "properties": [
+        {
+          "key": "defaultValue",
+          "path": [
+            "defaultValue"
+          ],
+          "label": "Initial value",
+          "control": "defaultValue"
+        },
+        {
+          "key": "placeholder",
+          "path": [
+            "props",
+            "placeholder"
+          ],
+          "label": "Placeholder",
+          "control": "text"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.input",
+            "props": {
+              "type": "text",
+              "style": {
+                "boxSizing": "border-box",
+                "width": "100%",
+                "minHeight": "36px",
+                "padding": "7px 10px",
+                "font": "inherit",
+                "border": "1px solid #b8c1cf",
+                "borderRadius": "6px",
+                "backgroundColor": "#fff"
+              }
+            },
+            "kind": "field",
+            "field": "__studio_field__",
+            "label": "Text input",
+            "defaultValue": ""
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "input",
+        "tag": "input",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {},
+        "defaultValue": "",
+        "staticProps": {
+          "type": "text"
+        },
+        "trigger": "input",
+        "valueProp": "value",
+        "blurTrigger": "blur"
+      }
+    },
+    {
+      "contract": {
+        "key": "native.textarea",
+        "version": "1",
+        "kind": "field",
+        "props": [
+          {
+            "key": "placeholder",
+            "path": [
+              "props",
+              "placeholder"
+            ]
+          },
+          {
+            "key": "rows",
+            "path": [
+              "props",
+              "rows"
+            ]
+          }
+        ],
+        "bindings": [
+          {
+            "name": "value",
+            "valueProp": "value",
+            "trigger": "input"
+          }
+        ],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "rows": 3,
+          "style": {
+            "boxSizing": "border-box",
+            "width": "100%",
+            "minHeight": "36px",
+            "padding": "7px 10px",
+            "font": "inherit",
+            "border": "1px solid #b8c1cf",
+            "borderRadius": "6px",
+            "backgroundColor": "#fff"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "多行输入",
+      "category": "表单",
+      "properties": [
+        {
+          "key": "defaultValue",
+          "path": [
+            "defaultValue"
+          ],
+          "label": "Initial value",
+          "control": "defaultValue"
+        },
+        {
+          "key": "placeholder",
+          "path": [
+            "props",
+            "placeholder"
+          ],
+          "label": "Placeholder",
+          "control": "text"
+        },
+        {
+          "key": "rows",
+          "path": [
+            "props",
+            "rows"
+          ],
+          "label": "Rows",
+          "control": "number"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.textarea",
+            "props": {
+              "rows": 3,
+              "style": {
+                "boxSizing": "border-box",
+                "width": "100%",
+                "minHeight": "36px",
+                "padding": "7px 10px",
+                "font": "inherit",
+                "border": "1px solid #b8c1cf",
+                "borderRadius": "6px",
+                "backgroundColor": "#fff"
+              }
+            },
+            "kind": "field",
+            "field": "__studio_field__",
+            "label": "Text area",
+            "defaultValue": ""
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "textarea",
+        "tag": "textarea",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {},
+        "defaultValue": "",
+        "trigger": "input",
+        "valueProp": "value",
+        "blurTrigger": "blur"
+      }
+    },
+    {
+      "contract": {
+        "key": "native.input-number",
+        "version": "1",
+        "kind": "field",
+        "props": [
+          {
+            "key": "placeholder",
+            "path": [
+              "props",
+              "placeholder"
+            ]
+          }
+        ],
+        "bindings": [
+          {
+            "name": "value",
+            "valueProp": "value",
+            "trigger": "input"
+          }
+        ],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "type": "number",
+          "style": {
+            "boxSizing": "border-box",
+            "width": "100%",
+            "minHeight": "36px",
+            "padding": "7px 10px",
+            "font": "inherit",
+            "border": "1px solid #b8c1cf",
+            "borderRadius": "6px",
+            "backgroundColor": "#fff"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "数字输入",
+      "category": "表单",
+      "properties": [
+        {
+          "key": "defaultValue",
+          "path": [
+            "defaultValue"
+          ],
+          "label": "Initial value",
+          "control": "defaultValue"
+        },
+        {
+          "key": "placeholder",
+          "path": [
+            "props",
+            "placeholder"
+          ],
+          "label": "Placeholder",
+          "control": "text"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.input-number",
+            "props": {
+              "type": "number",
+              "style": {
+                "boxSizing": "border-box",
+                "width": "100%",
+                "minHeight": "36px",
+                "padding": "7px 10px",
+                "font": "inherit",
+                "border": "1px solid #b8c1cf",
+                "borderRadius": "6px",
+                "backgroundColor": "#fff"
+              }
+            },
+            "kind": "field",
+            "field": "__studio_field__",
+            "label": "Number input",
+            "defaultValue": 0
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "input",
+        "tag": "input",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {},
+        "defaultValue": 0,
+        "staticProps": {
+          "type": "number"
+        },
+        "trigger": "input",
+        "valueProp": "value",
+        "blurTrigger": "blur"
+      }
+    },
+    {
+      "contract": {
+        "key": "native.select",
+        "version": "1",
+        "kind": "field",
+        "props": [
+          {
+            "key": "options",
+            "path": [
+              "props",
+              "options"
+            ]
+          }
+        ],
+        "bindings": [
+          {
+            "name": "value",
+            "valueProp": "value",
+            "trigger": "change"
+          }
+        ],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "options": [
+            {
+              "label": "Option 1",
+              "value": "option-1"
+            },
+            {
+              "label": "Option 2",
+              "value": "option-2"
+            }
+          ],
+          "style": {
+            "boxSizing": "border-box",
+            "width": "100%",
+            "minHeight": "36px",
+            "padding": "7px 10px",
+            "font": "inherit",
+            "border": "1px solid #b8c1cf",
+            "borderRadius": "6px",
+            "backgroundColor": "#fff"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "选择器",
+      "category": "表单",
+      "properties": [
+        {
+          "key": "defaultValue",
+          "path": [
+            "defaultValue"
+          ],
+          "label": "Initial value",
+          "control": "defaultValue"
+        },
+        {
+          "key": "options",
+          "path": [
+            "props",
+            "options"
+          ],
+          "label": "Options",
+          "control": "options"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.select",
+            "props": {
+              "options": [
+                {
+                  "label": "Option 1",
+                  "value": "option-1"
+                },
+                {
+                  "label": "Option 2",
+                  "value": "option-2"
+                }
+              ],
+              "style": {
+                "boxSizing": "border-box",
+                "width": "100%",
+                "minHeight": "36px",
+                "padding": "7px 10px",
+                "font": "inherit",
+                "border": "1px solid #b8c1cf",
+                "borderRadius": "6px",
+                "backgroundColor": "#fff"
+              }
+            },
+            "kind": "field",
+            "field": "__studio_field__",
+            "label": "Select",
+            "defaultValue": "option-1"
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "select",
+        "tag": "select",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {},
+        "defaultValue": "option-1",
+        "options": {
+          "mode": "children",
+          "optionTag": "option"
+        },
+        "trigger": "change",
+        "valueProp": "value",
+        "blurTrigger": "blur"
+      }
+    },
+    {
+      "contract": {
+        "key": "native.switch",
+        "version": "1",
+        "kind": "field",
+        "props": [],
+        "bindings": [
+          {
+            "name": "value",
+            "valueProp": "checked",
+            "trigger": "change"
+          }
+        ],
+        "slots": [],
+        "allowedParents": [],
+        "defaults": {
+          "type": "checkbox",
+          "style": {
+            "inlineSize": "18px",
+            "blockSize": "18px",
+            "accentColor": "#2c4766"
+          }
+        },
+        "semanticTriggers": [],
+        "stateProjectionProperties": [],
+        "datasetBindings": [],
+        "resourceBindings": []
+      },
+      "title": "复选框",
+      "category": "表单",
+      "properties": [
+        {
+          "key": "defaultValue",
+          "path": [
+            "defaultValue"
+          ],
+          "label": "Initial value",
+          "control": "defaultValue"
+        }
+      ],
+      "defaultSubgraph": {
+        "root": [
+          {
+            "nodeId": "__studio_node__",
+            "placement": {}
+          }
+        ],
+        "nodesById": {
+          "__studio_node__": {
+            "id": "__studio_node__",
+            "component": "native.switch",
+            "props": {
+              "type": "checkbox",
+              "style": {
+                "inlineSize": "18px",
+                "blockSize": "18px",
+                "accentColor": "#2c4766"
+              }
+            },
+            "kind": "field",
+            "field": "__studio_field__",
+            "label": "Checkbox",
+            "defaultValue": false
+          }
+        }
+      },
+      "resolution": {
+        "moduleSpecifier": "",
+        "importName": "",
+        "configComponent": "input",
+        "tag": "input",
+        "render": "component",
+        "styleImports": [],
+        "dependencies": {},
+        "semanticListeners": {},
+        "defaultValue": false,
+        "staticProps": {
+          "type": "checkbox"
+        },
+        "trigger": "change",
+        "valueProp": "checked",
+        "blurTrigger": "blur"
+      }
+    }
+  ],
+  "templates": []
+}

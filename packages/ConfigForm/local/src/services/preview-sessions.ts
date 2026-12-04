@@ -4,7 +4,7 @@ import type { LivePreviewSession, WorkspaceChange } from '@moluoxixi/config-form
 import type { ModelMessage } from 'ai'
 import { randomUUID } from 'node:crypto'
 import { applyProjectTransaction, createComponentContractRegistry } from '@moluoxixi/config-form-model'
-import { createStudioProject, getStudioCatalog, getStudioPreset } from '@moluoxixi/config-form-studio'
+import { createStudioProject, getStudioCatalog, getStudioPreset, isStudioPresetId } from '@moluoxixi/config-form-studio'
 
 export class PreviewSessionError extends Error {
   constructor(readonly code: string, message: string, readonly status = 400) { super(message) }
@@ -51,8 +51,8 @@ export function createPreviewSessions(repository: ProjectRepository, publish: (c
     if (project && input.expectedRepositoryRevision !== project.repositoryRevision)
       throw new PreviewSessionError('PREVIEW_CONFLICT', '项目版本已更新，请重新读取项目后创建预览。', 409)
     const preset = input.preset ?? project?.document.registryLock.adapter ?? 'element-plus'
-    if (preset !== 'element-plus' && preset !== 'antd-vue')
-      throw new PreviewSessionError('PREVIEW_PRESET_INVALID', '请选择 Element Plus 或 Ant Design Vue。')
+    if (!isStudioPresetId(preset))
+      throw new PreviewSessionError('PREVIEW_PRESET_INVALID', '请选择内置组件、Element Plus 或 Ant Design Vue。')
     const document = structuredClone(project?.document ?? createStudioProject({ id: `ai-${randomUUID()}`, name: input.name?.trim() || 'AI 表单', preset }))
     const surfaceId = input.surfaceId ?? document.homeSurfaceId
     if (!document.surfacesById[surfaceId])

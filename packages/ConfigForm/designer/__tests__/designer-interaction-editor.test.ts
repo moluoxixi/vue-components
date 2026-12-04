@@ -277,7 +277,7 @@ describe('designer interaction editor', () => {
 
     const action = selectByLabel(wrapper, 'Action')
     expect(action.findAllComponents(ElOption).map(option => option.props('value')))
-      .toEqual(['navigate', 'back', 'open', 'closeCurrent', 'closeAll'])
+      .toEqual(['notify', 'setValue', 'navigate', 'back', 'open', 'closeCurrent', 'closeAll'])
     expect(selectByLabel(wrapper, 'Target surface').findAllComponents(ElOption)
       .map(option => option.props('value'))).toEqual(['editor', 'details'])
 

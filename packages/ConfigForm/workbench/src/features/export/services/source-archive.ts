@@ -40,7 +40,13 @@ export async function createSourceWorkspaceArchiveInput(
     : await generateVueSource(source)
   if (!generated.success)
     throw new Error(generated.diagnostics.map(item => item.message).join('; '))
-  const surfaceDirectory = sourceSurfaceDirectory(generated.data.files, surfaceId, page.document.surfaceOrder)
+  const directoryContext = mode === 'config'
+    ? undefined
+    : {
+        registryAdapter: page.document.registryLock.adapter,
+        surfacesById: page.document.surfacesById,
+      }
+  const surfaceDirectory = sourceSurfaceDirectory(generated.data.files, surfaceId, page.document.surfaceOrder, directoryContext)
   if (!surfaceDirectory)
     throw new Error(`Generated source does not contain Surface: ${surfaceId}`)
   return {
@@ -50,7 +56,7 @@ export async function createSourceWorkspaceArchiveInput(
     surfaceId,
     surfaceDirectory,
     surfaceDirectories: page.document.surfaceOrder.flatMap((id) => {
-      const directory = sourceSurfaceDirectory(generated.data.files, id, page.document.surfaceOrder)
+      const directory = sourceSurfaceDirectory(generated.data.files, id, page.document.surfaceOrder, directoryContext)
       return directory ? [directory] : []
     }),
   }

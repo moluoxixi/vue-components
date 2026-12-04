@@ -47,7 +47,7 @@ export interface WorkbenchRecoveryDraftSummary extends ProjectRecoveryDraftSumma
 
 export interface WorkbenchController extends
   Pick<CreationCommands, 'createFromJsonImport' | 'createSurface' | 'createSurfaceFromTemplate' | 'createProject' | 'createProjectFromTemplate' | 'duplicateProject' | 'exportProject' | 'prepareJsonImport'>,
-  Pick<ProjectCommands, 'deleteProject' | 'removeProjectImage' | 'renameProject' | 'setProjectImage'>,
+  Pick<ProjectCommands, 'addComponentLibrary' | 'deleteProject' | 'removeProjectImage' | 'renameProject' | 'setProjectImage'>,
   AssetCommands,
   ThemeCommands,
   Pick<SurfaceCommands, 'handleSurfaceAction' | 'selectSurfaceFromDesigner'>,

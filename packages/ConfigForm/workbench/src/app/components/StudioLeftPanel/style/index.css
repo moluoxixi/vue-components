@@ -138,6 +138,60 @@
   container-type: inline-size;
 }
 
+.designer-components-panel.has-library-switcher {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+}
+
+.studio-library-switcher {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  @apply gap-1 mt-4 mx-2 mb-0;
+}
+
+.studio-library-switcher button {
+  min-height: 34px;
+  @apply py-0 px-2;
+  border: 1px solid var(--wb-separator);
+  border-radius: 5px;
+  background: var(--wb-elevated);
+  color: var(--wb-text-strong);
+  font: inherit;
+  font-size: 12px;
+}
+
+.studio-library-switcher button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.studio-library-list {
+  display: grid;
+  @apply gap-3 mt-4 mx-0 mb-0 p-0;
+  list-style: none;
+}
+
+.studio-library-list li {
+  display: flex;
+  @apply gap-3 p-3;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--wb-separator);
+  border-radius: 6px;
+}
+
+.studio-library-list p {
+  @apply mt-1 mx-0 mb-0;
+  color: var(--wb-muted);
+}
+
+.studio-library-added {
+  display: inline-flex;
+  @apply gap-1;
+  align-items: center;
+}
+
 .designer-material-search {
   box-sizing: border-box;
   width: auto;

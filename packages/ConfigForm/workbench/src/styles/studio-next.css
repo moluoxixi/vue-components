@@ -19,6 +19,17 @@
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
+.is-studio-project .mx-config-form-designer__canvas-viewport {
+  background-image: radial-gradient(color-mix(in srgb, var(--wb-muted) 22%, transparent) 0.7px, transparent 0.7px);
+  background-size: 16px 16px;
+}
+.is-studio-project .mx-config-form-designer__canvas-sheet {
+  border-radius: 4px;
+}
+.is-studio-project .mx-config-form-designer__canvas-empty {
+  color: var(--wb-muted);
+  font-size: 13px;
+}
 .workbench-topbar .studio-command-trigger {
   display: inline-flex;
   flex-direction: row;

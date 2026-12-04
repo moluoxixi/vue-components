@@ -40,6 +40,7 @@ const emit = defineEmits<PrototypeSurfaceHostEmits>()
 
 const snapshot = shallowRef<PrototypeVueTransitionSnapshot>()
 const registryRevision = ref(0)
+const notice = ref('')
 const overlayPanels = new Map<string, HTMLElement>()
 const rendererBindingsByInstance = new Map<SurfaceInstanceId, PrototypeVueSurfaceRendererBindings>()
 let host: PrototypeVueHostController
@@ -88,10 +89,15 @@ function createHost(): PrototypeVueHostController {
     ...(props.createRuntimeSnapshot ? { createRuntimeSnapshot: props.createRuntimeSnapshot } : {}),
     scheduleFocus: callback => void nextTick(callback),
     onSnapshot: acceptSnapshot,
+    onEffect: (effect) => {
+      if (effect.type === 'notice.show')
+        notice.value = effect.message
+    },
   })
 }
 
 function resetHost(): void {
+  notice.value = ''
   unsubscribeRegistry?.()
   host?.dispose()
   rendererBindingsByInstance.clear()
@@ -141,6 +147,9 @@ const overlayInstanceIds = computed(() => {
   return session.value.overlayStack.filter(instanceId => host.registry.has(instanceId))
 })
 const activePageInstanceId = computed(() => pageInstanceIds.value.at(-1))
+watch(activePageInstanceId, () => {
+  notice.value = ''
+})
 const topOverlayInstanceId = computed(() => overlayInstanceIds.value.at(-1))
 const teleportDisabled = computed(() => props.teleportTo === false)
 const teleportTarget = computed(() => props.teleportTo === false ? 'body' : props.teleportTo)
@@ -461,5 +470,11 @@ defineExpose(exposed)
         </div>
       </div>
     </Teleport>
+    <div v-if="notice" class="mx-prototype-host__notice">
+      <span role="status">{{ notice }}</span>
+      <button type="button" aria-label="Dismiss message" @click="notice = ''">
+        ×
+      </button>
+    </div>
   </main>
 </template>

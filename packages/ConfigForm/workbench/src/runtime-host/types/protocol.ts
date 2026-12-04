@@ -53,6 +53,7 @@ export interface RuntimeHostDesignSyncPayloadV7 {
   compilation: SurfaceCompilation
   locale: string
   namespace?: string
+  resourceUrls?: Readonly<Record<string, string>>
   runtimeSessionKey: string
   runtimeState: RuntimeHostFormStateSnapshotV7
   variant: 'canvas' | 'drag-visual'
@@ -64,6 +65,7 @@ export interface RuntimeHostExperienceSyncPayloadV7 {
   compilation: ProjectCompilation
   locale: string
   namespace?: string
+  resourceUrls?: Readonly<Record<string, string>>
   session: PrototypeSessionV1
 }
 

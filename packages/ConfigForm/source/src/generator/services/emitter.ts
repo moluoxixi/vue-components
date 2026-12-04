@@ -28,6 +28,7 @@ import { rawValidationComposableSource } from './raw-validation-runtime'
 import {
   escapeHtml,
   kebabCase,
+  resolveSourceSurfaceDirectories,
   safeSlug,
   sortedRecord,
   sourceAttributeJson,
@@ -630,7 +631,12 @@ function emittedInteractions(surface: SourceSurface, context: EmitContext): Emit
         `Component ${node.component} does not resolve semantic trigger ${binding.trigger} for ${surface.id}/${node.id}.`,
       )
     }
-    const baseName = `handle${pascalIdentifier(binding.id, `Interaction${index + 1}`)}`
+    const triggerName = binding.trigger === 'activate' ? 'Click' : pascalIdentifier(binding.trigger, 'Action')
+    const materialName = node.component.split('.').at(-1) ?? 'Component'
+    const visibleName = node.kind === 'field' ? node.field : typeof node.props.text === 'string' ? node.props.text : materialName
+    const baseName = /^interaction-[\da-f-]{20,}$/iu.test(binding.id)
+      ? `handle${pascalIdentifier(visibleName, pascalIdentifier(materialName, 'Component'))}${triggerName}`
+      : `handle${pascalIdentifier(binding.id, `Interaction${index + 1}`)}`
     let handlerName = baseName
     let suffix = 2
     while (usedNames.has(handlerName)) {
@@ -734,6 +740,8 @@ function expressionSource(
   itemSource = 'item',
   parametersSource = 'parameters.value',
 ): string {
+  if (expression.ast.kind === 'literal')
+    return sourceJson(expression.ast.value, 0)
   const value = expressionNodeSource(expression.ast, {
     values: valuesSource,
     parameters: parametersSource,
@@ -741,6 +749,10 @@ function expressionSource(
     item: itemSource,
   })
   return `requireDemoValue(${value}, 'result')`
+}
+
+function needsExpressionHelpers(interaction: EmittedInteraction): boolean {
+  return interactionExpressions(interaction.binding).some(expression => expression.ast.kind !== 'literal')
 }
 
 function fieldName(surface: SourceSurface, nodeId: string): string {
@@ -824,6 +836,7 @@ function interactionHandlersSource(
   actionSource = 'navigation',
   validationSource?: string,
   directRouter = false,
+  notifyAction?: string,
 ): string {
   const interactions = emittedInteractions(surface, context)
   if (interactions.length === 0)
@@ -873,8 +886,17 @@ function interactionHandlersSource(
           : `  ${actionSource}.closeCurrent()`,
       )
     }
-    else {
+    else if (action.kind === 'closeAll') {
       lines.push(`  ${actionSource}.closeAll()`)
+    }
+    else if (action.kind === 'notify') {
+      lines.push(notifyAction
+        ? `  ${notifyAction}(${sourceString(action.message)})`
+        : `  notice.value = ${sourceString(action.message)}`)
+    }
+    else {
+      const field = fieldName(surface, action.targetFieldId)
+      lines.push(`  setDemoFields({ [${sourceString(field)}]: ${expressionSource(action.value, valuesSource)} }, [${sourceString(action.targetFieldId)}])`)
     }
     lines.push('}')
     functions.push(lines.join('\n'))
@@ -901,6 +923,8 @@ function interactionExpressions(interaction: SourceInteraction): SourceSafeExpre
     ]
   }
   const action = interaction.action
+  if (action.kind === 'setValue')
+    return [action.value]
   if (action.kind === 'navigate')
     return action.parameters.map(binding => binding.value)
   if (action.kind === 'open') {
@@ -1013,6 +1037,10 @@ function assertSupportedInteractionScopes(surface: SourceSurface): void {
           )
         }
       }
+    }
+    if (interaction.kind === 'primaryUiAction' && interaction.action.kind === 'setValue'
+      && nodeUsesValueScope(surface, interaction.action.targetFieldId)) {
+      throw new Error(`Generated direct handlers cannot set a scoped field for interaction ${surface.id}/${interaction.id}.`)
     }
   }
 }
@@ -1190,6 +1218,7 @@ function optionChildren(
   const binding = Object.entries(node.datasetBindings ?? {}).sort(([left], [right]) => left.localeCompare(right))[0]
   const labelProp = resolution.options.labelProp ?? 'label'
   const valueProp = resolution.options.valueProp ?? 'value'
+  const nativeOption = resolution.options.optionTag === 'option'
   if (!binding) {
     const options = node.props.options ?? resolution.staticProps?.options
     if (!Array.isArray(options))
@@ -1198,11 +1227,13 @@ function optionChildren(
       if (typeof option !== 'object' || option === null || Array.isArray(option))
         throw new TypeError(`Invalid option in ${surface.id}/${node.id}.`)
       const props = [
-        { key: labelProp, expression: sourceAttributeJson(option.label) },
+        ...(!nativeOption ? [{ key: labelProp, expression: sourceAttributeJson(option.label) }] : []),
         { key: valueProp, expression: sourceAttributeJson(option.value) },
         ...(option.disabled === undefined ? [] : [{ key: 'disabled', expression: sourceAttributeJson(option.disabled) }]),
       ]
-      return rawOpeningTag(resolution.options!.optionTag!, rawAttributes(props), indent, true)
+      return nativeOption
+        ? [`${indent}<option${rawAttributes(props).join('')}>${escapeHtml(String(option.label ?? ''))}</option>`]
+        : rawOpeningTag(resolution.options!.optionTag!, rawAttributes(props), indent, true)
     })
   }
   const [bindingKey] = binding
@@ -1210,9 +1241,9 @@ function optionChildren(
     `${indent}<${resolution.options.optionTag}`,
     `${indent}  v-for="(option, optionIndex) in datasetViews[${sourceAttributeString(datasetViewKey(surface.id, node.id, bindingKey))}].items"`,
     `${indent}  :key="String(option.value) + '-' + optionIndex"`,
-    `${indent}  :${kebabCase(labelProp)}="option.label"`,
+    ...(!nativeOption ? [`${indent}  :${kebabCase(labelProp)}="option.label"`] : []),
     `${indent}  :${kebabCase(valueProp)}="option.value"`,
-    `${indent}/>`,
+    nativeOption ? `${indent}>{{ option.label }}</option>` : `${indent}/>`,
   ]
 }
 
@@ -1257,9 +1288,13 @@ function renderRawNode(
     = resolution.options?.mode === 'children'
       ? (Object.keys(node.datasetBindings ?? {}).sort()[0] ?? 'options')
       : undefined
+  const layoutProperties = resolution.render === 'layout-flex'
+    ? ['align', 'direction', 'gap', 'itemWidth', 'justify', 'wrap']
+    : resolution.render === 'layout-grid' ? ['columns', 'gap', 'minColumnWidth'] : []
   const properties = nodeProperties(surface, node, resolution, context.style, valueSource)
     .filter(
       property => !(directModel && property.key === resolution.valueProp)
+        && !layoutProperties.includes(property.key)
         && property.key !== 'aria-required'
         && property.key !== childOptionsKey && property.key !== `${childOptionsKey}Total`,
     )
@@ -1524,6 +1559,8 @@ function rawSurfaceSource(surface: SourceSurface, context: EmitContext): string 
     }
   }
   const interactions = emittedInteractions(surface, context)
+  const hasNotices = interactions.some(({ binding }) => binding.action.kind === 'notify')
+  const hasNavigation = interactions.some(({ binding }) => binding.action.kind !== 'notify' && binding.action.kind !== 'setValue')
   const usesFieldItem = context.style.target === 'tailwind-v4'
     && Object.values(surface.nodesById).some(node => node.kind === 'field')
   const stateRules = stateInteractions(surface)
@@ -1539,7 +1576,8 @@ function rawSurfaceSource(surface: SourceSurface, context: EmitContext): string 
     = valueRules.length > 0
       || interactions.some(
         ({ binding }) =>
-          binding.action.kind === 'open' && binding.action.onResults?.some(result => result.assignments.length > 0),
+          binding.action.kind === 'setValue'
+          || (binding.action.kind === 'open' && binding.action.onResults?.some(result => result.assignments.length > 0)),
       )
   const needsParameters
     = surface.parameters.length > 0
@@ -1552,6 +1590,7 @@ function rawSurfaceSource(surface: SourceSurface, context: EmitContext): string 
   const vueImports = [
     ...(needsParameters || stateRules.length > 0 ? ['computed'] : []),
     ...(fields.length > 0 || needsFieldSetter ? ['reactive'] : []),
+    ...(hasNotices ? ['ref'] : []),
     ...(valueRules.length > 0 ? ['toRaw'] : []),
   ]
   const usesExpressions = stateRules.length > 0 || valueRules.length > 0
@@ -1572,12 +1611,15 @@ function rawSurfaceSource(surface: SourceSurface, context: EmitContext): string 
     ...(needsValidation
       ? ['import { useFormValidation } from \'./composables/useFormValidation\'']
       : []),
-    ...(interactions.length > 0
+    ...(hasNavigation
       ? [
           needsNavigationBridge ? 'import { useDemoNavigation } from \'../../demo-navigation.ts\'' : 'import { useRouter } from \'vue-router\'',
         ]
       : []),
-    ...(usesExpressions ? [demoValueImport] : []),
+    ...(interactions.some(needsExpressionHelpers) ? [demoValueImport] : []),
+    ...(stateRules.length > 0 && !interactions.some(needsExpressionHelpers)
+      ? ['import { mergeDemoNodeProps } from \'../../demo-values.ts\'']
+      : []),
     ...(generatedValueImports.length > 0
       ? [`import { ${generatedValueImports.join(', ')} } from '../../demo-values.ts'`]
       : []),
@@ -1601,7 +1643,8 @@ function rawSurfaceSource(surface: SourceSurface, context: EmitContext): string 
       : 'Object.assign(values, structuredClone(patch))'
   const interactionScript = `
 
-${interactions.length > 0 ? (needsNavigationBridge ? 'const navigation = useDemoNavigation()\n' : 'const router = useRouter()\n') : ''}
+${hasNavigation ? (needsNavigationBridge ? 'const navigation = useDemoNavigation()\n' : 'const router = useRouter()\n') : ''}
+${hasNotices ? 'const notice = ref(\'\')\n' : ''}
 
 ${
   needsFieldSetter
@@ -1665,15 +1708,17 @@ ${modelFields.map(node => `  ${/^[a-z_$][\w$]*$/iu.test(node.field) ? node.field
   const valuesScript
     = fields.length > 0
       ? `const values = reactive<FormValues>(${sourceJson(initialValues)})`
-      : interactions.length > 0 || stateRules.length > 0 ? 'const values: Record<string, unknown> = {}' : ''
+      : usesExpressions ? 'const values: Record<string, unknown> = {}' : ''
   const updateScript = needsValueUpdate
     ? `
 
 function updateValue(targetValues: Record<string, unknown>, field: string, nodeId: string, payload: unknown): void {
   const target = payload && typeof payload === 'object' && 'target' in payload
-    ? (payload as { target?: { checked?: unknown, value?: unknown, type?: unknown } }).target
+    ? (payload as { target?: { checked?: unknown, value?: unknown, valueAsNumber?: number, type?: unknown } }).target
     : undefined
-  const value = target?.type === 'checkbox' ? Boolean(target.checked) : (target?.value ?? payload)
+  const value = target?.type === 'checkbox'
+    ? Boolean(target.checked)
+    : target?.type === 'number' ? (target.value === '' ? null : target.valueAsNumber) : (target?.value ?? payload)
   ${valueRules.length > 0
     ? `if (targetValues === values)
     setDemoFields({ [field]: value }, [nodeId])
@@ -1687,17 +1732,51 @@ ${modelType}${parametersScript}
 ${valuesScript}${projectionScript}${scopeUtilities}${validationRuntime}${updateScript}${interactionScript}`.trim()
   const body = surface.rootIds.flatMap(nodeId => renderRawNode(surface, nodeId, context, 3))
   const rootTag = surfaceRootTag(surface)
-  return `${script ? `<script setup lang="ts">\n${script}\n</script>\n\n` : ''}<template>
-  <${rootTag} class="${context.style.classes.surface}">
-    <header class="${context.style.classes.surfaceHeader}">
+  const isCanvasPage = context.compilation.ir.identity.registryAdapter === 'studio'
+  const header = isCanvasPage
+    ? ''
+    : `    <header class="${context.style.classes.surfaceHeader}">
       <h1${classAttribute(context.style.classes.surfaceTitle)}>${escapeHtml(surface.name)}</h1>
     </header>
-    <div class="${context.style.target === 'tailwind-v4' ? rawFormContentClass(surface) : context.style.classes.surfaceContent}">
+`
+  return `${script ? `<script setup lang="ts">\n${script}\n</script>\n\n` : ''}<template>
+  <${rootTag} class="${isCanvasPage ? 'canvas-page' : context.style.classes.surface}">
+${header}    <div class="${context.style.target === 'tailwind-v4' ? rawFormContentClass(surface) : context.style.classes.surfaceContent}">
 ${body.join('\n')}
     </div>
-  </${rootTag}>
+${hasNotices
+  ? `    <div v-if="notice" class="page-notice">
+      <span role="status">{{ notice }}</span>
+      <button type="button" aria-label="Dismiss message" @click="notice = ''">×</button>
+    </div>
+`
+  : ''}  </${rootTag}>
 </template>
-${context.style.target === 'css' ? `\n<style scoped>\n${rawFormLayoutCss(surface)}\n</style>\n` : ''}`
+${context.style.target === 'css' || hasNotices || isCanvasPage
+  ? `\n<style scoped>\n${context.style.target === 'css' ? rawFormLayoutCss(surface) : ''}${isCanvasPage ? '\n.canvas-page { width: 100%; padding: 28px; }' : ''}${hasNotices
+    ? `\n.page-notice {
+  position: fixed;
+  z-index: 3000;
+  inset: auto 16px 16px auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(360px, calc(100vw - 32px));
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: #21344c;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.page-notice button {
+  border: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}`
+    : ''}\n</style>\n`
+  : ''}`
 }
 
 function fieldRequired(node: SourceFieldNode): { required?: boolean, message?: string } {
@@ -1846,6 +1925,7 @@ export interface ConfigBindingActions {
   ) => void
   closeCurrent: (result?: ConfigBindingResult) => void
   closeAll: () => void
+  notify: (message: string) => void
 }
 
 export interface ConfigBindingValidationRequest {
@@ -1893,8 +1973,6 @@ function bindingConfigSource(surface: SourceSurface, context: BindingEmitContext
   const valueRules = valueInteractions(surface)
   const valueHandlers = valueDependencyHandlerNames(surface, context)
   const hasContext = interactions.length > 0 || valueRules.length > 0
-  const usesExpressions = stateRules.length > 0 || valueRules.length > 0
-    || interactions.some(interaction => interactionExpressions(interaction.binding).length > 0)
   const generatedValueImports = [
     ...(stateRules.length > 0 ? [stateProjectionFunctionName(surface, context)] : []),
     ...(valueRules.length > 0 ? [valueSettlementFunctionName(surface, context)] : []),
@@ -1909,7 +1987,7 @@ function bindingConfigSource(surface: SourceSurface, context: BindingEmitContext
     ...(interactions.length > 0
       ? ['import type { ConfigBindingActions, ConfigBindingValidation } from \'../../host.ts\'']
       : []),
-    ...(usesExpressions ? [demoValueImport] : []),
+    ...(interactions.some(needsExpressionHelpers) ? [demoValueImport] : []),
     ...(generatedValueImports.length > 0
       ? [`import { ${generatedValueImports.join(', ')} } from '../../demo-values.ts'`]
       : []),
@@ -1961,6 +2039,8 @@ ${interactionHandlersSource(
   projectionStates,
   'actions',
   interactions.length > 0 ? 'validation' : undefined,
+  false,
+  'actions.notify',
 ).split('\n').map(line => `  ${line}`).join('\n')}
 
 ${valueHandlerSource}
@@ -2676,9 +2756,7 @@ function demoValueFiles(context: EmitContext): SourceTextFile[] {
     surface =>
       stateInteractions(surface).length > 0
       || valueInteractions(surface).length > 0
-      || emittedInteractions(surface, context).some(
-        interaction => interactionExpressions(interaction.binding).length > 0,
-      ),
+      || emittedInteractions(surface, context).some(needsExpressionHelpers),
   )
   if (!needsDemoValues)
     return []
@@ -2770,7 +2848,10 @@ export function emitRawProject(
   validation: SourceValidationEmissionPlan,
   style: SourceStyleBackend,
 ): RawSourceFileSetV1 {
-  const surfaceDirectories = uniqueSlugs(compilation.ir.surfaceOrder)
+  const surfaceDirectories = resolveSourceSurfaceDirectories(compilation.ir.surfaceOrder, {
+    registryAdapter: compilation.ir.identity.registryAdapter,
+    surfacesById: compilation.ir.surfacesById,
+  })
   const context: EmitContext = { compilation, components, datasets, resources, surfaceDirectories, validation, style }
   const surfaceFiles = compilation.ir.surfaceOrder.flatMap((surfaceId) => {
     const surface = compilation.ir.surfacesById[surfaceId]

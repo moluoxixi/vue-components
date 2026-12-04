@@ -1,3 +1,4 @@
+export { provideRuntimeResourceUrls, runtimeResourceUrlsKey } from './composables/use-runtime-resource-urls'
 export * from './constants'
 export { default as RuntimeHostApp } from './index.vue'
 export * from './schemas'

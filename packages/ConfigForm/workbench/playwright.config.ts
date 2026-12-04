@@ -9,7 +9,7 @@ export default defineConfig({
   // https://github.com/microsoft/playwright/issues/42203
   captureGitInfo: { diff: false },
   testDir: './e2e',
-  testMatch: /(?:accessibility|assets|interaction|json-import|management-layout|template-management|studio)\.spec\.ts/,
+  testMatch: /(?:accessibility|assets|interaction|json-import|management-layout|template-management|studio|studio-upgrade)\.spec\.ts/,
   timeout: process.env.CI ? 90_000 : 30_000,
   outputDir: 'dist/test-results/config-form-workbench',
   fullyParallel: false,

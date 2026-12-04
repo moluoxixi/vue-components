@@ -1,5 +1,5 @@
-import type { LivePreviewSession } from '@moluoxixi/config-form-studio/client'
-import { createStudioNode } from '@moluoxixi/config-form-studio'
+import type { LivePreviewSession, StudioEditProposal } from '@moluoxixi/config-form-studio/client'
+import { createStudioNode, createStudioProject } from '@moluoxixi/config-form-studio'
 import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, workspaceRequest } from '@moluoxixi/config-form-studio/client'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
@@ -19,6 +19,89 @@ async function workspace(model?: MockLanguageModelV3) {
 }
 
 describe('conversation and live preview', () => {
+  it('stages a page proposal against the selected layer, reports removals and leaves the saved project intact', async () => {
+    const node = createStudioNode({ preset: 'studio', component: 'native.button', id: 'send', props: { text: 'Send request' } })
+    const blank = createStudioProject({ id: 'selection', name: 'Selection', preset: 'studio' })
+    const document = createStudioProject({
+      id: blank.id,
+      name: blank.name,
+      preset: 'studio',
+      surfaces: [{ ...blank.surfacesById.home!, graph: { ...blank.surfacesById.home!.graph, ...node } }],
+    })
+    const model = new MockLanguageModelV3({
+      doGenerate: [
+        {
+          content: [{
+            type: 'tool-call',
+            toolCallId: 'remove',
+            toolName: 'stage_operations',
+            input: JSON.stringify({ operations: [{ type: 'node.remove', nodeId: 'send' }] }),
+          }],
+          finishReason: { unified: 'tool-calls', raw: undefined },
+          usage,
+          warnings: [],
+        },
+        { content: [{ type: 'text', text: 'Removed the button.' }], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] },
+      ],
+    })
+    const app = await workspace(model)
+    await app.repository.create({ document, embeddedContents: [] })
+    const result = await app.call<StudioEditProposal>('/ai/propose', { document, surfaceId: 'home', selectedIds: ['send'], message: 'Remove the selected button.' })
+    expect(model.doGenerateCalls[0]!.prompt.find(message => message.role === 'system')?.content).toContain('"selectedIds":["send"]')
+    expect(result.operations).toEqual([{ type: 'node.remove', surfaceId: 'home', nodeId: 'send' }])
+    expect(result.removed).toEqual(['Send request'])
+    expect(result.document.surfacesById.home?.graph.root).toEqual([])
+    expect((await app.repository.get(document.id))?.document.surfacesById.home?.graph.root).toEqual(node.root)
+    const disconnected = await workspace()
+    await expect(disconnected.call('/ai/propose', { document, surfaceId: 'home', selectedIds: [], message: 'Update layout' }))
+      .rejects
+      .toMatchObject({ code: 'AI_NOT_CONFIGURED' })
+  })
+
+  it('inserts and styles a registered material in the current page draft', async () => {
+    const document = createStudioProject({ id: 'generation', name: 'Generation', preset: 'studio' })
+    const model = new MockLanguageModelV3({
+      doGenerate: [
+        {
+          content: [{
+            type: 'tool-call',
+            toolCallId: 'insert-title',
+            toolName: 'insert_material',
+            input: JSON.stringify({ component: 'native.title', id: 'page-title', index: 0, props: { text: 'Appointment', style: { marginTop: 12 } } }),
+          }],
+          finishReason: { unified: 'tool-calls', raw: undefined },
+          usage,
+          warnings: [],
+        },
+        {
+          content: [{
+            type: 'tool-call',
+            toolCallId: 'style-title',
+            toolName: 'stage_operations',
+            input: JSON.stringify({ operations: [{ type: 'node.props', nodeId: 'page-title', props: { text: 'Appointment', style: { fontSize: 28, fontWeight: 600 } } }] }),
+          }],
+          finishReason: { unified: 'tool-calls', raw: undefined },
+          usage,
+          warnings: [],
+        },
+        { content: [], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] },
+      ],
+    })
+    const app = await workspace(model)
+    const result = await app.call<StudioEditProposal>('/ai/propose', { document, surfaceId: 'home', selectedIds: [], message: 'Add the page title.' })
+    expect(result.operations[0]).toMatchObject({
+      type: 'node.insert',
+      surfaceId: 'home',
+      target: { parentId: null, index: 0 },
+      subgraph: { nodesById: { 'page-title': { props: { style: { marginTop: '12px', lineHeight: 1.2 } } } } },
+    })
+    expect(result.document.surfacesById.home?.graph.nodesById['page-title']).toMatchObject({
+      component: 'native.title',
+      props: { text: 'Appointment', style: { fontSize: '28px', fontWeight: 600 } },
+    })
+    expect(result.explanation).toContain('已暂存 2 项修改')
+  })
+
   it('streams a real AI SDK tool call into an undoable draft before saving', async () => {
     const node = createStudioNode({ preset: 'element-plus', component: 'element.input', id: 'customer', field: 'customer', label: '客户名称' })
     let step = 0

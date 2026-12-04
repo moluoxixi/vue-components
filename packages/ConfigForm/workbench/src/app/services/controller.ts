@@ -26,6 +26,7 @@ import {
   findDesignNode,
   walkDesignGraph,
 } from '@moluoxixi/config-form-designer'
+import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { computed, ref, shallowRef } from 'vue'
 import { loadWorkbenchAdapter } from '../../adapters'
 
@@ -125,9 +126,11 @@ export function createWorkbenchController(
       const outdentSlot = outdentMaterial?.kind === 'layout'
         ? outdentMaterial.slots.find(slot => slot.name === parentLocation?.slot)
         : undefined
+      const content = [node.props.text, node.props.title, node.props.alt]
+        .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))
       const label = node.kind === 'field'
         ? node.label?.trim() || node.field
-        : registry.value.getMaterial(node.component)?.title?.trim() || node.component
+        : content?.trim() || (material ? workbenchLocale.value.materialTitle(material) : node.component)
       entries.push({
         canIndent: canLeaveParent && previousNode?.kind === 'layout' && Boolean(indentSlot
           && (indentSlot.max === undefined || (previousNode.slots[indentSlot.name]?.length ?? 0) < indentSlot.max)
@@ -162,7 +165,7 @@ export function createWorkbenchController(
 
   function getCurrentAdapterId(): WorkbenchAdapterId {
     const adapter = currentAdapter.value?.registrySnapshot.adapter
-    if (adapter === 'antd-vue' || adapter === 'element-plus')
+    if (isStudioPresetId(adapter))
       return adapter
     throw new TypeError('Workbench adapter is unavailable.')
   }
@@ -209,7 +212,7 @@ export function createWorkbenchController(
     if (!persisted)
       throw new TypeError(`Project does not exist: ${projectId}`)
     const adapterId = persisted.document.registryLock.adapter
-    if (adapterId !== 'antd-vue' && adapterId !== 'element-plus')
+    if (!isStudioPresetId(adapterId))
       throw new TypeError(`Unsupported Workbench adapter: ${adapterId}`)
     const adapter = await loadWorkbenchAdapter(adapterId)
     return createProjectSourceInput({
@@ -451,6 +454,7 @@ export function createWorkbenchController(
     configError,
     ...assetCommands,
     ...themeCommands,
+    addComponentLibrary: projectCommands.addComponentLibrary,
     createFromJsonImport: creationCommands.createFromJsonImport,
     createNamedCheckpoint: persistenceCommands.createNamedCheckpoint,
     createSurfaceFromTemplate: creationCommands.createSurfaceFromTemplate,

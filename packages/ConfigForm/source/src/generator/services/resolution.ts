@@ -348,7 +348,18 @@ export function resolveSourceComponents(
     byKey.set(componentKey, result.value)
   }
   const importedPackages = new Set<string>()
+  const libraryTags = new Map<string, string>()
+  const pluginNames = new Map<string, string>()
   for (const resolution of byKey.values()) {
+    if (resolution.library) {
+      const { packageName, plugin } = resolution.library
+      const existingTag = libraryTags.get(resolution.tag.toLowerCase())
+      const existingPlugin = pluginNames.get(plugin)
+      if ((existingTag && existingTag !== packageName) || (existingPlugin && existingPlugin !== packageName))
+        return failure(`Source libraries register conflicting tags or plugins for "${resolution.tag}".`)
+      libraryTags.set(resolution.tag.toLowerCase(), packageName)
+      pluginNames.set(plugin, packageName)
+    }
     const specifiers = [
       resolution.moduleSpecifier,
       ...resolution.styleImports,
@@ -369,9 +380,6 @@ export function resolveSourceComponents(
   ))
   if (forbiddenDependencies.length > 0) {
     return failure(`Raw source component resolution contains forbidden dependencies: ${forbiddenDependencies.join(', ')}.`)
-  }
-  if (importedPackages.size > 1) {
-    return failure(`Raw source components resolve more than one provider UI package: ${[...importedPackages].sort().join(', ')}.`)
   }
   const undeclaredPurpose = dependencyNames.filter(name => !importedPackages.has(name))
   if (undeclaredPurpose.length > 0) {

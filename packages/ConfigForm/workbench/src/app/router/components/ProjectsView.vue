@@ -38,8 +38,12 @@ async function openCreatedProject(): Promise<void> {
   projectCreationOpen.value = false
   await nextTick()
   const projectId = controller.currentProject.value?.id
-  if (projectId)
-    await router.push(projectPagesPath(projectId))
+  const surfaceId = controller.currentSurfaceId.value
+  if (projectId) {
+    await router.push(controller.currentProject.value?.registryLock.adapter === 'studio' && surfaceId
+      ? pageDesignPath(projectId, surfaceId)
+      : projectPagesPath(projectId))
+  }
 }
 
 async function openCreatedForm(): Promise<void> {

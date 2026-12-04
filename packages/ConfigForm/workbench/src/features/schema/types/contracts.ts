@@ -1,5 +1,6 @@
 import type { DesignerLocaleOptions } from '@moluoxixi/config-form-designer'
 import type { NodeSubgraph, SurfaceFieldNode } from '@moluoxixi/config-form-model'
+import type { WorkbenchAdapterId } from '../../../adapters'
 
 export interface SchemaImportDiagnostic {
   path: string
@@ -15,7 +16,7 @@ export interface SchemaImportPreview {
 
 export interface SchemaImportDialogProps {
   modelValue: boolean
-  adapter: 'element-plus' | 'antd-vue'
+  adapter: WorkbenchAdapterId
   existingFields: readonly string[]
   locale?: DesignerLocaleOptions
 }

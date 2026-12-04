@@ -158,6 +158,7 @@ function clearFilters(): void {
           </ElInput>
           <ElSelect v-model="adapter" :aria-label="locale.t('library.adapter', 'Component library')" append-to="#workbench-overlays">
             <ElOption value="all" :label="locale.t('library.allAdapters', 'All libraries')" />
+            <ElOption value="studio" :label="locale.t('library.native', 'Built-in components')" />
             <ElOption value="element-plus" label="Element Plus" /><ElOption value="antd-vue" label="Ant Design Vue" />
           </ElSelect>
           <ElSelect v-model="source" :aria-label="locale.t('library.source', 'Template source')" append-to="#workbench-overlays">
@@ -203,7 +204,7 @@ function clearFilters(): void {
               {{ cardName(entry) }}
             </h2>
             <div class="template-card__tags">
-              <span>{{ entry.manifest.adapter === 'element-plus' ? 'Element Plus' : 'Ant Design Vue' }}</span>
+              <span>{{ entry.manifest.adapter === 'studio' ? locale.t('library.native', 'Built-in components') : entry.manifest.adapter === 'element-plus' ? 'Element Plus' : 'Ant Design Vue' }}</span>
               <span class="template-card__kind"><component :is="kindIcons[entry.surface.kind]" :size="12" aria-hidden="true" />{{ locale.t(`surface.kind.${entry.surface.kind}`, entry.surface.kind) }}</span>
               <span class="template-card__source" :data-source="entry.providerId">{{ entry.providerId === 'personal' ? locale.t('library.personal', 'My templates') : locale.t('library.builtIn', 'Built-in templates') }}</span>
             </div>

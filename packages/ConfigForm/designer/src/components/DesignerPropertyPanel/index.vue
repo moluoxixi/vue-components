@@ -80,9 +80,9 @@ function propertyGroupId(entry: (typeof propertyEntries.value.properties)[number
   const path = entry.setter.path.join('.')
   if (/^(?:description|help|warning)$/.test(path))
     return 'guidance'
-  if (/^(?:field|label)$/.test(path) || /\.(?:placeholder|disabled|readonly)$/.test(path))
+  if (/^(?:field|label)$/.test(path) || /\.(?:text|src|alt|title|placeholder|disabled|readonly)$/.test(path))
     return 'essentials'
-  if (path === 'span' || /\.(?:width|height|align|direction|gap|columns|labelWidth)$/.test(path))
+  if (path === 'span' || /\.(?:width|height|align|justify|direction|gap|columns|minColumnWidth|wrap|labelWidth)$/.test(path))
     return 'layout'
   if (path === 'defaultValue' || /\.(?:options|multiple|clearable|filterable|data|items)$/.test(path))
     return 'data'

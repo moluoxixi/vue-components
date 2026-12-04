@@ -30,6 +30,7 @@ import {
   readPrototypeSession,
   readPrototypeSessionCommand,
 } from '@moluoxixi/config-form-prototype-runtime/session'
+import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { RUNTIME_HOST_CHANNEL, RUNTIME_HOST_PROTOCOL_VERSION } from '../constants'
 import { isRuntimeHostJson as isJsonValue } from './json'
 
@@ -59,6 +60,10 @@ function isNonNegativeSafeInteger(value: unknown): value is number {
 
 function isJsonRecord(value: unknown): value is Record<string, unknown> {
   return isRecord(value) && isJsonValue(value)
+}
+
+function isResourceUrls(value: unknown): boolean {
+  return isJsonRecord(value) && Object.values(value).every(isSafeText)
 }
 
 function hasExactKeys(
@@ -465,8 +470,8 @@ function isParentDesignSync(value: Record<string, unknown>): boolean {
     'runtimeSessionKey',
     'runtimeState',
     'variant',
-  ], ['candidateId', 'candidateUsesFallback', 'canvasWidth', 'namespace'])
-  || !['antd-vue', 'element-plus'].includes(String(value.payload.adapter))
+  ], ['candidateId', 'candidateUsesFallback', 'canvasWidth', 'namespace', 'resourceUrls'])
+  || !isStudioPresetId(value.payload.adapter)
   || !['desktop', 'tablet', 'mobile'].includes(String(value.payload.breakpoint))
   || !['canvas', 'drag-visual'].includes(String(value.payload.variant))
   || !isSurfaceCompilation(value.payload.compilation)
@@ -479,6 +484,7 @@ function isParentDesignSync(value: Record<string, unknown>): boolean {
     && (value.payload.candidateUsesFallback === undefined || typeof value.payload.candidateUsesFallback === 'boolean')
     && (value.payload.canvasWidth === undefined || (isFiniteNumber(value.payload.canvasWidth) && value.payload.canvasWidth >= 0))
     && (value.payload.namespace === undefined || isSafeText(value.payload.namespace))
+    && (value.payload.resourceUrls === undefined || isResourceUrls(value.payload.resourceUrls))
 }
 
 export function isParentToRuntimeHostMessage(value: unknown): value is ParentToRuntimeHostMessageV7 {
@@ -496,10 +502,11 @@ export function isParentToRuntimeHostMessage(value: unknown): value is ParentToR
       return false
     }
     const payload = value.payload as Record<string, unknown>
-    if (!hasExactKeys(payload, ['adapter', 'compilation', 'locale', 'session'], ['breakpoint', 'namespace'])
-      || !['antd-vue', 'element-plus'].includes(String(payload.adapter))
+    if (!hasExactKeys(payload, ['adapter', 'compilation', 'locale', 'session'], ['breakpoint', 'namespace', 'resourceUrls'])
+      || !isStudioPresetId(payload.adapter)
       || !isProjectCompilation(payload.compilation)
       || !isSafeText(payload.locale)
+      || (payload.resourceUrls !== undefined && !isResourceUrls(payload.resourceUrls))
       || (payload.breakpoint !== undefined && !['desktop', 'tablet', 'mobile'].includes(String(payload.breakpoint)))
       || (payload.namespace !== undefined && !isSafeText(payload.namespace))) {
       return false

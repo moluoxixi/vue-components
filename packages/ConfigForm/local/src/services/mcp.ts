@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { studioPresetIds } from '@moluoxixi/config-form-studio'
 import { WORKSPACE_API_PATH, workspaceRequest } from '@moluoxixi/config-form-studio/client'
 import { z } from 'zod'
 /** The AI client owns its model; these tools operate on the shared local service. */
@@ -7,7 +8,7 @@ export function createWorkspaceMcpServer(url: string): McpServer {
   const server = new McpServer({ name: 'config-form', version: '0.1.0' }, {
     instructions: 'Create editable Vue interfaces using the same projects as the visual designer. For conversation with live feedback, call open_live_preview, OPEN its previewUrl using your browser tool, then apply_preview_operations in small valid batches while talking to the user. The open interface updates automatically, and drafts remain separate from saved projects. Read get_live_preview before changing an existing draft; use save_live_preview when the user wants to keep it. First inspect materials/templates. Use get_project for current repositoryRevision before saved-project edits. Preserve user changes on conflicts. Use generate_source, read_source_file and export_source for standalone Vue output. Never overwrite hand-edited source. Local data are static prototype datasets.',
   })
-  const preset = z.enum(['element-plus', 'antd-vue'])
+  const preset = z.enum(studioPresetIds)
   const projectId = z.string().min(1)
   const expectedRepositoryRevision = z.number().int().nonnegative()
   const artifactId = z.string().regex(/^[0-9a-f]{64}$/)

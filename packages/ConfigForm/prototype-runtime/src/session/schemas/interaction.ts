@@ -247,6 +247,16 @@ function readPrimaryAction(
     }
     case 'back': return hasExactKeys(input, ['kind']) ? { kind: 'back' } : undefined
     case 'closeAll': return hasExactKeys(input, ['kind']) ? { kind: 'closeAll' } : undefined
+    case 'notify':
+      return hasExactKeys(input, ['kind', 'message']) && typeof input.message === 'string' && input.message.trim() && input.message.length <= 240
+        ? { kind: 'notify', message: input.message.trim() }
+        : undefined
+    case 'setValue': {
+      if (!hasExactKeys(input, ['kind', 'targetFieldId', 'value']) || !isSafeIdentifier(input.targetFieldId))
+        return undefined
+      const value = readExpression(input.value, [...path, 'value'], diagnostics, new Set(['values', 'parameters']))
+      return value ? { kind: 'setValue', targetFieldId: input.targetFieldId, value } : undefined
+    }
     case 'closeCurrent': {
       if (!hasExactKeys(input, ['kind'], ['result']))
         return undefined

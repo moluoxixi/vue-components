@@ -189,7 +189,7 @@ defineExpose({ focusSearch, focusTemplate })
             <span class="template-catalog-copy">
               <strong>{{ templateName(template) }}</strong>
               <span>{{ templateDescription(template) }}</span>
-              <small>{{ props.locale.t(`surface.kind.${template.surface.kind}`, template.surface.kind) }} · {{ template.manifest.adapter === 'element-plus' ? 'Element Plus' : 'Ant Design Vue' }} · {{ template.providerId === 'built-in' ? props.locale.t('library.builtIn', 'Built-in templates') : props.locale.t('library.personal', 'My templates') }}</small>
+              <small>{{ props.locale.t(`surface.kind.${template.surface.kind}`, template.surface.kind) }} · {{ template.manifest.adapter === 'studio' ? props.locale.t('library.native', 'Built-in components') : template.manifest.adapter === 'element-plus' ? 'Element Plus' : 'Ant Design Vue' }} · {{ template.providerId === 'built-in' ? props.locale.t('library.builtIn', 'Built-in templates') : props.locale.t('library.personal', 'My templates') }}</small>
             </span>
             <span
               v-if="props.eligibilityStatuses[template.manifest.id] && props.eligibilityStatuses[template.manifest.id] !== 'eligible'"

@@ -280,6 +280,8 @@ function validateSurfaceSemantics(
         }
       }
       const action = interaction.action
+      if (action.kind === 'setValue' && !fieldIds.has(action.targetFieldId))
+        diagnostics.push(invalidContract('prototype_session_invalid', 'Set value references a non-field node.', [...path, 'action', 'targetFieldId']))
       const result = action.kind === 'closeCurrent' ? action.result : undefined
       if (result && !surface.outputs.some(output => output.name === result.name)) {
         diagnostics.push(invalidContract('surface_result_invalid', 'closeCurrent result is not declared by the Surface.', [...path, 'action', 'result']))

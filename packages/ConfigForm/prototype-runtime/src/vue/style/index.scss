@@ -200,3 +200,25 @@
     scroll-behavior: auto;
   }
 }
+.mx-prototype-host__notice {
+  position: fixed;
+  z-index: 3000;
+  inset: auto 16px 16px auto;
+  display: flex;
+  max-width: min(360px, calc(100vw - 32px));
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #21344c;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.mx-prototype-host__notice button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

@@ -918,7 +918,7 @@ describe('source generators', () => {
       return
 
     expect(first.data.kind).toBe('raw-source')
-    expect(textAt(first.data, 'README.md')).toContain('pnpm dev')
+    expect(textAt(first.data, 'README.md')).toContain('npm run dev')
     expect(textAt(first.data, 'README.md')).toContain('Save the design JSON separately')
     expect(first.data.entry).toBe('src/main.ts')
     expect(first.data.files.map(file => file.path)).toEqual([...first.data.files.map(file => file.path)].sort((left, right) => left.localeCompare(right)))

@@ -1,8 +1,17 @@
 import { runInNewContext } from 'node:vm'
+import { compileTemplate } from '@vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
-import { sourceAttributeJson, sourceJson } from '../services/serialization'
+import { escapeHtml, sourceAttributeJson, sourceJson } from '../services/serialization'
 
 describe('source serialization', () => {
+  it('renders authored braces as text in Vue templates', () => {
+    const text = 'Hello {{{ greeting }}}'
+    const compiled = compileTemplate({ id: 'page', filename: 'Page.vue', source: `<p>${escapeHtml(text)}</p>` })
+    expect(compiled.errors).toEqual([])
+    expect(compiled.code).toContain(text)
+    expect(compiled.code).not.toContain('toDisplayString')
+  })
+
   it('preserves nested style declarations while sorting ordinary configuration keys', () => {
     const value = {
       layoutAttrs: { title: 'Layout', style: [[{ paddingLeft: '24px', padding: '8px' }]], id: 'layout' },

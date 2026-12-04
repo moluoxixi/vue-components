@@ -112,7 +112,14 @@ function remapInteraction(
 
   const action = interaction.action
   let remappedAction: typeof action = structuredClone(action)
-  if (action.kind === 'navigate' || action.kind === 'open') {
+  if (action.kind === 'setValue') {
+    remappedAction = {
+      ...action,
+      targetFieldId: requireMapped(identity.nodes, action.targetFieldId, 'field'),
+      value: remapExpression(action.value, identity.fields),
+    }
+  }
+  else if (action.kind === 'navigate' || action.kind === 'open') {
     remappedAction = {
       ...structuredClone(action),
       targetSurfaceId: requireMapped(references.surfaces, action.targetSurfaceId, 'Surface'),

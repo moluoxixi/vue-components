@@ -301,6 +301,8 @@ const primaryUiActionSchema = z.discriminatedUnion('kind', [
     result: z.object({ name: identifierSchema, value: safeExpressionSchema }).strict().optional(),
   }).strict(),
   z.object({ kind: z.literal('closeAll') }).strict(),
+  z.object({ kind: z.literal('notify'), message: z.string().trim().min(1).max(240) }).strict(),
+  z.object({ kind: z.literal('setValue'), targetFieldId: identifierSchema, value: safeExpressionSchema }).strict(),
 ])
 
 const prototypeInteractionSchema = z.discriminatedUnion('kind', [
@@ -1112,6 +1114,10 @@ function validateSurfaceLocalInvariants(surface: ProjectSurface, context: z.Refi
     }
     interaction.validate?.fieldIds?.forEach((nodeId, fieldIndex) => requireNode(nodeId, [...base, 'validate', 'fieldIds', fieldIndex], 'field'),
     )
+    if (interaction.action.kind === 'setValue') {
+      requireNode(interaction.action.targetFieldId, [...base, 'action', 'targetFieldId'], 'field')
+      validateExpressionScopes(interaction.action.value, new Set(['values', 'parameters']), context, [...base, 'action', 'value'], surface.id, interaction.id)
+    }
     if (interaction.action.kind === 'navigate' || interaction.action.kind === 'open') {
       interaction.action.parameters.forEach((binding, bindingIndex) => {
         validateExpressionScopes(

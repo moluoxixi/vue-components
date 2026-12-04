@@ -10,6 +10,7 @@ import type {
   ProjectTemplateCatalogEntry,
 } from '../../project'
 import type { WorkbenchUiStore } from '../types'
+import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { loadWorkbenchAdapter } from '../../adapters'
 import {
   analyzeTemplateEligibility,
@@ -167,10 +168,9 @@ export function createWorkbenchCreationCommands(options: {
       ) {
         return false
       }
-      const project = instantiateEmptyProject({
-        name: name.trim(),
-        registryLock: adapter.componentRegistry.lock,
-      })
+      const project = adapterId === 'studio'
+        ? instantiateTemplateProject(createBlankTemplate(adapterId, 'page'), { name: name.trim(), registryLock: adapter.componentRegistry.lock })
+        : instantiateEmptyProject({ name: name.trim(), registryLock: adapter.componentRegistry.lock })
       return await persistPreparedProject(project, adapter, activeRepository)
     }
     catch (error) {
@@ -225,7 +225,7 @@ export function createWorkbenchCreationCommands(options: {
     if (!project)
       return false
     const adapter = project.registryLock.adapter
-    if (adapter !== 'element-plus' && adapter !== 'antd-vue')
+    if (!isStudioPresetId(adapter))
       return false
     const name = workbenchLocale.value.t(`surface.new.${kind}`, kind === 'page' ? 'Untitled page' : kind === 'dialog' ? 'Untitled dialog' : 'Untitled drawer')
     const template = createBlankTemplate(adapter, kind)

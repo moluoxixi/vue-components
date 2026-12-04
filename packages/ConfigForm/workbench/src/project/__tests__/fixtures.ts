@@ -4,6 +4,7 @@ import type {
   ProjectSurface,
   RegistryLock,
 } from '@moluoxixi/config-form-model'
+import type { WorkbenchAdapterId } from '../../adapters'
 import { assertProjectDocument, registryLockFingerprint } from '@moluoxixi/config-form-model'
 import {
   getBuiltInTemplateSeed,
@@ -13,8 +14,8 @@ import {
 
 export const FIXED_TIME = '2026-08-27T08:00:00.000Z'
 
-export function createRegistryLockFixture(adapter: 'antd-vue' | 'element-plus' = 'element-plus'): RegistryLock {
-  const prefix = adapter === 'element-plus' ? 'element' : 'antd'
+export function createRegistryLockFixture(adapter: WorkbenchAdapterId = 'element-plus'): RegistryLock {
+  const prefix = adapter === 'studio' ? 'native' : adapter === 'element-plus' ? 'element' : 'antd'
   const components = Object.fromEntries(['input', 'select', 'switch'].map((name, index) => [
     `${prefix}.${name}`,
     { contractVersion: '1', fingerprint: `fnv1a:${(index + 1).toString(16).padStart(8, '0')}` },

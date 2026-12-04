@@ -171,15 +171,20 @@ function cloneNodeMetadata(node: CanonicalRuntimeNode): Record<string, unknown> 
 function compileNodeBase(
   node: CanonicalRuntimeNode,
   binding: VueRuntimeComponentBinding,
-  datasetsById: CompileDatasets,
+  data: CompileData,
   path: Array<string | number>,
   diagnostics: VueRuntimeDiagnostic[],
 ): Record<string, unknown> {
   const span = node.placement.props.span
   const extensions = cloneNodeMetadata(node)
   const props = structuredClone(node.props) as Record<string, unknown>
+  for (const [bindingKey, reference] of Object.entries(node.resourceBindings ?? {})) {
+    const url = data.resourceUrls?.[reference.resourceId]
+    if (url)
+      props[bindingKey] = url
+  }
   for (const [bindingKey, reference] of Object.entries(node.datasetBindings ?? {})) {
-    const dataset = datasetsById[reference.datasetId]
+    const dataset = data.datasetsById[reference.datasetId]
     if (!dataset) {
       diagnostics.push(
         createVueRuntimeDiagnostic(
@@ -220,7 +225,7 @@ function compileNodeBase(
 function compileField(
   node: CanonicalRuntimeFieldNode,
   binding: VueRuntimeComponentBinding,
-  datasetsById: CompileDatasets,
+  data: CompileData,
   path: Array<string | number>,
   resolver: VueRuntimeBindingResolver,
   diagnostics: VueRuntimeDiagnostic[],
@@ -229,7 +234,7 @@ function compileField(
   diagnoseDefaultBase(node, path, validationResult, diagnostics)
   const validation = validationResult?.compiled
   return {
-    ...compileNodeBase(node, binding, datasetsById, path, diagnostics),
+    ...compileNodeBase(node, binding, data, path, diagnostics),
     field: node.field,
     ...(node.label === undefined ? {} : { label: node.label }),
     ...(node.description === undefined ? {} : { description: node.description }),
@@ -265,18 +270,22 @@ function compileField(
 function compileElement(
   node: CanonicalRuntimeElementNode,
   binding: VueRuntimeComponentBinding,
-  datasetsById: CompileDatasets,
+  data: CompileData,
   path: Array<string | number>,
   diagnostics: VueRuntimeDiagnostic[],
 ): ConfigFormRendererNode {
-  return compileNodeBase(node, binding, datasetsById, path, diagnostics) as unknown as ConfigFormRendererNode
+  return compileNodeBase(node, binding, data, path, diagnostics) as unknown as ConfigFormRendererNode
 }
 
-type CompileDatasets = Readonly<Record<string, Parameters<typeof queryDatasetView>[0]>>
+interface CompileData {
+  datasetsById: Readonly<Record<string, Parameters<typeof queryDatasetView>[0]>>
+  resourceUrls?: Readonly<Record<string, string>>
+  cacheable: boolean
+}
 
 function compileNode(
   surface: CanonicalRuntimeSurface,
-  datasetsById: CompileDatasets,
+  data: CompileData,
   nodeId: string,
   resolver: VueRuntimeBindingResolver,
   diagnostics: VueRuntimeDiagnostic[],
@@ -321,8 +330,7 @@ function compileNode(
   }
 
   const fragmentCache = getRuntimeNodeFragmentCache(resolver)
-  const cacheable = Object.keys(datasetsById).length === 0
-  const cached = cacheable ? fragmentCache.get(node as object) : undefined
+  const cached = data.cacheable ? fragmentCache.get(node as object) : undefined
   if (cached) {
     diagnostics.push(...cached.diagnostics)
     return cached.node
@@ -366,16 +374,16 @@ function compileNode(
 
   let compiled: ConfigFormRendererNode
   if (node.kind === 'field') {
-    compiled = compileField(node, binding, datasetsById, path, resolver, diagnostics)
+    compiled = compileField(node, binding, data, path, resolver, diagnostics)
   }
   else if (node.kind === 'element') {
-    compiled = compileElement(node, binding, datasetsById, path, diagnostics)
+    compiled = compileElement(node, binding, data, path, diagnostics)
   }
   else {
     const nextAncestors = new Set(ancestors)
     nextAncestors.add(node.id)
     compiled = {
-      ...compileNodeBase(node, binding, datasetsById, path, diagnostics),
+      ...compileNodeBase(node, binding, data, path, diagnostics),
       ...(node.valueScope === undefined ? {} : { valueScope: structuredClone(node.valueScope) }),
       slots: Object.fromEntries(
         Object.entries(node.slots).map(([slotName, childIds]) => [
@@ -383,7 +391,7 @@ function compileNode(
           childIds.flatMap((childId) => {
             const child = compileNode(
               surface,
-              datasetsById,
+              data,
               childId,
               resolver,
               diagnostics,
@@ -400,7 +408,7 @@ function compileNode(
     } as unknown as ConfigFormRendererNode
   }
 
-  if (cacheable && !hasVueRuntimeErrors(diagnostics.slice(diagnosticStart))) {
+  if (data.cacheable && !hasVueRuntimeErrors(diagnostics.slice(diagnosticStart))) {
     fragmentCache.set(node as object, {
       diagnostics: diagnostics.slice(diagnosticStart),
       node: compiled,
@@ -491,12 +499,17 @@ export function compileCanonicalSurfaceRuntime(
   const datasetsById = surfaceScoped
     ? compilation.datasetsById
     : compilation.ir.datasetsById
+  const data: CompileData = {
+    datasetsById,
+    resourceUrls: input.resourceUrls,
+    cacheable: Object.keys(datasetsById).length === 0 && Object.keys(input.resourceUrls ?? {}).length === 0,
+  }
 
   const diagnostics: VueRuntimeDiagnostic[] = []
   const fields = surface.rootIds.flatMap((nodeId) => {
     const compiled = compileNode(
       surface,
-      datasetsById,
+      data,
       nodeId,
       resolver,
       diagnostics,

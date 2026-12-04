@@ -277,11 +277,7 @@ for (const viewport of [{ width: 1280, height: 540 }, { width: 320, height: 568 
 }
 
 test('large asset catalogs scroll without moving search and import settings', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('moluoxixi.config-form.workbench.locale', 'en-US'))
-  await page.goto('/')
-  await page.locator('[data-project-create]').first().click()
-  await page.getByRole('textbox', { name: 'Project name', exact: true }).fill('Asset catalog review')
-  await page.locator('[data-project-create-submit]').click()
+  await createManagementProject(page, 'Asset catalog review')
   await page.getByRole('link', { name: 'Manage data', exact: true }).click()
   for (let count = 1; count <= 20; count++) {
     await page.getByRole('button', { name: 'New Dataset', exact: true }).click()
@@ -309,12 +305,14 @@ test('large asset catalogs scroll without moving search and import settings', as
   }
 })
 
-async function createManagementProject(page: Page): Promise<void> {
+async function createManagementProject(page: Page, name = 'Compact workspace'): Promise<void> {
   await page.addInitScript(() => localStorage.setItem('moluoxixi.config-form.workbench.locale', 'en-US'))
   await page.goto('/#/projects')
   await page.locator('[data-project-create]').first().click()
-  await page.getByRole('textbox', { name: 'Project name', exact: true }).fill('Compact workspace')
-  await page.locator('[data-project-create-submit]').click()
+  const dialog = page.locator('.project-creation-dialog:visible')
+  await dialog.getByRole('textbox', { name: 'Project name', exact: true }).fill(name)
+  await dialog.locator('.project-creation-adapter').filter({ hasText: 'Element Plus' }).click()
+  await dialog.locator('[data-project-create-submit]').click()
   await expect(page.locator('.page-manager')).toBeVisible()
 }
 

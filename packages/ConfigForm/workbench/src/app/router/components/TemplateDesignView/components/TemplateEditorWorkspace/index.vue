@@ -123,7 +123,7 @@ defineExpose({ hasChanges, saving })
         <ArrowLeft :size="18" aria-hidden="true" />
       </ElButton>
       <div class="template-editor__identity">
-        <span>{{ locale.t('library.editor', 'Template designer') }} · {{ props.template.manifest.adapter === 'element-plus' ? 'Element Plus' : 'Ant Design Vue' }} · {{ locale.t(`surface.kind.${props.template.surface.kind}`, props.template.surface.kind) }}</span>
+        <span>{{ locale.t('library.editor', 'Template designer') }} · {{ props.template.manifest.adapter === 'studio' ? locale.t('library.native', 'Built-in components') : props.template.manifest.adapter === 'element-plus' ? 'Element Plus' : 'Ant Design Vue' }} · {{ locale.t(`surface.kind.${props.template.surface.kind}`, props.template.surface.kind) }}</span>
         <ElInput v-model="name" :disabled="saving" maxlength="100" :aria-label="locale.t('library.name', 'Template name')" />
       </div>
       <div class="template-editor__actions">

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ConfigForm 工作台核验</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 20px; color: #101b2a; background: #e9edf2; font: 14px/1.5 system-ui, sans-serif; }
+      header { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+      h1 { margin: 0; font-size: 20px; }
+      h2 { margin: 0; font-size: 15px; }
+      p { margin: 4px 0 12px; }
+      main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      section { min-width: 0; padding: 12px; border: 1px solid #b8c4d0; background: #fff; }
+      .window { overflow: auto; max-width: 100%; border: 1px solid #b8c4d0; background: #f2f5f7; }
+      .stage { position: relative; margin-inline: auto; }
+      iframe, img { display: block; width: 100%; height: 100%; border: 0; }
+      iframe { position: absolute; inset: 0 auto auto 0; transform-origin: top left; }
+      a { color: #173e76; }
+      @media (max-width: 780px) { main { grid-template-columns: repeat(2, minmax(300px, 1fr)); overflow-x: auto; } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>ConfigForm 工作台核验</h1>
+      <label>目标视口
+        <select id="viewport">
+          <option value="desktop">桌面 · 1440 × 1000</option>
+          <option value="mobile">手机 · 390 × 844</option>
+        </select>
+      </label>
+    </header>
+    <main>
+      <section>
+        <h2>原工作台</h2>
+        <p>仓库留存的实际运行截图 · 示例数据</p>
+        <div class="window" id="reference"><div class="stage" id="reference-stage"><img id="reference-image" alt="原 ConfigForm 工作台的运行截图"></div></div>
+      </section>
+      <section>
+        <h2>当前工作台</h2>
+        <p>同源开发服务 · 示例数据 · <a id="open-live" target="_blank" rel="noopener">单独打开可操作页面</a></p>
+        <div class="window" id="current"><div class="stage" id="current-stage"><iframe title="当前可操作的 ConfigForm 工作台"></iframe></div></div>
+      </section>
+    </main>
+    <script type="module">
+      const viewport = document.querySelector('#viewport')
+      const reference = document.querySelector('#reference')
+      const current = document.querySelector('#current')
+      const frame = current.querySelector('iframe')
+      const stage = current.querySelector('.stage')
+      const picture = reference.querySelector('img')
+      const requestedPage = new URLSearchParams(location.search).get('page')
+      const page = requestedPage && /^#\/projects(?:\/[^?#]+)?$/.test(requestedPage) ? requestedPage : '#/projects'
+      const url = `/${page}`
+      document.querySelector('#open-live').href = url
+      frame.src = url
+
+      function fit() {
+        const phone = viewport.value === 'mobile'
+        const width = phone ? 390 : 1440
+        const height = phone ? 844 : 1000
+        const scale = phone ? 1 : Math.min(1, current.clientWidth / width)
+        const referenceScale = phone ? 1 : Math.min(1, reference.clientWidth / width)
+        stage.style.width = `${width * scale}px`
+        stage.style.height = `${height * scale}px`
+        frame.style.width = `${width}px`
+        frame.style.height = `${height}px`
+        frame.style.transform = `scale(${scale})`
+        const baseline = phone ? 'neutral-mobile.png' : 'ux-inspector.png'
+        if (!picture.src.endsWith(baseline))
+          picture.src = `../studio-upgrade/${baseline}`
+        picture.parentElement.style.width = `${width * referenceScale}px`
+        picture.parentElement.style.height = `${height * referenceScale}px`
+        reference.style.maxHeight = `${Math.min(height * referenceScale, innerHeight - 142)}px`
+        current.style.maxHeight = `${Math.min(height * scale, innerHeight - 142)}px`
+      }
+
+      function mirror(source, target) {
+        const range = source.scrollHeight - source.clientHeight
+        if (range > 0) {
+          const top = (target.scrollHeight - target.clientHeight) * source.scrollTop / range
+          if (Math.abs(target.scrollTop - top) > 1)
+            target.scrollTop = top
+        }
+      }
+
+      reference.addEventListener('scroll', () => {
+        mirror(reference, current)
+        const canvas = frame.contentDocument?.querySelector('[data-canvas-camera-viewport]')
+        if (viewport.value === 'mobile' && canvas)
+          mirror(reference, canvas)
+      })
+      current.addEventListener('scroll', () => mirror(current, reference))
+      frame.addEventListener('load', () => {
+        frame.contentDocument.addEventListener('scroll', (event) => {
+          if (viewport.value === 'mobile' && event.target.matches?.('[data-canvas-camera-viewport]'))
+            mirror(event.target, reference)
+        }, true)
+      })
+      viewport.addEventListener('change', fit)
+      new ResizeObserver(fit).observe(current)
+      fit()
+    </script>
+  </body>
+</html>

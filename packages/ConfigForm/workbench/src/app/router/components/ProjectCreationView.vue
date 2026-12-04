@@ -2,7 +2,7 @@
 import { useRouter } from 'vue-router'
 import { ProjectCreationWorkspace } from '../../components'
 import { useWorkbenchController, useWorkbenchUiStore } from '../../composables'
-import { projectPagesPath, projectsPath } from '../../navigation'
+import { pageDesignPath, projectPagesPath, projectsPath } from '../../navigation'
 
 const controller = useWorkbenchController()
 const ui = useWorkbenchUiStore()
@@ -16,8 +16,11 @@ function close(): void {
 
 async function created(): Promise<void> {
   const projectId = controller.currentProject.value?.id
+  const surfaceId = controller.currentSurfaceId.value
   ui.clearCreationOrigin()
-  await router.push(projectId ? projectPagesPath(projectId) : projectsPath())
+  await router.push(projectId
+    ? controller.currentProject.value?.registryLock.adapter === 'studio' && surfaceId ? pageDesignPath(projectId, surfaceId) : projectPagesPath(projectId)
+    : projectsPath())
 }
 </script>
 

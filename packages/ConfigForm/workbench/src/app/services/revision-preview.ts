@@ -4,7 +4,7 @@ import { compileCanonicalProject } from '@moluoxixi/config-form-compiler'
 import { assertProjectDocument, createProjectSnapshot, SURFACE_GRAPH_VERSION } from '@moluoxixi/config-form-model'
 import { initializePrototypeProjectSession } from '@moluoxixi/config-form-prototype-runtime/session'
 import { selectProjectSourceDocument } from '@moluoxixi/config-form-source/generator'
-import { createStudioNode, getStudioPreset } from '@moluoxixi/config-form-studio'
+import { createStudioNode, getStudioPreset, isStudioPresetId } from '@moluoxixi/config-form-studio'
 
 export function prepareRevisionPreview(input: { document: ProjectDocument, repositoryRevision: number, surfaceId: string, resourceUrls?: Record<string, string> }): RevisionPreviewCapture {
   const selected = selectProjectSourceDocument(input.document, input.surfaceId)
@@ -23,12 +23,12 @@ export function prepareRevisionPreview(input: { document: ProjectDocument, repos
   }
   const surface = document.surfacesById[input.surfaceId]!
   const preset = document.registryLock.adapter
-  if (preset !== 'element-plus' && preset !== 'antd-vue')
+  if (!isStudioPresetId(preset))
     throw new TypeError('Unsupported preview component library.')
   if (surface.kind !== 'page') {
     let id = 'revision-preview-host'
     while (document.surfacesById[id]) id += '-host'
-    const button = createStudioNode({ preset, component: `${preset === 'element-plus' ? 'element' : 'antd'}.button`, id: 'preview-open', props: { text: `打开 ${surface.name}` } })
+    const button = createStudioNode({ preset, component: `${preset === 'studio' ? 'native' : preset === 'element-plus' ? 'element' : 'antd'}.button`, id: 'preview-open', props: { text: `打开 ${surface.name}` } })
     const host: ProjectPageSurface = {
       id,
       name: surface.name,
@@ -60,13 +60,18 @@ export async function loadRevisionPreview(repository: ProjectRepository, input: 
   const saved = await repository.getVersion(input.projectId, input.repositoryRevision)
   if (!saved)
     throw new Error('该项目版本已不可用。请获取新的预览链接。')
-  const selected = selectProjectSourceDocument(saved.document, input.surfaceId)
+  const resourceUrls = await loadPreviewResourceUrls(saved.document, input.surfaceId, request => repository.readEmbedded(request))
+  return prepareRevisionPreview({ document: saved.document, repositoryRevision: saved.repositoryRevision, surfaceId: input.surfaceId, resourceUrls })
+}
+
+export async function loadPreviewResourceUrls(document: ProjectDocument, surfaceId: string, readEmbedded: ProjectRepository['readEmbedded']): Promise<Record<string, string>> {
+  const selected = selectProjectSourceDocument(document, surfaceId)
   if (!selected.success)
     throw new Error(selected.diagnostics[0]?.message ?? 'Preview Surface is unavailable.')
   const entries = await Promise.all(Object.values(selected.data.resources).map(async (resource): Promise<[string, string]> => {
     if (resource.kind === 'url')
       return [resource.id, resource.url]
-    const bytes = await repository.readEmbedded({ projectId: input.projectId, resourceId: resource.id, contentHash: resource.contentHash })
+    const bytes = await readEmbedded({ projectId: document.id, resourceId: resource.id, contentHash: resource.contentHash })
     if (!bytes)
       throw new Error(`预览图片已不可用：${resource.name}`)
     let binary = ''
@@ -74,5 +79,5 @@ export async function loadRevisionPreview(repository: ProjectRepository, input: 
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
     return [resource.id, `data:${resource.mediaType};base64,${btoa(binary)}`]
   }))
-  return prepareRevisionPreview({ document: saved.document, repositoryRevision: saved.repositoryRevision, surfaceId: input.surfaceId, resourceUrls: Object.fromEntries(entries) })
+  return Object.fromEntries(entries)
 }

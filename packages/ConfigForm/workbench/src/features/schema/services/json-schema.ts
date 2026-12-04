@@ -1,5 +1,6 @@
 import type { ModelJsonValue, SurfaceFieldNode } from '@moluoxixi/config-form-model'
 import type { RuleDescriptor, RuleSet } from '@moluoxixi/zod3-to-rule'
+import type { WorkbenchAdapterId } from '../../../adapters'
 import type { SchemaImportPreview } from '../types'
 import { surfaceNodeSchema } from '@moluoxixi/config-form-model'
 import { compileRules } from '@moluoxixi/zod3-to-rule'
@@ -40,7 +41,7 @@ function object(value: unknown): value is Record<string, unknown> {
 /** Offline ingestion into the current model; no remote refs or executable code. */
 export function previewJsonSchema(
   input: unknown,
-  adapter: 'element-plus' | 'antd-vue',
+  adapter: WorkbenchAdapterId,
   existingFields: readonly string[] = [],
   createId: () => string = () => `schema-${crypto.randomUUID()}`,
 ): SchemaImportPreview {
@@ -73,7 +74,7 @@ export function previewJsonSchema(
     issue('$.properties', 'Import at most 200 fields at a time.')
     return result
   }
-  const prefix = adapter === 'element-plus' ? 'element' : 'antd'
+  const prefix = adapter === 'studio' ? 'native' : adapter === 'element-plus' ? 'element' : 'antd'
   for (const [field, schema] of Object.entries(input.properties)) {
     const path = `$.properties[${JSON.stringify(field)}]`
     const before = result.diagnostics.filter(entry => entry.severity === 'error').length

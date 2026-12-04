@@ -41,6 +41,7 @@ const props = defineProps<SourceWorkspaceProps>()
 const emit = defineEmits<SourceWorkspaceEmits>()
 
 const locale = computed(() => createDesignerLocale(props.locale))
+const hasBindingMode = computed(() => props.currentCompilation?.key.registryAdapter !== 'studio')
 const deliveryPurpose = computed(() => props.mode === 'config'
   ? locale.value.t('export.bindingPurpose', 'For an existing Vue project using ConfigForm: start with the page config and its Vue component; the bindings export is not a standalone app.')
   : locale.value.t('export.sourcePurpose', 'Standalone Vue source: install dependencies, run the project, or integrate its components into your app. No ConfigForm runtime is required.'))
@@ -78,7 +79,9 @@ const snapshot = computed(() => sessionState.value.snapshot)
 watch(
   sessionState,
   (state) => {
-    const artifacts = state.snapshot ? [state.snapshot.rawSource, state.snapshot.configBindings] : []
+    const artifacts = state.snapshot
+      ? [state.snapshot.rawSource, ...(hasBindingMode.value ? [state.snapshot.configBindings] : [])]
+      : []
     emit('diagnostics', [
       ...artifacts.flatMap(artifact => (artifact.status === 'failed' ? artifact.diagnostics : [])),
       ...(state.error ? [{ code: 'EXPORT_FAILED', message: state.error }] : []),
@@ -145,9 +148,12 @@ const exportText = computed(() => (selectedFile.value?.kind === 'text' ? selecte
 const selectedLineCount = computed(() => exportText.value?.trimEnd().split('\n').length ?? 0)
 
 function resolveStructuredSelection(fileSet: SourceFileSetV1, preferred: string): string {
+  const ir = snapshot.value?.compilation.ir
   const directory
-    = props.surfaceId && snapshot.value
-      ? sourceSurfaceDirectory(fileSet.files, props.surfaceId, snapshot.value.compilation.ir.surfaceOrder)
+    = props.surfaceId && ir
+      ? sourceSurfaceDirectory(fileSet.files, props.surfaceId, ir.surfaceOrder, fileSet.kind === 'raw-source'
+          ? { registryAdapter: ir.identity.registryAdapter, surfacesById: ir.surfacesById }
+          : undefined)
       : undefined
   const pagePath = directory ? `src/surfaces/${directory}/${fileSet.kind === 'config-bindings' ? 'config.ts' : 'Surface.vue'}` : undefined
   const sourcePreferred
@@ -348,7 +354,7 @@ async function downloadBundle(scope: 'project' | 'surface' = 'project'): Promise
         </div>
       </div>
       <div class="source-workspace__toolbar" role="toolbar" :aria-label="locale.t('export.sourceShape', 'Source shape')">
-        <ControlHint :reason="busyReason">
+        <ControlHint v-if="hasBindingMode" :reason="busyReason">
           <ElSegmented
             class="source-workspace__mode"
             :model-value="props.mode"

@@ -17,6 +17,7 @@ import type {
 import type { PreviewSession, WorkbenchDesignSession, WorkbenchExportService } from '../../session'
 import type { WorkbenchRecoveryDraftSummary, WorkbenchUiStore } from '../types'
 import { initializePrototypeProjectSession } from '@moluoxixi/config-form-prototype-runtime/session'
+import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { loadWorkbenchAdapter } from '../../adapters'
 import {
   createProjectCoordinationChannel,
@@ -294,7 +295,7 @@ export function createWorkbenchProjectBinding(options: {
     }
     const document = project.document
     const adapterId = document.registryLock.adapter
-    if (adapterId !== 'antd-vue' && adapterId !== 'element-plus')
+    if (!isStudioPresetId(adapterId))
       throw new TypeError(`Unsupported Workbench adapter: ${adapterId}`)
     const adapter = await loadWorkbenchAdapter(adapterId)
     if (

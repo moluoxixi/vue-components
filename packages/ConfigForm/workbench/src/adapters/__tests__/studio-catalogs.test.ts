@@ -8,9 +8,9 @@ import { builtInTemplateCatalogProvider } from '../../project/templates/adapters
 import { loadWorkbenchAdapter } from '../services/load'
 
 describe('portable Studio catalogs', () => {
-  it.each(['element-plus', 'antd-vue'] as const)('matches actual designer and source bindings for %s', async (preset) => {
+  it.each(['element-plus', 'antd-vue', 'studio'] as const)('matches actual designer and source bindings for %s', async (preset) => {
     const adapter = await loadWorkbenchAdapter(preset)
-    const materials = adapter.designerRegistry.listMaterials()
+    const materials = adapter.designerRegistry.listMaterials().filter(material => preset !== 'studio' || material.key.startsWith('native.'))
     const templates = await builtInTemplateCatalogProvider.list() as ProjectTemplateSeed[]
     const catalog: StudioCatalog = {
       version: 1,

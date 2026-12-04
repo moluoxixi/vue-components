@@ -106,8 +106,9 @@ export interface VueSurfaceRuntimeArtifact {
   readonly renderer: Readonly<VueRuntimeRendererConfig>
 }
 
-export type CompileCanonicalSurfaceRuntimeInput
-  = { compilation: SurfaceCompilation, surfaceId?: never } | { compilation: ProjectCompilation, surfaceId: string }
+export type CompileCanonicalSurfaceRuntimeInput = (
+  { compilation: SurfaceCompilation, surfaceId?: never } | { compilation: ProjectCompilation, surfaceId: string }
+) & { resourceUrls?: Readonly<Record<string, string>> }
 
 export type VueRuntimeDiagnosticSeverity = 'error' | 'warning'
 

@@ -7,17 +7,19 @@ import type {
   RuntimeHostFormStateSnapshotV7,
   RuntimeHostGeometryPayload,
 } from '../../../runtime-host'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, useTemplateRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, toRaw, useTemplateRef, watch } from 'vue'
 import {
   acceptsRuntimeHostMessageEvent,
   isRuntimeHostToParentMessage,
   RUNTIME_HOST_CHANNEL,
   RUNTIME_HOST_PROTOCOL_VERSION,
+  runtimeResourceUrlsKey,
 } from '../../../runtime-host'
 import { cloneWorkbenchJson } from '../../../utils'
 
 const props = defineProps<DesignRuntimeHostFrameProps>()
 const emit = defineEmits<DesignRuntimeHostFrameEmits>()
+const resourceUrls = inject(runtimeResourceUrlsKey, undefined)
 const frame = useTemplateRef<HTMLIFrameElement>('frame')
 const frameHeight = ref(1)
 const frameSource = `${import.meta.env.BASE_URL}runtime-host.html`
@@ -109,6 +111,7 @@ function syncRuntime(): void {
       compilation: cloneCompilation(current),
       locale: props.locale,
       ...(props.namespace ? { namespace: props.namespace } : {}),
+      ...(resourceUrls?.value ? { resourceUrls: cloneWorkbenchJson(resourceUrls.value) } : {}),
       runtimeSessionKey: runtimeSessionKey.value,
       runtimeState: designRuntimeState(),
       variant: props.variant,
@@ -257,7 +260,7 @@ function handleMessage(event: MessageEvent<unknown>): void {
   }
 }
 
-watch(() => [props.adapter, props.breakpoint, props.candidateId, props.candidateUsesFallback, props.canvasWidth, props.command, props.locale, props.namespace, props.variant, compilation.value], syncRuntime)
+watch(() => [props.adapter, props.breakpoint, props.candidateId, props.candidateUsesFallback, props.canvasWidth, props.command, props.locale, props.namespace, props.variant, compilation.value, resourceUrls?.value], syncRuntime)
 watch(() => [props.modelValue], syncRuntimeState)
 watch(revision, () => {
   syncAcknowledged = false

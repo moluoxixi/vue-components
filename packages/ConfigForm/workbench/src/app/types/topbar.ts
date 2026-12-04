@@ -30,6 +30,7 @@ export interface WorkbenchTopbarEmits {
   openSurfaces: []
   openVersions: []
   openCommands: []
+  openAssistant: []
   createCheckpoint: []
   save: []
   showDesign: []

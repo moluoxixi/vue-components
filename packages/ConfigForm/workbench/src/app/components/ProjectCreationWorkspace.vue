@@ -2,7 +2,7 @@
 import type { DesignerLocaleOptions } from '@moluoxixi/config-form-designer'
 import type { InputInstance } from 'element-plus'
 import type { WorkbenchAdapterId } from '../../adapters'
-import { ArrowLeft, Boxes, FolderKanban, Languages, PanelsTopLeft } from '@lucide/vue'
+import { ArrowLeft, Boxes, FolderKanban, Languages, PanelsTopLeft, SquareDashed } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
@@ -26,11 +26,12 @@ const ui = useWorkbenchUiStore()
 const locale = computed(() => createDesignerLocale(props.locale))
 const nameInput = useTemplateRef<InputInstance>('nameInput')
 const projectName = ref('')
-const selectedAdapter = ref<WorkbenchAdapterId>('element-plus')
+const selectedAdapter = ref<WorkbenchAdapterId>('studio')
 const submitting = ref(false)
 let disposed = false
 
 const adapterOptions = [
+  { id: 'studio', icon: SquareDashed },
   { id: 'element-plus', label: 'Element Plus', icon: PanelsTopLeft },
   { id: 'antd-vue', label: 'Ant Design Vue', icon: Boxes },
 ] as const
@@ -141,7 +142,7 @@ defineExpose({ focusName })
       </div>
 
       <div class="project-creation-field">
-        <span id="project-create-adapter-label">{{ locale.t('projectCreate.adapterTitle', 'UI framework') }}</span>
+        <span id="project-create-adapter-label">{{ locale.locale === 'zh-CN' ? '起始物料' : 'Starting materials' }}</span>
         <ControlHint :reason="pendingReason">
           <ElRadioGroup
             v-model="selectedAdapter"
@@ -151,7 +152,7 @@ defineExpose({ focusName })
           >
             <ElRadio v-for="option in adapterOptions" :key="option.id" class="project-creation-adapter" border :value="option.id">
               <component :is="option.icon" :size="18" aria-hidden="true" />
-              <span>{{ option.label }}</span>
+              <span>{{ 'label' in option ? option.label : locale.t('library.native', 'Built-in components') }}</span>
             </ElRadio>
           </ElRadioGroup>
         </ControlHint>

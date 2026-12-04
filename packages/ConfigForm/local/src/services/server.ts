@@ -15,9 +15,10 @@ import {
   createComponentContractRegistry,
   ProjectRepositoryError,
 } from '@moluoxixi/config-form-model'
-import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioPreset } from '@moluoxixi/config-form-studio'
+import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioPreset, isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { mapRepositoryArguments, mapRepositoryResult, WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER } from '@moluoxixi/config-form-studio/client'
 import { createWorkspaceAssistant } from './assistant'
+import { proposeStudioEdit } from './assistant-proposal'
 import { openFileProjectRepository } from './file-repository'
 import { createPreviewSessions } from './preview-sessions'
 import { createSourceZip, exportSourceArtifact, readSourceArtifact, saveSourceArtifact, sourceFileBytes } from './source-files'
@@ -30,8 +31,8 @@ class WorkspaceError extends Error {
   }
 }
 function presetId(value: unknown): StudioPresetId {
-  if (value !== 'element-plus' && value !== 'antd-vue')
-    throw new WorkspaceError('WORKSPACE_PRESET_INVALID', 'Choose element-plus or antd-vue.')
+  if (!isStudioPresetId(value))
+    throw new WorkspaceError('WORKSPACE_PRESET_INVALID', 'Choose studio, element-plus or antd-vue.')
   return value
 }
 function revision(value: unknown): number {
@@ -259,6 +260,14 @@ export async function startLocalWorkspace(options: {
         if (request.headers[WORKSPACE_REQUEST_HEADER.toLowerCase()] !== '1')
           throw new WorkspaceError('WORKSPACE_HEADER_REQUIRED', 'Workspace API requests require X-Config-Form: 1.', undefined, 403)
         const input = await body(request)
+        if (path === `${WORKSPACE_API_PATH}/ai/propose`) {
+          const abort = new AbortController()
+          response.on('close', () => abort.abort())
+          const proposal = await proposeStudioEdit(options.assistant?.model, input, abort.signal)
+          if (!response.destroyed)
+            json(response, { data: proposal })
+          return
+        }
         if (path === `${WORKSPACE_API_PATH}/ai/chat`) {
           const abort = new AbortController()
           response.on('close', () => abort.abort())

@@ -13,13 +13,13 @@ import type {
 } from '../types'
 import { getConfigFormJsonSemanticHash } from '@moluoxixi/config-form-core'
 import { projectSurfaceSchema } from '@moluoxixi/config-form-model'
+import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { remapProjectSurfaceIdentity } from '../../services'
 import { PROJECT_TEMPLATE_VERSION } from '../constants'
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/
 const COMPONENT_KEY_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-const ADAPTERS = new Set(['antd-vue', 'element-plus'])
 const CATEGORIES = new Set<ProjectTemplateCategory>(['blank', 'starter'])
 const VIEWPORTS = new Set(['desktop', 'mobile', 'tablet'])
 const MAX_PROVIDER_TEMPLATE_COUNT = 256
@@ -97,7 +97,7 @@ function parseManifest(input: unknown, providerId: string): ProjectTemplateManif
     return { code: 'TEMPLATE_VERSION_INVALID', message: `Template "${id}" requires version ${PROJECT_TEMPLATE_VERSION}.`, providerId, templateId: id, path: 'manifest.version' }
   }
   const adapter = requireString(input, 'adapter')
-  if (!adapter || !ADAPTERS.has(adapter)) {
+  if (!isStudioPresetId(adapter)) {
     return { code: 'TEMPLATE_ADAPTER_INVALID', message: `Template "${id}" has unsupported adapter "${String(input.adapter)}".`, providerId, templateId: id, path: 'manifest.adapter' }
   }
   const category = requireString(input, 'category')

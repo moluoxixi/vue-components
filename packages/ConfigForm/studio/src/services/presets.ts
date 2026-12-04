@@ -3,8 +3,13 @@ import type { StudioCatalog, StudioPresetId } from '../types'
 import { createComponentContractRegistry, createRegistryContractSnapshot } from '@moluoxixi/config-form-model'
 import antd from '../constants/antd-vue.json'
 import element from '../constants/element-plus.json'
+import studio from '../constants/studio.json'
 
-const catalogs = { 'element-plus': element, 'antd-vue': antd } as unknown as Record<StudioPresetId, StudioCatalog>
+const catalogs = {
+  'element-plus': element,
+  'antd-vue': antd,
+  'studio': { ...studio, materials: [...studio.materials, ...element.materials, ...antd.materials] },
+} as unknown as Record<StudioPresetId, StudioCatalog>
 export function getStudioCatalog(preset: StudioPresetId): StudioCatalog {
   const catalog = catalogs[preset]
   if (!catalog)

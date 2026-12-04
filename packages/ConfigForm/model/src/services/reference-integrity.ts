@@ -118,6 +118,8 @@ function findInteractionReferences(
   }
   else {
     node(interaction.nodeId, [...base, 'nodeId'], 'interaction-node')
+    if (interaction.action.kind === 'setValue')
+      node(interaction.action.targetFieldId, [...base, 'action', 'targetFieldId'], 'interaction-field')
     interaction.validate?.fieldIds?.forEach((nodeId, index) => node(nodeId, [...base, 'validate', 'fieldIds', index], 'interaction-field'))
     if (interaction.action.kind === 'navigate' || interaction.action.kind === 'open') {
       result.push({

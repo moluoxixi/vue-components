@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { generateProjectSource } from '@moluoxixi/config-form-studio'
+import { generateProjectSource, isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { assistantModelFromEnvironment } from './assistant'
 import { startWorkspaceMcp } from './mcp'
 import { startLocalWorkspace } from './server'
@@ -15,7 +15,7 @@ async function main(): Promise<void> {
   })
   const [command, file] = positionals
   if (values.help || !command) {
-    process.stdout.write('ConfigForm — configuration to editable Vue source\n\nconfig-form generate project.json --out ./app [--preset element-plus|antd-vue] [--style css|tailwind-v4]\nconfig-form serve --workspace ./ui-workspace [--port 4332]\nconfig-form mcp --url http://127.0.0.1:4332\n')
+    process.stdout.write('ConfigForm — configuration to editable Vue source\n\nconfig-form generate project.json --out ./app [--preset studio|element-plus|antd-vue] [--style css|tailwind-v4]\nconfig-form serve --workspace ./ui-workspace [--port 4332]\nconfig-form mcp --url http://127.0.0.1:4332\n')
     return
   }
   if (command === 'generate') {
@@ -23,8 +23,8 @@ async function main(): Promise<void> {
       throw new Error('generate requires a project JSON file and --out directory.')
     const project = JSON.parse(await readFile(file, 'utf8'))
     const preset = values.preset ?? (project.document ?? project).registryLock?.adapter
-    if (preset !== 'element-plus' && preset !== 'antd-vue')
-      throw new Error('Use --preset element-plus or --preset antd-vue.')
+    if (!isStudioPresetId(preset))
+      throw new Error('Use --preset studio, element-plus or antd-vue.')
     if (values.style && values.style !== 'css' && values.style !== 'tailwind-v4')
       throw new Error('Use --style css or --style tailwind-v4.')
     const result = await generateProjectSource({ project, preset, styleTarget: values.style as 'css' | 'tailwind-v4' | undefined, surfaceId: values.surface })

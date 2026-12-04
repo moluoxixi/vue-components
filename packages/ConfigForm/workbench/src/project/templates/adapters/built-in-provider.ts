@@ -12,7 +12,7 @@ function deepFreeze<T>(value: T): Readonly<T> {
 function createSeed(definition: BuiltInSeedDefinition): ProjectTemplateSeed {
   const base = {
     id: 'template-page',
-    name: definition.task ? `${definition.task} form` : definition.category === 'blank' ? 'Blank form' : 'Profile form',
+    name: definition.adapter === 'studio' ? 'Blank page' : definition.task ? `${definition.task} form` : definition.category === 'blank' ? 'Blank form' : 'Profile form',
     graph: definition.task
       ? createTaskGraph(definition.adapter, definition.task)
       : definition.category === 'blank' ? createBlankGraph() : createProfileGraph(definition.adapter),
@@ -169,6 +169,19 @@ const BUILT_IN_TEMPLATE_SEEDS = deepFreeze([
     ),
   ),
 ] satisfies ProjectTemplateSeed[])
+
+export function createStudioBlankSeed(kind: ProjectSurface['kind']): ProjectTemplateSeed {
+  return createSeed({
+    adapter: 'studio',
+    category: 'blank',
+    description: 'An empty canvas with built-in components and responsive layout.',
+    displayName: kind === 'page' ? 'Blank page' : kind === 'dialog' ? 'Blank dialog' : 'Blank drawer',
+    id: `studio-${kind}`,
+    kind,
+    order: 1,
+    tags: ['blank', 'layout'],
+  })
+}
 
 export function getBuiltInTemplateSeed(id: string): ProjectTemplateSeed | undefined {
   const seed = BUILT_IN_TEMPLATE_SEEDS.find(candidate => candidate.manifest.id === id)

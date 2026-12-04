@@ -1,48 +1,22 @@
 import type { SourceFile } from '@moluoxixi/config-form-source/generator'
 import type { StructuredSourceArchiveInput } from '../types'
+import { resolveSourceSurfaceDirectories } from '@moluoxixi/config-form-source/generator'
 import { rewriteStructuredSourceText } from './source-rewrite'
 
 const SURFACE_FILE_PATH = /^src\/surfaces\/([^/]+)(\/.*)?$/u
-
-function sourceSurfaceSlug(value: string): string {
-  const normalized = value.normalize('NFKD')
-    .replace(/[\u0300-\u036F]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-  return normalized || 'surface'
-}
-
-function sourceSurfaceDirectories(surfaceIds: readonly string[]): ReadonlyMap<string, string> {
-  const used = new Set<string>()
-  const result = new Map<string, string>()
-  surfaceIds.forEach((surfaceId) => {
-    const base = sourceSurfaceSlug(surfaceId)
-    let directory = base
-    let suffix = 2
-    while (used.has(directory)) {
-      directory = `${base}-${suffix}`
-      suffix += 1
-    }
-    used.add(directory)
-    result.set(surfaceId, directory)
-  })
-  return result
-}
 
 /** Resolve the generated directory for a Surface id in a SourceFileSet. */
 export function sourceSurfaceDirectory(
   files: readonly { path: string }[],
   surfaceId: string,
-  surfaceIds?: readonly string[],
+  surfaceIds: readonly string[] = [surfaceId],
+  context?: Parameters<typeof resolveSourceSurfaceDirectories>[1],
 ): string | undefined {
   const directories = [...new Set(files.flatMap((file) => {
     const match = SURFACE_FILE_PATH.exec(file.path)
     return match ? [match[1]!] : []
   }))]
-  const expected = surfaceIds
-    ? sourceSurfaceDirectories(surfaceIds).get(surfaceId)
-    : sourceSurfaceSlug(surfaceId)
+  const expected = resolveSourceSurfaceDirectories(surfaceIds, context).get(surfaceId)
   if (!expected)
     return undefined
   return directories.find(directory => directory === expected)

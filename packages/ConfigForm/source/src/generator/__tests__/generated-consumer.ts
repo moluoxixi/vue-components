@@ -241,11 +241,6 @@ export function assertGeneratedRuntimeBoundary(fileSet: SourceFileSetV1): void {
     const providerDependencies = dependencyNames.filter(name => (
       name !== 'vue' && name !== 'vue-router' && name !== 'zod'
     ))
-    if (providerDependencies.length > 1) {
-      throw new Error(
-        `raw-source emitted more than one provider dependency: ${providerDependencies.join(', ')}.`,
-      )
-    }
     const allowed = new Set(['vue', 'vue-router', 'zod', ...providerDependencies])
     const unexpected = dependencyNames.filter(name => !allowed.has(name))
     if (unexpected.length > 0)

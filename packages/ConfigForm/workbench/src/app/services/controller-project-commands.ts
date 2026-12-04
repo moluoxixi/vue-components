@@ -7,10 +7,12 @@ import type {
   ProjectRepository,
   ReadonlyProjectDocument,
 } from '@moluoxixi/config-form-model'
+import type { StudioLibraryId } from '@moluoxixi/config-form-studio'
 import type { ComputedRef, Ref, ShallowRef } from 'vue'
 import type { ProjectEditorSessionSnapshot, ProjectPersistenceSession } from '../../project'
 import type { EmbeddedResourceInput, WorkbenchUiStore } from '../types'
 import { PROJECT_IMAGE_RESOURCE_SETTING, readProjectImageResourceId } from '@moluoxixi/config-form-model'
+import { enabledStudioLibraries, isStudioPresetId, studioLibraries } from '@moluoxixi/config-form-studio'
 
 import { loadWorkbenchAdapter } from '../../adapters'
 import { createProjectEditorSession } from '../../project'
@@ -79,6 +81,21 @@ export function createWorkbenchProjectCommands(options: {
   } = options
   let commandSequence = 0
 
+  function addComponentLibrary(id: StudioLibraryId): boolean {
+    const project = currentProject.value
+    if (busy.value || project?.registryLock.adapter !== 'studio')
+      return false
+    const enabled = enabledStudioLibraries(project.settings)
+    if (enabled.includes(id))
+      return false
+    const settings = structuredClone(project.settings) as ModelJsonObject
+    settings.componentLibraries = [...enabled, id]
+    return executeProjectActions(`Add ${studioLibraries[id].label}`, [{
+      type: 'operation.apply',
+      operations: [{ type: 'project.settings', settings }],
+    }])
+  }
+
   async function renameProject(projectId: string, name: string): Promise<boolean> {
     const activeRepository = repository.value
     if (!activeRepository || busy.value)
@@ -102,7 +119,7 @@ export function createWorkbenchProjectCommands(options: {
         if (!persisted)
           throw new TypeError(`Project does not exist: ${projectId}`)
         const adapterId = persisted.document.registryLock.adapter
-        if (adapterId !== 'antd-vue' && adapterId !== 'element-plus')
+        if (!isStudioPresetId(adapterId))
           throw new TypeError(`Unsupported Workbench adapter: ${adapterId}`)
         const adapter = await loadWorkbenchAdapter(adapterId)
         const session = createProjectEditorSession({
@@ -198,7 +215,7 @@ export function createWorkbenchProjectCommands(options: {
         if (!persisted)
           throw new TypeError(`Project does not exist: ${projectId}`)
         const adapterId = persisted.document.registryLock.adapter
-        if (adapterId !== 'antd-vue' && adapterId !== 'element-plus')
+        if (!isStudioPresetId(adapterId))
           throw new TypeError(`Unsupported Workbench adapter: ${adapterId}`)
         const adapter = await loadWorkbenchAdapter(adapterId)
         const session = createProjectEditorSession({
@@ -267,7 +284,7 @@ export function createWorkbenchProjectCommands(options: {
         if (!persisted)
           throw new TypeError(`Project does not exist: ${projectId}`)
         const adapterId = persisted.document.registryLock.adapter
-        if (adapterId !== 'antd-vue' && adapterId !== 'element-plus')
+        if (!isStudioPresetId(adapterId))
           throw new TypeError(`Unsupported Workbench adapter: ${adapterId}`)
         const adapter = await loadWorkbenchAdapter(adapterId)
         const session = createProjectEditorSession({
@@ -330,5 +347,5 @@ export function createWorkbenchProjectCommands(options: {
     }
   }
 
-  return { deleteProject, removeProjectImage, renameProject, setProjectImage }
+  return { addComponentLibrary, deleteProject, removeProjectImage, renameProject, setProjectImage }
 }

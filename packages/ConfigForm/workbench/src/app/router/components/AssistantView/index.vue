@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { StudioPresetId } from '@moluoxixi/config-form-studio'
 import type { AssistantStatus, LivePreviewSession } from '@moluoxixi/config-form-studio/client'
 import type { RevisionPreviewCapture } from '../../../types/revision-preview'
 import { ArrowLeft, Check, MessageSquare, Monitor, Send, Smartphone, Square, Undo2, X } from '@lucide/vue'
@@ -44,7 +45,7 @@ function syncPreviewDevice(event: MediaQueryListEvent): void {
 }
 compactScreen.addEventListener('change', syncPreviewDevice)
 onBeforeUnmount(() => compactScreen.removeEventListener('change', syncPreviewDevice))
-const preset = ref<'element-plus' | 'antd-vue'>('element-plus')
+const preset = ref<StudioPresetId>('studio')
 const messagesElement = useTemplateRef<HTMLElement>('messagesElement')
 let events: EventSource | undefined
 let chatAbort: AbortController | undefined
@@ -385,7 +386,7 @@ onBeforeUnmount(() => {
               </p>
             </div>
             <form class="assistant-composer" @submit.prevent="send">
-              <label v-if="!state" class="flex items-center justify-between gap-2 text-xs">组件库<ElSelect v-model="preset" aria-label="组件库" class="max-w-48"><ElOption value="element-plus" label="Element Plus" /><ElOption value="antd-vue" label="Ant Design Vue" /></ElSelect></label>
+              <label v-if="!state" class="flex items-center justify-between gap-2 text-xs">组件库<ElSelect v-model="preset" aria-label="组件库" class="max-w-48"><ElOption value="studio" label="内置组件" /><ElOption value="element-plus" label="Element Plus" /><ElOption value="antd-vue" label="Ant Design Vue" /></ElSelect></label>
               <ElInput v-model="text" type="textarea" :rows="3" maxlength="8000" resize="none" aria-label="描述表单需求" placeholder="描述表单，或继续提出修改…" @keydown.ctrl.enter.prevent="send" @keydown.meta.enter.prevent="send" />
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs text-[var(--wb-muted)]">{{ connected ? '草稿可撤销' : '连接中断，正在重连…' }}</span><ElButton v-if="sending || state?.busy" @click="stop">

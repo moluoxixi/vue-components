@@ -576,8 +576,8 @@ test('authors, persists, restores, and executes a primary interaction through St
   await expect(rule).toContainText('Element Plus blank dialog')
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(rule.locator('.el-select__wrapper:has(input[aria-label="Action"])')).toContainText('navigate')
-  await expect(rule).toContainText('Element Plus profile form')
+  await expect(rule.locator('.el-select__wrapper:has(input[aria-label="Action"])')).toContainText('Show message')
+  await expect(rule.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(interactionEditor.locator('[data-interaction-id]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Redo', exact: true }).click()
@@ -793,7 +793,7 @@ test('keeps the empty canvas hint out of runtime geometry and removes it after a
   await page.locator('[data-layer-id^="profile-active-"] .designer-layer-select').click()
   await page.keyboard.press('Delete')
   const empty = page.locator('.mx-config-form-designer__canvas-empty')
-  await expect(empty).toHaveText('Drag or click a component on the left to add a field')
+  await expect(empty).toHaveText('Drag a component onto the canvas, or click a component to add it.')
   expect(
     await empty.evaluate(element => ({
       pointerEvents: getComputedStyle(element).pointerEvents,
@@ -1441,7 +1441,7 @@ test('explains the workspace modes and unavailable save command with real toolti
   for (const [name, explanation] of [
     ['Design', 'add fields'],
     ['Show preview', 'try validation'],
-    ['Handoff', 'download Vue source'],
+    ['Handoff', 'download source code'],
     ['Command center', 'workspace commands'],
     ['Save options', 'Save options'],
     ['More actions', 'appearance settings'],

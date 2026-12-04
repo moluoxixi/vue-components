@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DesignerSelectionMode, DesignSurfaceExpose } from '@moluoxixi/config-form-designer'
-import type { DatasetReference, NodeSubgraph } from '@moluoxixi/config-form-model'
+import type { DatasetReference, NodeSubgraph, ProjectOperation } from '@moluoxixi/config-form-model'
 import type { PersistenceDialogMode } from '../features/persistence'
 import type { MobileStudioView, WorkbenchExportCommand } from './types'
 import type { StudioDiagnostic } from './types/editor-session'
@@ -12,6 +12,7 @@ import { initializePrototypeProjectSession } from '@moluoxixi/config-form-protot
 import { computed, defineAsyncComponent, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { downloadProjectTransfer, downloadSurfaceTransfer } from '../project'
+import { provideRuntimeResourceUrls } from '../runtime-host'
 import {
   DesignRuntimeHostFrame,
   PreviewWorkspace,
@@ -47,6 +48,7 @@ const PersistenceDialog = defineAsyncComponent(() => import('../features/persist
 const SchemaImportDialog = defineAsyncComponent(() =>
   import('./components/SchemaImportDialog/index.vue'),
 )
+const StudioAssistant = defineAsyncComponent(() => import('./components/StudioAssistant.vue'))
 
 const router = useRouter()
 const controller = useWorkbenchController()
@@ -84,12 +86,14 @@ const {
   workspaceRecoveryNotice,
   updateProjectTheme,
 } = controller
+provideRuntimeResourceUrls(() => currentProject.value ? [currentProject.value] : [], readEmbeddedResource, error => ui.notify(error))
 const persistenceDialogMode = ref<PersistenceDialogMode>()
 const assetManagerOpen = ref(false)
 const assetManager = useTemplateRef<{ busy: boolean, hasChanges: boolean }>('assetManager')
 useAssetDraftGuard({ editor: () => assetManager.value, locale: workbenchLocale })
 const schemaImportOpen = ref(false)
 const responsiveCompareOpen = ref(false)
+const assistantOpen = ref(false)
 const existingFields = computed(() =>
   Object.values(currentGraph.value?.nodesById ?? {}).flatMap(node => (node.kind === 'field' ? [node.field] : [])),
 )
@@ -177,11 +181,13 @@ const { studioCommands } = useStudioCommands(designer, {
 
 watch(currentSurfaceId, () => {
   designerDiagnostics.value = []
+  assistantOpen.value = false
 })
 watch(
   () => currentProject.value?.id,
   () => {
     exportDiagnostics.value = []
+    assistantOpen.value = false
   },
 )
 
@@ -443,6 +449,25 @@ function showDesign(): void {
     togglePreview()
 }
 
+function openAssistant(): void {
+  showDesign()
+  assistantOpen.value = true
+}
+
+function applyAssistantProposal(operations: ProjectOperation[], version: number): string | undefined {
+  const zh = workbenchLocale.value.locale === 'zh-CN'
+  if (version !== controller.modelRevision.value || busy.value)
+    return zh ? '页面已发生变化。请重新生成提议。' : 'The page changed. Regenerate the proposal.'
+  const result = designerCommandControl.execute({
+    id: `ai-${crypto.randomUUID()}`,
+    label: zh ? '应用 AI 修改' : 'Apply AI edit',
+    actions: [{ type: 'operation.apply', operations }],
+  })
+  if (!result.changed)
+    return result.diagnostics[0]?.message ?? (zh ? '没有可应用的修改。' : 'There are no changes to apply.')
+  showNotice({ message: zh ? '已应用，可用撤销恢复。' : 'Changes applied. Undo restores the previous design.', tone: 'success' })
+}
+
 function toggleWorkspacePreview(): void {
   if (!previewOpen.value && !currentProject.value?.homeSurfaceId) {
     showNotice({ message: workbenchLocale.value.t('preview.needsPage', 'Add a page to preview the project experience. Dialogs and drawers can already be designed and saved.'), tone: 'info' })
@@ -501,6 +526,7 @@ watch(
 <template>
   <main
     class="workbench-app"
+    :class="{ 'is-studio-project': currentProject?.registryLock.adapter === 'studio' }"
     :data-theme="resolvedTheme"
     :data-palette="paletteFamily"
     data-designer-entry
@@ -534,6 +560,7 @@ watch(
       @toggle-preview="toggleWorkspacePreview"
       @show-design="showDesign"
       @open-commands="commandOpen = true"
+      @open-assistant="openAssistant"
     />
 
     <section
@@ -594,6 +621,7 @@ watch(
                 :readonly="readonly"
                 :registry="registry"
                 :selected-ids="selectedDesignerIds"
+                @add-library="(id, onAdded) => controller.addComponentLibrary(id) && onAdded()"
                 @add-material="addMaterial"
                 @arrange-layer="moveDesignerLayer"
                 @move-layer="
@@ -731,6 +759,18 @@ watch(
       :save-status="controller.statusLabel.value"
     />
     <StudioCommandPalette v-model:open="commandOpen" :commands="studioCommands" :locale="localeId" />
+    <StudioAssistant
+      v-if="assistantOpen && currentProject && currentSurface"
+      :document="currentProject"
+      :surface-id="currentSurfaceId"
+      :selected-ids="selectedDesignerIds"
+      :edit-version="controller.modelRevision.value"
+      :busy="busy"
+      :locale="localeOptions"
+      :read-embedded="readEmbeddedResource"
+      :apply="applyAssistantProposal"
+      @close="assistantOpen = false"
+    />
 
     <PersistenceDialog
       :controller="controller"

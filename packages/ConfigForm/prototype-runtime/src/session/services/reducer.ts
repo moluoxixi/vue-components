@@ -606,6 +606,41 @@ function activate(
     return back(session)
   if (binding.action.kind === 'closeAll')
     return closeAllOverlays(session)
+  if (binding.action.kind === 'notify')
+    return freezeTransition(session, [{ type: 'notice.show', instanceId: sourceInstance.instanceId, message: binding.action.message }])
+  if (binding.action.kind === 'setValue') {
+    const target = resolvePrototypeFieldAddress(sourceSurface, sourceInstance.runtime, activation.sourceAddress, binding.action.targetFieldId)
+    if (!target)
+      return failed(session, actionInvalid(sourceInstance.instanceId, 'setValue', 'The target field is outside this instance scope.'))
+    const prepared = preparePrototypeRuntime(sourceSurface, sourceInstance.values, sourceInstance.runtime)
+    if (!prepared.success)
+      return failed(session, prepared.diagnostics)
+    const evaluated = evaluatePrototypeExpression({
+      surface: sourceSurface,
+      values: sourceInstance.values,
+      parameters: sourceInstance.parameters,
+      runtime: sourceInstance.runtime,
+      address: activation.sourceAddress,
+      expression: binding.action.value,
+      prepared: prepared.data,
+    })
+    if (!evaluated.success)
+      return failed(session, evaluated.diagnostic)
+    try {
+      prepared.data.store.applyPatch({ instances: [{ nodeId: target.nodeId, scope: target.scope, value: cloneJson(evaluated.value) }] })
+    }
+    catch (error) {
+      return failed(session, actionInvalid(sourceInstance.instanceId, 'setValue', error instanceof Error ? error.message : 'Unable to set the field value.'))
+    }
+    return valuesChanged(session, context, {
+      type: 'instance.valuesChanged',
+      instanceId: sourceInstance.instanceId,
+      runtime: sourceInstance.runtime,
+      values: prepared.data.store.getValues(),
+      originScope: target.scope,
+      changedAddresses: [target],
+    })
+  }
   return closeWithResult(
     session,
     context,

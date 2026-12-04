@@ -18,6 +18,7 @@ import {
   registryLockFingerprint,
   SURFACE_GRAPH_VERSION,
 } from '@moluoxixi/config-form-model'
+import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { loadWorkbenchAdapter } from '../../../adapters'
 import { DEFAULT_PROJECT_IDENTITY_FACTORY } from '../../defaults'
 import { prepareIsolatedProjectPreview, remapProjectSurfaceIdentity } from '../../services'
@@ -44,7 +45,7 @@ function modelDiagnostics(diagnostics: readonly { message: string, path?: Array<
 }
 
 function adapterId(value: string): WorkbenchAdapterId | undefined {
-  return value === 'antd-vue' || value === 'element-plus' ? value : undefined
+  return isStudioPresetId(value) ? value : undefined
 }
 
 function summary(document: ProjectDocument, target: 'project' | 'surface', surface?: ProjectSurface): ConfigImportSummary {

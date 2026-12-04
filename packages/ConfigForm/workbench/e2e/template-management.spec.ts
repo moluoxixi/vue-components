@@ -310,6 +310,7 @@ test('requires a chosen project and scopes page browsing to that project', async
   const dialog = page.locator('.project-creation-dialog:visible')
   const projectName = 'Customer operations / 客户运营管理平台'
   await dialog.getByRole('textbox', { name: 'Project name', exact: true }).fill(projectName)
+  await dialog.locator('.project-creation-adapter').filter({ hasText: 'Element Plus' }).click()
   await dialog.locator('[data-project-create-submit]').click()
   await expect(pages.getByRole('heading', { level: 1 })).toHaveText(projectName)
   await expect(pages.getByRole('listitem')).toHaveCount(0)
@@ -627,6 +628,7 @@ test('creates a drawer directly, persists it, and edits its presentation in a co
   await page.locator('[data-project-create]').first().click()
   const dialog = page.locator('.project-creation-dialog:visible')
   await dialog.getByRole('textbox', { name: 'Project name', exact: true }).fill('Overlay first')
+  await dialog.locator('.project-creation-adapter').filter({ hasText: 'Element Plus' }).click()
   await dialog.locator('[data-project-create-submit]').click()
   const manager = page.getByRole('main', { name: 'Page management', exact: true })
   await manager.getByRole('button', { name: 'Choose page type', exact: true }).click()

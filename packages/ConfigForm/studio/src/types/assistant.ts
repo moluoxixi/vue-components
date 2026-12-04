@@ -1,4 +1,4 @@
-import type { ProjectDocument } from '@moluoxixi/config-form-model'
+import type { ProjectDocument, ProjectOperation } from '@moluoxixi/config-form-model'
 
 export interface AssistantMessage {
   id: string
@@ -23,4 +23,11 @@ export interface AssistantStatus {
   configured: boolean
   provider?: string
   model?: string
+}
+
+export interface StudioEditProposal {
+  document: ProjectDocument
+  operations: ProjectOperation[]
+  explanation: string
+  removed: string[]
 }

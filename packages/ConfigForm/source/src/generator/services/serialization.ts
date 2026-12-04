@@ -68,6 +68,7 @@ export function escapeHtml(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll('\'', '&#39;')
+    .replaceAll('{', '&#123;')
 }
 
 export function safeSlug(value: string, fallback: string): string {
@@ -79,11 +80,11 @@ export function safeSlug(value: string, fallback: string): string {
   return normalized || fallback
 }
 
-export function uniqueSlugs(ids: readonly string[]): ReadonlyMap<string, string> {
+export function uniqueSlugs(ids: readonly string[], name: (id: string) => string = id => id): ReadonlyMap<string, string> {
   const used = new Set<string>()
   const result = new Map<string, string>()
   for (const id of ids) {
-    const base = safeSlug(id, 'surface')
+    const base = safeSlug(name(id), 'surface')
     let slug = base
     let suffix = 2
     while (used.has(slug)) {
@@ -94,6 +95,21 @@ export function uniqueSlugs(ids: readonly string[]): ReadonlyMap<string, string>
     result.set(id, slug)
   }
   return result
+}
+
+export function resolveSourceSurfaceDirectories(
+  surfaceIds: readonly string[],
+  context?: {
+    registryAdapter: string
+    surfacesById: Readonly<Record<string, { kind: string, name: string, route?: string }>>
+  },
+): ReadonlyMap<string, string> {
+  return uniqueSlugs(surfaceIds, (id) => {
+    const surface = context?.surfacesById[id]
+    if (!surface || context?.registryAdapter !== 'studio')
+      return id
+    return surface.kind === 'page' ? (surface.route === '/' ? 'home' : surface.route ?? id) : safeSlug(surface.name, surface.kind)
+  })
 }
 
 export function kebabCase(value: string): string {

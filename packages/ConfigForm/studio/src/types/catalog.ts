@@ -1,7 +1,8 @@
 import type { ComponentContract, NodeSubgraph, ProjectSurface } from '@moluoxixi/config-form-model'
 import type { SourceComponentResolution } from '@moluoxixi/config-form-source/generator'
 
-export type StudioPresetId = 'element-plus' | 'antd-vue'
+export type StudioPresetId = 'studio' | 'element-plus' | 'antd-vue'
+export type StudioLibraryId = Exclude<StudioPresetId, 'studio'>
 export interface StudioMaterial {
   contract: ComponentContract
   title: string

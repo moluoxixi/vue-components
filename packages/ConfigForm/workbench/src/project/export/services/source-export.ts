@@ -43,7 +43,10 @@ export async function downloadGeneratedSourceArchive(
   if (input.surfaceId && !surface)
     throw new TypeError(`Surface does not exist: ${input.surfaceId}`)
   const surfaceDirectory = input.surfaceId
-    ? sourceSurfaceDirectory(generated.data.files, input.surfaceId, input.document.surfaceOrder)
+    ? sourceSurfaceDirectory(generated.data.files, input.surfaceId, input.document.surfaceOrder, {
+        registryAdapter: input.document.registryLock.adapter,
+        surfacesById: input.document.surfacesById,
+      })
     : undefined
   if (input.surfaceId && !surfaceDirectory)
     throw new TypeError(`Generated source does not contain Surface: ${input.surfaceId}`)

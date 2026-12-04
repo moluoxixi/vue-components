@@ -1,10 +1,13 @@
 import type { DeepReadonly, ProjectSurface, RegistryLock } from '@moluoxixi/config-form-model'
 import type { WorkbenchAdapterId } from '../../../adapters'
 import type { ProjectTemplateCatalogEntry, ProjectTemplateSeed } from '../types'
-import { getBuiltInTemplateSeed } from '../adapters/built-in-provider'
+import { isStudioPresetId } from '@moluoxixi/config-form-studio'
+import { createStudioBlankSeed, getBuiltInTemplateSeed } from '../adapters/built-in-provider'
 import { parseProjectTemplateSeed } from './catalog'
 
 export function createBlankTemplate(adapter: WorkbenchAdapterId, kind: ProjectSurface['kind']): ProjectTemplateCatalogEntry {
+  if (adapter === 'studio')
+    return { ...createStudioBlankSeed(kind), providerId: 'built-in' }
   const prefix = adapter === 'element-plus' ? 'element' : 'antd'
   const seed = getBuiltInTemplateSeed(`${prefix}-${kind === 'page' ? 'blank' : kind}`)!
   return { ...seed, providerId: 'built-in' }
@@ -28,7 +31,7 @@ export function templateFromSurface(input: {
   id?: string
 }): ProjectTemplateCatalogEntry {
   const adapter = input.registryLock.adapter
-  if (adapter !== 'element-plus' && adapter !== 'antd-vue')
+  if (!isStudioPresetId(adapter))
     throw new TypeError(`Unsupported component library: ${adapter}`)
   const surface = structuredClone(input.surface) as ProjectSurface
   surface.name = input.name.trim()

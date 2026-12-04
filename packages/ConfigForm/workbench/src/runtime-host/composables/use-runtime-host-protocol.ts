@@ -11,6 +11,7 @@ import type {
   PrototypeVueTransitionSnapshot,
 } from '@moluoxixi/config-form-prototype-runtime/vue'
 import type { VueSurfaceRuntimeArtifact } from '@moluoxixi/config-form-vue-backend'
+import type { WorkbenchAdapterId } from '../../adapters'
 import type {
   ParentToRuntimeHostMessageV7,
   RuntimeHostDesignSyncPayloadV7,
@@ -35,7 +36,7 @@ interface RuntimeHostGeometryPort {
 }
 
 interface ExperienceState {
-  adapter: 'antd-vue' | 'element-plus'
+  adapter: WorkbenchAdapterId
   breakpoint?: 'desktop' | 'tablet' | 'mobile'
   compilation: ProjectCompilation
   session: PrototypeSessionV1
@@ -183,16 +184,17 @@ export function useRuntimeHostProtocol() {
   async function compileSurface(
     compilation: SurfaceCompilation | ProjectCompilation,
     nextSurfaceId: string,
-    adapterId: 'antd-vue' | 'element-plus',
+    adapterId: WorkbenchAdapterId,
     sequence: number,
+    resourceUrls?: Readonly<Record<string, string>>,
   ): Promise<boolean> {
     const adapter = await loadWorkbenchRuntimeAdapter(adapterId)
     if (sequence !== latestSyncSequence)
       return false
     const result = compileCanonicalSurfaceRuntime(
       'surface' in compilation
-        ? { compilation }
-        : { compilation, surfaceId: nextSurfaceId },
+        ? { compilation, resourceUrls }
+        : { compilation, surfaceId: nextSurfaceId, resourceUrls },
       adapter.runtimeResolver,
     )
     if (!result.success) {
@@ -208,15 +210,16 @@ export function useRuntimeHostProtocol() {
 
   async function compileExperience(
     compilation: ProjectCompilation,
-    adapterId: 'antd-vue' | 'element-plus',
+    adapterId: WorkbenchAdapterId,
     sequence: number,
+    resourceUrls?: Readonly<Record<string, string>>,
   ): Promise<boolean> {
     const adapter = await loadWorkbenchRuntimeAdapter(adapterId)
     if (sequence !== latestSyncSequence)
       return false
     const artifacts: Record<string, VueSurfaceRuntimeArtifact> = {}
     for (const nextSurfaceId of compilation.ir.surfaceOrder) {
-      const result = compileCanonicalSurfaceRuntime({ compilation, surfaceId: nextSurfaceId }, adapter.runtimeResolver)
+      const result = compileCanonicalSurfaceRuntime({ compilation, surfaceId: nextSurfaceId, resourceUrls }, adapter.runtimeResolver)
       if (!result.success) {
         reportError(
           result.diagnostics[0]?.code ?? 'RUNTIME_COMPILE_FAILED',
@@ -288,6 +291,7 @@ export function useRuntimeHostProtocol() {
         message.surfaceId,
         message.payload.adapter,
         message.sequence,
+        message.payload.resourceUrls,
       )
       if (!compiled)
         return
@@ -334,7 +338,7 @@ export function useRuntimeHostProtocol() {
     experienceGeneration.value += 1
     const activeInstanceId = nextSession.overlayStack.at(-1) ?? nextSession.pageHistory.at(-1)
     surfaceId.value = activeInstanceId ? (nextSession.instancesById[activeInstanceId]?.surfaceId ?? '') : ''
-    const compiled = await compileExperience(message.payload.compilation, message.payload.adapter, message.sequence)
+    const compiled = await compileExperience(message.payload.compilation, message.payload.adapter, message.sequence, message.payload.resourceUrls)
     if (!compiled)
       return
     await nextTick()

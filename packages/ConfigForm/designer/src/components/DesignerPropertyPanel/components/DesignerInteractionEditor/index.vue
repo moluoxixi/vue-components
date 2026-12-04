@@ -14,7 +14,8 @@ import type {
 import type { DesignerInteractionSurfaceOption } from '../../types'
 import type { DesignerInteractionFieldOption } from './types'
 import { ArrowRightLeft, ChevronDown, Eye, MousePointerClick, Plus, Trash2 } from '@lucide/vue'
-import { ElCard, ElCheckbox, ElOption, ElSelect } from 'element-plus'
+import { analyzeSurfaceValueScopes } from '@moluoxixi/config-form-model'
+import { ElCard, ElCheckbox, ElInput, ElOption, ElSelect } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { createDesignerCommandId, walkDesignGraph } from '../../../../graph'
 import { useDesignerLocale } from '../../../../locale'
@@ -41,10 +42,11 @@ const emit = defineEmits<{
 
 const locale = useDesignerLocale()
 const stateKeys = ['visible', 'disabled', 'readonly', 'required'] as const
-const actionKinds = ['navigate', 'back', 'open', 'closeCurrent', 'closeAll'] as const
+const actionKinds = ['notify', 'setValue', 'navigate', 'back', 'open', 'closeCurrent', 'closeAll'] as const
 type InteractionFilter = 'all' | PrototypeInteraction['kind']
 const interactionFilter = ref<InteractionFilter>('all')
 const expandedRuleIds = ref(new Set<string>())
+const noticeDraft = ref<{ ruleId: string, value: string }>()
 
 const nodes = computed(() => {
   const result: SurfaceNode[] = []
@@ -54,6 +56,10 @@ const nodes = computed(() => {
 const fields = computed<DesignerInteractionFieldOption[]>(() => nodes.value.flatMap(node => node.kind === 'field'
   ? [{ id: node.id, field: node.field, label: node.label?.trim() || node.field }]
   : []))
+const actionFields = computed(() => {
+  const scoped = new Set(analyzeSurfaceValueScopes(props.graph).scopedFields.filter(field => field.scopeId).map(field => field.nodeId))
+  return fields.value.filter(field => !scoped.has(field.id))
+})
 const stateRules = computed(() => props.interactions.filter((rule): rule is StateProjectionRule => rule.kind === 'stateProjection'))
 const valueRules = computed(() => props.interactions.filter((rule): rule is ValueChangeRule => rule.kind === 'valueChange'))
 const primaryRules = computed(() => props.interactions.filter((rule): rule is PrimaryUiActionBinding => rule.kind === 'primaryUiAction'))
@@ -362,12 +368,17 @@ function parameterDefaults(surface: DesignerInteractionSurfaceOption | undefined
 }
 
 function createAction(kind: typeof actionKinds[number]): PrimaryUiAction | undefined {
+  if (kind === 'notify')
+    return { kind, message: locale.t('interaction.action.messageDefault', 'Done') }
+  if (kind === 'setValue') {
+    const field = actionFields.value[0]
+    return field ? { kind, targetFieldId: field.id, value: defaultValue() } : undefined
+  }
   if (kind === 'navigate' || kind === 'open') {
     const target = defaultTarget(kind)
     if (!target)
       return undefined
-    const base = { kind, targetSurfaceId: target.id, parameters: parameterDefaults(target) }
-    return kind === 'open' ? { ...base, kind } : { ...base, kind }
+    return { kind, targetSurfaceId: target.id, parameters: parameterDefaults(target) }
   }
   return { kind }
 }
@@ -376,7 +387,7 @@ function addPrimaryRule(): void {
   if (!props.node)
     return
   const trigger = unusedTriggers(props.node.id)[0]
-  const action = createAction('navigate') ?? createAction('open') ?? createAction('back')
+  const action = createAction('notify')
   if (!trigger || !action)
     return
   selectInteractionFilter('primaryUiAction')
@@ -401,6 +412,32 @@ function updatePrimaryAction(rule: PrimaryUiActionBinding, kind: typeof actionKi
   const action = createAction(kind)
   if (action)
     replaceRule(rule.id, { ...rule, action })
+}
+
+function actionUnavailable(kind: PrimaryUiAction['kind']): string | undefined {
+  if (kind === 'setValue' && actionFields.value.length === 0)
+    return locale.t('interaction.action.fieldRequired', 'Add a form field to set its value.')
+  if ((kind === 'navigate' || kind === 'open') && targetOptions(kind).length === 0)
+    return locale.t('interaction.action.destinationRequired', 'Add a compatible destination to use this action.')
+}
+
+function commitNoticeMessage(rule: PrimaryUiActionBinding): void {
+  if (noticeDraft.value?.ruleId !== rule.id || rule.action.kind !== 'notify')
+    return
+  const message = noticeDraft.value.value.trim()
+  noticeDraft.value = undefined
+  if (message && message !== rule.action.message)
+    replaceRule(rule.id, { ...rule, action: { kind: 'notify', message } })
+}
+
+function updateActionValue(rule: PrimaryUiActionBinding, value: SafeExpression | undefined): void {
+  if (value && rule.action.kind === 'setValue')
+    replaceRule(rule.id, { ...rule, action: { ...rule.action, value } })
+}
+
+function updateActionField(rule: PrimaryUiActionBinding, targetFieldId: string): void {
+  if (targetFieldId && rule.action.kind === 'setValue')
+    replaceRule(rule.id, { ...rule, action: { ...rule.action, targetFieldId } })
 }
 
 function targetOptions(kind: 'navigate' | 'open'): readonly DesignerInteractionSurfaceOption[] {
@@ -634,11 +671,11 @@ function stateLabel(key: typeof stateKeys[number]): string {
 }
 
 function triggerLabel(trigger: MaterialSemanticTrigger): string {
-  return locale.t(`interaction.trigger.${trigger}`, trigger)
+  return locale.t(`interaction.trigger.${trigger}`, trigger === 'activate' ? 'Click' : trigger)
 }
 
 function actionLabel(kind: typeof actionKinds[number]): string {
-  return locale.t(`interaction.action.${kind}`, kind)
+  return locale.t(`interaction.action.${kind}`, kind === 'notify' ? 'Show message' : kind === 'setValue' ? 'Set field value' : kind)
 }
 </script>
 
@@ -899,9 +936,30 @@ function actionLabel(kind: typeof actionKinds[number]): string {
           <label class="mx-config-form-designer__interaction-field">
             <span>{{ locale.t('interaction.action', 'Action') }}</span>
             <ElSelect :model-value="rule.action.kind" :disabled="props.readonly" :aria-label="locale.t('interaction.action', 'Action')" @update:model-value="updatePrimaryAction(rule, $event)">
-              <ElOption v-for="kind in actionKinds" :key="kind" :value="kind" :label="actionLabel(kind)" :disabled="(kind === 'navigate' || kind === 'open') && targetOptions(kind).length === 0" />
+              <ElOption v-for="kind in actionKinds" :key="kind" :value="kind" :label="actionLabel(kind)" :disabled="Boolean(actionUnavailable(kind))" :title="actionUnavailable(kind)" />
             </ElSelect>
           </label>
+          <label v-if="rule.action.kind === 'notify'" class="mx-config-form-designer__interaction-field" :title="props.readonly ? locale.t('action.busyUnavailable', 'Wait for the current operation to finish') : undefined">
+            <span>{{ locale.t('interaction.action.message', 'Message') }}</span>
+            <ElInput
+              :model-value="noticeDraft?.ruleId === rule.id ? noticeDraft.value : rule.action.message"
+              maxlength="240"
+              :disabled="props.readonly"
+              :aria-label="locale.t('interaction.action.message', 'Message')"
+              @update:model-value="noticeDraft = { ruleId: rule.id, value: $event }"
+              @blur="commitNoticeMessage(rule)"
+              @keydown.enter.prevent="commitNoticeMessage(rule)"
+            />
+          </label>
+          <template v-if="rule.action.kind === 'setValue'">
+            <label class="mx-config-form-designer__interaction-field" :title="props.readonly ? locale.t('action.busyUnavailable', 'Wait for the current operation to finish') : undefined">
+              <span>{{ locale.t('interaction.value.target', 'Target field') }}</span>
+              <ElSelect :model-value="rule.action.targetFieldId" :disabled="props.readonly" :aria-label="locale.t('interaction.value.target', 'Target field')" @update:model-value="updateActionField(rule, $event)">
+                <ElOption v-for="field in actionFields" :key="field.id" :value="field.id" :label="field.label" />
+              </ElSelect>
+            </label>
+            <DesignerSafeExpressionEditor :model-value="rule.action.value" :fields="actionFields" purpose="value" :label="locale.t('interaction.value.expression', 'Value to set')" :disabled="props.readonly" @update:model-value="updateActionValue(rule, $event)" />
+          </template>
           <template v-if="rule.action.kind === 'navigate' || rule.action.kind === 'open'">
             <label class="mx-config-form-designer__interaction-field">
               <span>{{ locale.t('interaction.action.targetSurface', 'Target surface') }}</span>

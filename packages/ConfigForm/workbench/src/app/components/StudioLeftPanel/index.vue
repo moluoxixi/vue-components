@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DesignerSelectionMode } from '@moluoxixi/config-form-designer'
+import type { StudioLibraryId } from '@moluoxixi/config-form-studio'
 import type { StudioLayerAction, StudioLeftPanelEmits, StudioLeftPanelProps, StudioLeftView } from '../../../studio'
 import {
   Blocks,
@@ -14,6 +15,7 @@ import {
   IndentDecrease,
   IndentIncrease,
   Layers3,
+  LibraryBig,
   MoreHorizontal,
   Paintbrush,
   PanelRight,
@@ -25,7 +27,9 @@ import {
   Star,
 } from '@lucide/vue'
 import { createDesignerLocale, DesignerPalette } from '@moluoxixi/config-form-designer'
+import { enabledStudioLibraries, studioComponentLibrary, studioLibraries, studioLibraryIds } from '@moluoxixi/config-form-studio'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import ControlHint from '../../../components/ControlHint.vue'
 import { useMaterialPreferences } from './services/preferences'
 import './style/index.css'
 
@@ -47,6 +51,40 @@ const pageList = useTemplateRef<HTMLElement>('pageList')
 const materialSearch = useTemplateRef<{ focus: () => void }>('materialSearch')
 const layerSearch = useTemplateRef<{ focus: () => void }>('layerSearch')
 const locale = computed(() => createDesignerLocale(props.locale))
+const studioProject = computed(() => props.project.registryLock.adapter === 'studio')
+const libraryDialogOpen = ref(false)
+const libraryScope = ref<'native' | StudioLibraryId>('native')
+const libraryName = computed(() => locale.value.locale === 'zh-CN' ? '组件库' : 'Component libraries')
+const enabledLibraries = computed(() => {
+  const enabled = new Set(enabledStudioLibraries(props.project.settings))
+  for (const surface of Object.values(props.project.surfacesById)) {
+    for (const node of Object.values(surface.graph.nodesById)) {
+      const library = studioComponentLibrary(node.component)
+      if (library)
+        enabled.add(library)
+    }
+  }
+  return [...enabled]
+})
+const libraryChoices = computed(() => studioLibraryIds.map(id => ({
+  id,
+  ...studioLibraries[id],
+  count: props.materials.filter(item => studioComponentLibrary(item.key) === id).length,
+})))
+
+function addLibrary(id: StudioLibraryId): void {
+  emit('addLibrary', id, () => {
+    libraryScope.value = id
+    materialFilter.value = 'all'
+    materialQuery.value = ''
+    libraryDialogOpen.value = false
+  })
+}
+
+watch(enabledLibraries, (ids) => {
+  if (libraryScope.value !== 'native' && !ids.includes(libraryScope.value))
+    libraryScope.value = 'native'
+})
 const views = computed(() => [
   { icon: Blocks, id: 'components' as const, label: locale.value.t('designer.view.components', 'Components'), shortLabel: locale.value.t('designer.rail.components', 'Add') },
   { icon: Layers3, id: 'layers' as const, label: locale.value.t('designer.view.layers', 'Layers'), shortLabel: locale.value.t('designer.rail.layers', 'Layers') },
@@ -75,12 +113,15 @@ const historyPositions = computed(() => {
 })
 const filteredMaterials = computed(() => {
   const query = materialQuery.value.trim().toLocaleLowerCase()
+  const available = studioProject.value
+    ? props.materials.filter(item => (studioComponentLibrary(item.key) ?? 'native') === libraryScope.value)
+    : props.materials
   const source
     = materialFilter.value === 'favorite'
-      ? props.materials.filter(item => favorites.value.includes(item.key))
+      ? available.filter(item => favorites.value.includes(item.key))
       : materialFilter.value === 'recent'
-        ? recent.value.flatMap(key => props.materials.filter(item => item.key === key))
-        : props.materials
+        ? recent.value.flatMap(key => available.filter(item => item.key === key))
+        : available
   if (!query)
     return source
   return source.filter(material =>
@@ -466,7 +507,16 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
       </ElTabPane>
     </ElTabs>
 
-    <div v-if="activeView === 'components'" class="designer-components-panel">
+    <div v-if="activeView === 'components'" class="designer-components-panel" :class="{ 'has-library-switcher': studioProject }">
+      <div v-if="studioProject" class="studio-library-switcher">
+        <ElSelect v-model="libraryScope" :aria-label="locale.locale === 'zh-CN' ? '物料来源' : 'Material source'">
+          <ElOption value="native" :label="locale.t('library.native', 'Built-in components')" />
+          <ElOption v-for="id in enabledLibraries" :key="id" :value="id" :label="studioLibraries[id].label" />
+        </ElSelect>
+        <button type="button" :aria-label="libraryName" :title="libraryName" @click="libraryDialogOpen = true">
+          <LibraryBig :size="16" aria-hidden="true" />
+        </button>
+      </div>
       <ElInput
         ref="materialSearch"
         v-model="materialQuery"
@@ -846,5 +896,33 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
         {{ locale.t('history.limit', 'Keeps the latest {count} operations', { count: props.history?.limit ?? 0 }) }}
       </p>
     </div>
+    <ElDialog
+      v-if="studioProject"
+      v-model="libraryDialogOpen"
+      :title="libraryName"
+      width="min(500px, calc(var(--wb-viewport-width) - 32px))"
+      append-to="#workbench-overlays"
+    >
+      <ul class="studio-library-list">
+        <li v-for="library in libraryChoices" :key="library.id">
+          <div>
+            <strong>{{ library.label }}</strong>
+            <p>{{ library.count }} {{ locale.locale === 'zh-CN' ? '个已识别组件' : 'recognized components' }}</p>
+            <a :href="library.docs" target="_blank" rel="noopener">{{ locale.locale === 'zh-CN' ? '组件文档' : 'Component docs' }}</a>
+          </div>
+          <span v-if="enabledLibraries.includes(library.id)" class="studio-library-added"><Check :size="15" />{{ locale.locale === 'zh-CN' ? '已导入' : 'Imported' }}</span>
+          <ControlHint v-else :reason="props.readonly ? locale.t('action.busyUnavailable', 'Wait for the current operation to finish') : undefined">
+            <ElButton
+              native-type="button"
+              :disabled="props.readonly"
+              :aria-label="`${locale.locale === 'zh-CN' ? '导入' : 'Import'} ${library.label}`"
+              @click="addLibrary(library.id)"
+            >
+              {{ locale.locale === 'zh-CN' ? '导入' : 'Import' }}
+            </ElButton>
+          </ControlHint>
+        </li>
+      </ul>
+    </ElDialog>
   </div>
 </template>

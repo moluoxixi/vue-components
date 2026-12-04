@@ -9,6 +9,7 @@ import type {
   ProjectHistorySummary,
   ReadonlyProjectDocument,
 } from '@moluoxixi/config-form-model'
+import type { StudioLibraryId } from '@moluoxixi/config-form-studio'
 
 export type StudioLeftView = 'components' | 'data' | 'history' | 'layers' | 'pages' | 'theme'
 export type StudioLayerAction = 'indent' | 'moveAfter' | 'moveBefore' | 'outdent'
@@ -39,6 +40,7 @@ export interface StudioLeftPanelProps {
 }
 
 export interface StudioLeftPanelEmits {
+  'addLibrary': [library: StudioLibraryId, onAdded: () => void]
   'addMaterial': [materialKey: string]
   'arrangeLayer': [action: StudioLayerAction, nodeId: string]
   'jumpHistory': [position: number]

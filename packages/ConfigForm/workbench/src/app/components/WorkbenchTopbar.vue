@@ -15,6 +15,7 @@ import {
   Save,
   Search,
   Settings2,
+  Sparkles,
 } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
@@ -163,7 +164,7 @@ function handleSaveMenuVisibility(visible: boolean): void {
           <span>{{ locale.t('preview.title', 'Experience') }}</span>
         </button>
       </WorkbenchCommandHint>
-      <WorkbenchCommandHint :label="locale.locale === 'zh-CN' ? '交付：查看、复制或下载 Vue 源码与 ConfigForm 绑定代码' : 'Handoff: inspect, copy or download Vue source and ConfigForm bindings'">
+      <WorkbenchCommandHint :label="locale.locale === 'zh-CN' ? '查看、复制或下载源码' : 'Inspect, copy or download source code'">
         <button
           type="button"
           :aria-label="locale.t('workbench.code', 'Handoff')"
@@ -178,6 +179,19 @@ function handleSaveMenuVisibility(visible: boolean): void {
     </div>
 
     <div class="topbar-actions">
+      <WorkbenchCommandHint
+        v-if="props.currentSurface"
+        :label="locale.locale === 'zh-CN' ? '用自然语言编辑所选组件或当前页面' : 'Edit the selection or page with AI'"
+      >
+        <button
+          type="button"
+          class="studio-assistant-trigger"
+          :aria-label="locale.locale === 'zh-CN' ? 'AI 编辑' : 'AI edit'"
+          @click="emit('openAssistant')"
+        >
+          <Sparkles :size="15" aria-hidden="true" /><span class="topbar-command-label">AI</span>
+        </button>
+      </WorkbenchCommandHint>
       <WorkbenchCommandHint v-if="props.project" :label="locale.locale === 'zh-CN' ? '搜索并执行工作区操作' : 'Search and run workspace commands'" shortcut="Ctrl / ⌘ K">
         <button
           type="button"

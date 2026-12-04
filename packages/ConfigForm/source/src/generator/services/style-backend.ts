@@ -4,6 +4,7 @@ import type {
   SourceStyleBackend,
   SourceStyleBackendOptions,
 } from '../types/internal'
+import { getConfigFormGridTracks } from '@moluoxixi/config-form-core'
 import { kebabCase } from './serialization'
 
 const CSS_VITE = `import Vue from '@vitejs/plugin-vue'
@@ -241,8 +242,7 @@ function cssBackend(): SourceStyleBackend {
       if (resolution.render === 'layout-flex')
         return { style: { display: 'flex', flexDirection: node.props.direction === 'column' ? 'column' : 'row', flexWrap: node.props.wrap === false ? 'nowrap' : 'wrap', gap: `${layoutGap(node.props)}px`, alignItems: typeof node.props.align === 'string' ? node.props.align : 'stretch', justifyContent: typeof node.props.justify === 'string' ? node.props.justify : 'flex-start' } as Record<string, string> }
       if (resolution.render === 'layout-grid') {
-        const columns = typeof node.props.columns === 'number' && Number.isInteger(node.props.columns) ? Math.min(12, Math.max(1, node.props.columns)) : 1
-        return { style: { display: 'grid', gap: `${layoutGap(node.props)}px`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } as Record<string, string> }
+        return { style: { display: 'grid', gap: `${layoutGap(node.props)}px`, gridTemplateColumns: getConfigFormGridTracks(node.props.columns, node.props.gap, node.props.minColumnWidth) } }
       }
       return {}
     },
@@ -291,6 +291,8 @@ ${themeSource(theme) ? '@import \'./theme.css\';\n' : ''}
       if (resolution.render === 'layout-grid') {
         const columns = typeof node.props.columns === 'number' && Number.isInteger(node.props.columns) ? Math.min(12, Math.max(1, node.props.columns)) : 1
         const gap = `gap-[${layoutGap(node.props)}px]`
+        if (typeof node.props.minColumnWidth === 'number' && node.props.minColumnWidth > 0)
+          return { className: `grid ${gap}`, style: { gridTemplateColumns: getConfigFormGridTracks(columns, node.props.gap, node.props.minColumnWidth) } }
         return { className: `grid ${gap} grid-cols-${columns}` }
       }
       return {}

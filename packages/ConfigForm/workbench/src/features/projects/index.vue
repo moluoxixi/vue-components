@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   MessageSquare,
   MoreHorizontal,
+  PanelTop,
   Pencil,
   Plus,
   Search,
@@ -139,6 +140,8 @@ function formatUpdatedAt(value: string): string {
 }
 
 function adapterLabel(adapter: string): string {
+  if (adapter === 'studio')
+    return locale.value.locale === 'zh-CN' ? '设计项目' : 'Design project'
   if (adapter === 'element-plus')
     return 'Element Plus'
   if (adapter === 'antd-vue')
@@ -254,19 +257,29 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
         <h1>{{ locale.t('projects.title', 'Projects') }}</h1>
       </div>
       <div class="project-manager__commands">
-        <ElButton native-type="button" @click="emit('assistant')">
-          <MessageSquare :size="16" aria-hidden="true" />{{ locale.t('projects.aiCreate', 'AI form') }}
+        <ElButton native-type="button" :aria-label="locale.t('projects.aiCreate', 'AI form')" :title="locale.t('projects.aiCreate', 'AI form')" @click="emit('assistant')">
+          <MessageSquare :size="16" aria-hidden="true" />
+          <span class="project-manager__command-label">{{ locale.t('projects.aiCreate', 'AI form') }}</span>
         </ElButton>
-        <ElButton v-if="props.controller.projects.value.length > 0" native-type="button" class="project-manager__import" data-create-trigger="project-manager-import" @click="emit('create', 'json')">
+        <ElButton
+          v-if="props.controller.projects.value.length > 0"
+          native-type="button"
+          class="project-manager__import"
+          data-create-trigger="project-manager-import"
+          :aria-label="locale.t('projects.import', 'Import JSON')"
+          :title="locale.t('projects.import', 'Import JSON')"
+          @click="emit('create', 'json')"
+        >
           <FileJson2 :size="16" aria-hidden="true" />
-          {{ locale.t('projects.import', 'Import JSON') }}
+          <span class="project-manager__command-label">{{ locale.t('projects.import', 'Import JSON') }}</span>
         </ElButton>
-        <ElButton native-type="button" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
+        <ElButton native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
           <Plus :size="16" aria-hidden="true" />
           {{ locale.t('projects.create', 'New project') }}
         </ElButton>
-        <ElButton native-type="button" type="primary" data-quick-form-create @click="emit('quickCreate')">
-          <Plus :size="16" aria-hidden="true" />{{ locale.t('projects.quickForm', 'Create a form') }}
+        <ElButton native-type="button" data-quick-form-create :aria-label="locale.t('projects.quickForm', 'Create a form')" :title="locale.t('projects.quickForm', 'Create a form')" @click="emit('quickCreate')">
+          <PanelTop :size="16" aria-hidden="true" />
+          <span class="project-manager__command-label">{{ locale.t('projects.quickForm', 'Create a form') }}</span>
         </ElButton>
       </div>
     </header>
