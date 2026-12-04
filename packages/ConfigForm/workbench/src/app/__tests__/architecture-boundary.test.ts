@@ -708,11 +708,9 @@ describe('workbench production architecture boundary', () => {
     const shell = readFileSync(new URL('../index.vue', import.meta.url), 'utf8')
     const uiStore = readFileSync(new URL('../state/ui-store.ts', import.meta.url), 'utf8')
     const uiRefs = [
-      'mobileStudioView',
       'studioLeftView',
-      'previewOpen',
+      'workspaceView',
       'previewViewport',
-      'exportPreviewMode',
       'appearanceDrawerOpen',
       'themePreference',
       'paletteFamily',
@@ -730,6 +728,8 @@ describe('workbench production architecture boundary', () => {
       expect(uiStore).toContain(`const ${name} = shallowRef`)
     })
     expect(uiStore).toContain('const resolvedTheme = computed')
+    expect(uiStore).toContain('const previewOpen = computed')
+    expect(uiStore).toContain('const exportPreviewMode = computed')
     expect(shell).toContain('useWorkbenchUiStore()')
     expect(uiStore).not.toContain('ProjectDocument')
     expect(uiStore).not.toContain('RuntimeHostRuntimeStatePayload')

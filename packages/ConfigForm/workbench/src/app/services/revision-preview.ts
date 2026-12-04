@@ -1,4 +1,4 @@
-import type { ProjectDocument, ProjectPageSurface, ProjectRepository } from '@moluoxixi/config-form-model'
+import type { ProjectDocument, ProjectPageSurface, ProjectRepository, ProjectResource } from '@moluoxixi/config-form-model'
 import type { RevisionPreviewCapture } from '../types/revision-preview'
 import { compileCanonicalProject } from '@moluoxixi/config-form-compiler'
 import { assertProjectDocument, createProjectSnapshot, SURFACE_GRAPH_VERSION } from '@moluoxixi/config-form-model'
@@ -60,18 +60,18 @@ export async function loadRevisionPreview(repository: ProjectRepository, input: 
   const saved = await repository.getVersion(input.projectId, input.repositoryRevision)
   if (!saved)
     throw new Error('该项目版本已不可用。请获取新的预览链接。')
-  const resourceUrls = await loadPreviewResourceUrls(saved.document, input.surfaceId, request => repository.readEmbedded(request))
+  const selected = selectProjectSourceDocument(saved.document, input.surfaceId)
+  if (!selected.success)
+    throw new Error(selected.diagnostics[0]?.message ?? 'Preview Surface is unavailable.')
+  const resourceUrls = await loadPreviewResourceUrls(saved.document.id, Object.values(selected.data.resources), request => repository.readEmbedded(request))
   return prepareRevisionPreview({ document: saved.document, repositoryRevision: saved.repositoryRevision, surfaceId: input.surfaceId, resourceUrls })
 }
 
-export async function loadPreviewResourceUrls(document: ProjectDocument, surfaceId: string, readEmbedded: ProjectRepository['readEmbedded']): Promise<Record<string, string>> {
-  const selected = selectProjectSourceDocument(document, surfaceId)
-  if (!selected.success)
-    throw new Error(selected.diagnostics[0]?.message ?? 'Preview Surface is unavailable.')
-  const entries = await Promise.all(Object.values(selected.data.resources).map(async (resource): Promise<[string, string]> => {
+export async function loadPreviewResourceUrls(projectId: string, resources: readonly ProjectResource[], readEmbedded: ProjectRepository['readEmbedded']): Promise<Record<string, string>> {
+  const entries = await Promise.all(resources.map(async (resource): Promise<[string, string]> => {
     if (resource.kind === 'url')
       return [resource.id, resource.url]
-    const bytes = await readEmbedded({ projectId: document.id, resourceId: resource.id, contentHash: resource.contentHash })
+    const bytes = await readEmbedded({ projectId, resourceId: resource.id, contentHash: resource.contentHash })
     if (!bytes)
       throw new Error(`预览图片已不可用：${resource.name}`)
     let binary = ''

@@ -62,6 +62,7 @@ const {
   maxScale: CANVAS_MAX_SCALE,
   minScale: CANVAS_MIN_SCALE,
   resetCamera,
+  setCameraScale,
   spacePressed,
   updateCameraPan,
   zoomCamera,
@@ -82,6 +83,10 @@ const {
   },
   onTouchGestureStart: () => dragController?.cancel(),
   sheetRef,
+})
+
+defineExpose({
+  cameraControls: () => ({ scale: camera.scale, fit: camera.mode === 'fit', setScale: setCameraScale, fitCanvas: fitCamera }),
 })
 
 function candidateForDragSource(source: DesignerDragSource | undefined) {
@@ -498,6 +503,7 @@ onBeforeUnmount(() => {
       @pointerdown="beginCameraPan"
     />
     <DesignerCanvasCameraControls
+      v-if="!props.externalCameraControls"
       :command-hint="props.commandHint"
       :mode="camera.mode"
       :scale="camera.scale"

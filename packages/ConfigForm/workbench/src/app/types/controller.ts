@@ -80,6 +80,7 @@ export interface WorkbenchController extends
   localeOptions: ComputedRef<DesignerLocaleOptions>
   previewState: ComputedRef<{ label: string, tone: 'error' | 'live' }>
   readEmbeddedResource: (input: ProjectEmbeddedResourceRead) => Promise<Uint8Array | undefined>
+  readProjectHome: (projectId: string) => Promise<ProjectSurface | undefined>
   registry: ComputedRef<WorkbenchAdapter['designerRegistry']>
   repositoryRevision: ComputedRef<number>
   recoveryDrafts: ShallowRef<WorkbenchRecoveryDraftSummary[]>

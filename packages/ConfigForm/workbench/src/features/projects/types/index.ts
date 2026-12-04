@@ -1,5 +1,5 @@
 import type { DesignerLocaleOptions } from '@moluoxixi/config-form-designer'
-import type { ProjectEmbeddedResourceRead, ProjectSummary } from '@moluoxixi/config-form-model'
+import type { ProjectEmbeddedResourceRead, ProjectSummary, ProjectSurface } from '@moluoxixi/config-form-model'
 import type { ComputedRef, Ref } from 'vue'
 
 export interface ProjectImageInput {
@@ -36,11 +36,13 @@ export interface ProjectManagerUi {
 export interface ProjectManagerProps {
   controller: ProjectManagerController
   ui: ProjectManagerUi
+  readProjectHome?: (projectId: string) => Promise<ProjectSurface | undefined>
 }
 
 export interface ProjectManagerEmits {
   assistant: []
+  browseTemplates: []
   create: [mode: 'json' | 'template']
   quickCreate: []
-  open: []
+  open: [target?: 'pages']
 }

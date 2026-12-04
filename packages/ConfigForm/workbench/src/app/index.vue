@@ -3,10 +3,11 @@ import type { DesignerSelectionMode, DesignSurfaceExpose } from '@moluoxixi/conf
 import type { DatasetReference, NodeSubgraph, ProjectOperation } from '@moluoxixi/config-form-model'
 import type { PersistenceDialogMode } from '../features/persistence'
 import type { ProjectSurfaceAction } from '../project'
-import type { MobileStudioView, WorkbenchExportCommand } from './types'
+import type { PreviewViewport, StudioLeftView } from '../studio'
+import type { WorkbenchExportCommand } from './types'
 import type { StudioDiagnostic } from './types/editor-session'
 import type { RevisionPreviewCapture } from './types/revision-preview'
-import { Blocks, Database, Files, Layers3, Monitor, Paintbrush, Plus, RefreshCw, SlidersHorizontal, Sparkles, Undo2 } from '@lucide/vue'
+import { Blocks, Database, Files, Layers3, Paintbrush, PanelsTopLeft, Plus, RefreshCw, Settings2, Undo2, X } from '@lucide/vue'
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
 import { createInsertCommand, DesignSurface } from '@moluoxixi/config-form-designer'
 
@@ -26,7 +27,6 @@ import {
 } from './components'
 import StudioCommandPalette from './components/StudioCommandPalette.vue'
 import StudioDesignRuntime from './components/StudioDesignRuntime.vue'
-import StudioDesignToolbar from './components/StudioDesignToolbar.vue'
 import StudioIssuesDock from './components/StudioIssuesDock.vue'
 import StudioResponsiveCompare from './components/StudioResponsiveCompare.vue'
 import {
@@ -60,7 +60,7 @@ const designSession = useWorkbenchDesignSession()
 const previewSession = useWorkbenchPreviewSession()
 const exportService = useWorkbenchExportService()
 const ui = useWorkbenchUiStore()
-const { phone, keyboardOpen, viewportStyle } = useWorkbenchViewport()
+const { phone, compactComposer, keyboardOpen, viewportStyle } = useWorkbenchViewport()
 const {
   busy,
   componentRegistry,
@@ -80,7 +80,6 @@ const {
   recoveryDrafts,
   reloadCurrentProject,
   materializeOptionsSnapshot,
-  saveProject,
   saveCurrentDraftAsProject,
   saveOptionsAsDataset,
   selectSurfaceFromDesigner,
@@ -98,17 +97,11 @@ const assetManager = useTemplateRef<{ busy: boolean, hasChanges: boolean }>('ass
 useAssetDraftGuard({ editor: () => assetManager.value, locale: workbenchLocale })
 const schemaImportOpen = ref(false)
 const responsiveCompareOpen = ref(false)
-const assistantPositionKey = 'config-form.workbench.agent-side.v1'
-const assistantSide = ref<'left' | 'right'>('right')
-try {
-  assistantSide.value = localStorage.getItem(assistantPositionKey) === 'left' ? 'left' : 'right'
-}
-catch {
-  // The workbench also runs with browser storage blocked.
-}
-const panelLayout = computed(() => ({ reversed: assistantSide.value === 'left', companionLabel: 'Agent' }))
-const inspectorOpen = ref(false)
+const panelLayout = { reversed: false, companionLabel: 'Inspector', externalControls: true, overlay: true }
 const fullPreview = ref(false)
+const experienceInspector = ref(false)
+const previewZoom = ref<number>()
+let fullPreviewFromDesign = false
 const assistantDraft = shallowRef<RevisionPreviewCapture>()
 const existingFields = computed(() =>
   Object.values(currentGraph.value?.nodesById ?? {}).flatMap(node => (node.kind === 'field' ? [node.field] : [])),
@@ -136,11 +129,9 @@ const { capture: captureExportSnapshotInput, getCompilation: getCurrentExportCom
 const {
   clearNotice,
   closeExportPreview,
-  exportDialogLoaded,
   exportPreviewMode,
   localeId,
   message,
-  mobileStudioView,
   notice,
   openExportPreview,
   openAppearanceDrawer,
@@ -148,13 +139,9 @@ const {
   previewOpen,
   previewViewport,
   resolvedTheme,
-  selectMobileStudioView: selectMobileView,
-  setPaletteFamily,
   setPreviewViewport,
-  setThemePreference,
   showNotice,
   studioLeftView,
-  themePreference,
   toggleLocale,
   togglePreview,
 } = ui
@@ -162,14 +149,14 @@ const {
 const designer = useTemplateRef<DesignSurfaceExpose>('designer')
 const leftPanel = useTemplateRef<{ focusMaterials: () => void }>('leftPanel')
 const assistantReview = useTemplateRef<HTMLElement>('assistantReview')
-const sidebarAssistant = useTemplateRef<HTMLElement>('sidebarAssistant')
-const bottomAssistant = useTemplateRef<HTMLElement>('bottomAssistant')
-const assistant = useTemplateRef<{ focus: () => void, expandHistoryPane: () => void, resetHistoryPane: () => void }>('assistant')
-const agentDocked = computed(() => phone.value || fullPreview.value)
-const phoneDrawerOpen = computed(() => phone.value && Boolean(designer.value?.visibleDrawer()))
-const assistantHost = computed(() => agentDocked.value ? bottomAssistant.value : sidebarAssistant.value)
+const previewPane = useTemplateRef<{ scale: () => number }>('previewPane')
 const draftPreview = computed(() => previewOpen.value ? assistantDraft.value : undefined)
-const mobileDock = useTemplateRef<HTMLElement>('mobileDock')
+const chrome = computed(() => designer.value?.workspaceChrome())
+const designTools = computed(() => designer.value?.toolbarControls())
+const viewport = computed(() => previewOpen.value ? previewViewport.value : designTools.value?.breakpoint)
+const displayedZoom = computed(() => previewOpen.value
+  ? previewPane.value?.scale()
+  : designer.value?.cameraControls()?.scale)
 const { commandOpen, issuesOpen, designerDiagnostics, exportDiagnostics } = ui.editorSession
 const studioDiagnostics = computed(() =>
   uniqueDiagnostics([
@@ -206,7 +193,6 @@ const { studioCommands } = useStudioCommands(designer, {
 
 watch(currentSurfaceId, () => {
   designerDiagnostics.value = []
-  inspectorOpen.value = false
   assistantDraft.value = undefined
 })
 watch(
@@ -217,8 +203,10 @@ watch(
   },
 )
 watch(previewOpen, (open) => {
-  if (!open)
+  if (!open) {
     fullPreview.value = false
+    experienceInspector.value = false
+  }
 })
 
 async function locateDiagnostic(item: StudioDiagnostic): Promise<void> {
@@ -291,73 +279,25 @@ const designerDatasets = computed(
 const designerResources = computed(() => Object.values(currentProject.value?.resources ?? {})
   .sort((left, right) => left.name.localeCompare(right.name)),
 )
-const mobileStudioViews = computed(() => [
+const navigatorViews = computed(() => [
+  { icon: Files, id: 'pages' as const, label: workbenchLocale.value.t('designer.view.pages', 'Surfaces') },
   { icon: Blocks, id: 'components' as const, label: workbenchLocale.value.t('designer.view.components', 'Components') },
   { icon: Layers3, id: 'layers' as const, label: workbenchLocale.value.t('designer.view.layers', 'Layers') },
-  { icon: Monitor, id: 'canvas' as const, label: workbenchLocale.value.t('designer.view.canvas', 'Canvas') },
-  {
-    icon: SlidersHorizontal,
-    id: 'inspector' as const,
-    label: workbenchLocale.value.t('designer.view.inspector', 'Inspector'),
-    compactLabel: workbenchLocale.value.locale === 'zh-CN' ? '属性' : 'Edit',
-  },
-  { icon: Sparkles, id: 'agent' as const, label: 'Agent' },
-  { icon: Files, id: 'pages' as const, label: workbenchLocale.value.t('designer.view.pages', 'Surfaces') },
   { icon: Database, id: 'data' as const, label: workbenchLocale.value.t('designer.view.data', 'Data') },
   { icon: Paintbrush, id: 'theme' as const, label: workbenchLocale.value.t('designer.view.theme', 'Theme') },
 ])
 
-function selectMobileStudioView(view: MobileStudioView): void {
-  selectMobileView(view)
-  if (phone.value && view !== 'agent')
-    assistant.value?.resetHistoryPane()
-  if (phone.value && view === 'agent') {
-    designer.value?.selectWorkspaceView('canvas')
+function toggleResource(view: StudioLeftView): void {
+  if (studioLeftView.value === view && chrome.value?.resourcesOpen) {
+    designer.value?.closeDrawer()
     return
   }
-  if (view === 'canvas') {
-    designer.value?.selectWorkspaceView('canvas')
-    return
-  }
-  if (view === 'inspector' || view === 'agent') {
-    inspectorOpen.value = view === 'inspector'
-    designer.value?.selectWorkspaceView('properties')
-    return
-  }
+  if (view === 'components' || view === 'layers' || view === 'history')
+    showDesign()
+  else
+    closeExportPreview()
+  studioLeftView.value = view
   designer.value?.selectWorkspaceView('palette')
-}
-
-function openMobileStudioView(view: MobileStudioView): void {
-  selectMobileStudioView(view)
-  if (phone.value && view === 'agent')
-    assistant.value?.expandHistoryPane()
-}
-
-function returnFromMobileDrawer(): void {
-  if (phone.value && !previewOpen.value)
-    selectMobileView('canvas')
-}
-
-function handleMobileStudioKeydown(event: KeyboardEvent, view: MobileStudioView): void {
-  const ids = mobileStudioViews.value.map(item => item.id)
-  const index = ids.indexOf(view)
-  const nextIndex = event.key === 'ArrowRight'
-    ? (index + 1) % ids.length
-    : event.key === 'ArrowLeft'
-      ? (index - 1 + ids.length) % ids.length
-      : event.key === 'Home'
-        ? 0
-        : event.key === 'End' ? ids.length - 1 : undefined
-  if (nextIndex === undefined)
-    return
-  event.preventDefault()
-  const nextView = ids[nextIndex]!
-  openMobileStudioView(nextView)
-  void nextTick(() =>
-    mobileDock.value
-      ?.querySelector<HTMLButtonElement>(`[data-mobile-studio-tab="${nextView}"]`)
-      ?.focus(),
-  )
 }
 
 function selectDesignerLayer(nodeId: string, mode: DesignerSelectionMode): void {
@@ -517,50 +457,64 @@ function showDesign(): void {
     togglePreview()
 }
 
-async function openAssistant(): Promise<void> {
-  closeExportPreview()
-  if (!fullPreview.value)
-    selectMobileStudioView('agent')
-  await nextTick()
-  assistant.value?.focus()
-}
-
-function keepPhoneComposerClear(): void {
-  if (phone.value && !fullPreview.value)
-    selectMobileStudioView('agent')
-}
-
-function closeAssistant(): void {
-  designer.value?.closeCompanion()
-  selectMobileView('canvas')
-  void nextTick(() => document.querySelector<HTMLElement>('[data-studio-assistant-trigger]')?.focus())
-}
-
-function swapAssistant(): void {
-  assistantSide.value = assistantSide.value === 'right' ? 'left' : 'right'
-  try {
-    localStorage.setItem(assistantPositionKey, assistantSide.value)
-  }
-  catch {
-    // The current workspace still uses the selected side.
-  }
-}
-
 function toggleInspector(): void {
-  if (inspectorOpen.value) {
-    void openAssistant()
-    return
-  }
-  selectMobileStudioView('inspector')
+  showDesign()
+  designer.value?.toggleWorkspacePanel('properties')
 }
 
 function toggleFullPreview(): void {
+  if (fullPreview.value) {
+    fullPreview.value = false
+    if (fullPreviewFromDesign)
+      showDesign()
+    return
+  }
+  fullPreviewFromDesign = !previewOpen.value
+  if (!previewOpen.value)
+    toggleWorkspacePreview()
+  fullPreview.value = previewOpen.value
+}
+
+function closeWithEscape(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.isComposing)
+    return
+  if (fullPreview.value) {
+    event.preventDefault()
+    toggleFullPreview()
+  }
+  else if (designer.value?.visibleDrawer()) {
+    event.preventDefault()
+    designer.value.closeDrawer()
+  }
+}
+
+function changeViewport(size: PreviewViewport): void {
   if (previewOpen.value)
-    fullPreview.value = !fullPreview.value
+    setPreviewViewport(size)
+  else
+    designer.value?.selectBreakpoint(size)
+}
+
+function changeZoom(scale: number | undefined): void {
+  if (previewOpen.value) {
+    previewZoom.value = scale
+    return
+  }
+  const camera = designer.value?.cameraControls()
+  if (scale === undefined)
+    camera?.fitCanvas()
+  else
+    camera?.setScale(scale)
+}
+
+function showIssues(): void {
+  showDesign()
+  issuesOpen.value = true
 }
 
 async function findComponent(): Promise<void> {
-  selectMobileStudioView('components')
+  if (!chrome.value?.resourcesOpen || studioLeftView.value !== 'components')
+    toggleResource('components')
   await nextTick()
   leftPanel.value?.focusMaterials()
 }
@@ -588,8 +542,6 @@ function toggleWorkspacePreview(): void {
     showNotice({ message: workbenchLocale.value.t('preview.needsPage', 'Add a page to preview the project experience. Dialogs and drawers can already be designed and saved.'), tone: 'info' })
     return
   }
-  if (!previewOpen.value)
-    selectMobileStudioView('canvas')
   togglePreview(designer.value?.currentBreakpoint())
 }
 
@@ -640,52 +592,92 @@ watch(
 
 <template>
   <main
-    class="workbench-app"
+    class="workbench-app workbench-app--design"
     :class="{ 'is-studio-project': currentProject?.registryLock.adapter === 'studio' }"
     :data-theme="resolvedTheme"
     :data-palette="paletteFamily"
     :data-full-preview="fullPreview"
     :data-phone="phone"
     :data-keyboard-open="keyboardOpen"
-    :data-agent-docked="agentDocked"
     :style="viewportStyle"
     data-designer-entry
     tabindex="-1"
+    @keydown.esc="closeWithEscape"
   >
     <WorkbenchTopbar
-      v-show="!fullPreview"
       :project="currentProject"
-      :assistant-open="(phone || (!inspectorOpen && Boolean(designer?.companionVisible()))) && !exportPreviewMode"
-      :assistant-side="assistantSide"
+      :controls="designTools"
+      :canvas-focused="chrome?.canvasFocused"
+      :inspector-open="chrome?.companionOpen"
+      :inspector-panel-id="chrome ? `${chrome.id}-properties-panel` : undefined"
+      :draft-preview="Boolean(draftPreview)"
+      :full-preview="fullPreview"
+      :viewport="viewport"
+      :zoom="displayedZoom"
       :busy="busy"
       :config-error="configError"
       :current-surface="currentSurface"
       :dirty="dirty"
       :locale="localeOptions"
       :locale-id="localeId"
-      :palette-family="paletteFamily"
       :preview-open="previewOpen"
       :source-open="Boolean(exportPreviewMode)"
       :repository-revision="repositoryRevision"
       :status-label="statusLabel"
       :storage-info="controller.storageInfo.value"
-      :theme-preference="themePreference"
       @export="handleExportCommand"
       @create-checkpoint="showPersistenceDialog('checkpoint')"
       @open-projects="exitToProjects"
       @open-appearance="openAppearanceDrawer"
       @open-surfaces="showSurfaceManager"
       @open-versions="showPersistenceDialog('versions')"
-      @save="saveProject"
-      @set-palette-family="setPaletteFamily"
-      @set-theme-preference="setThemePreference"
       @toggle-locale="toggleLocale"
       @toggle-preview="toggleWorkspacePreview"
       @show-design="showDesign"
       @open-commands="commandOpen = true"
-      @open-assistant="openAssistant"
-      @swap-assistant="swapAssistant"
+      @toggle-canvas-focus="designer?.toggleCanvasFocus()"
+      @toggle-fullscreen="toggleFullPreview"
+      @toggle-inspector="toggleInspector"
+      @viewport="changeViewport"
+      @zoom="changeZoom"
+      @compare="responsiveCompareOpen = true"
+      @show-history="toggleResource('history')"
+      @show-issues="showIssues"
+      @reset-preview="resetExperience"
+      @inspect-preview="experienceInspector = !experienceInspector"
     />
+
+    <nav v-if="currentProject && !fullPreview" class="workbench-rail" :aria-label="workbenchLocale.t('designer.navigation', 'Designer navigation')">
+      <WorkbenchCommandHint :label="workbenchLocale.t('projects.back', 'Back to projects')">
+        <button type="button" class="workbench-rail__button workbench-rail__brand" :aria-label="workbenchLocale.t('projects.back', 'Back to projects')" @click="exitToProjects">
+          <PanelsTopLeft :size="19" aria-hidden="true" />
+        </button>
+      </WorkbenchCommandHint>
+      <div class="workbench-rail__views">
+        <WorkbenchCommandHint v-for="view in navigatorViews" :key="view.id" detached :label="view.label">
+          <button
+            type="button"
+            class="workbench-rail__button"
+            data-sidebar-trigger="palette"
+            :data-resource-view="view.id"
+            :aria-controls="chrome ? `${chrome.id}-palette-panel` : undefined"
+            :aria-expanded="Boolean(chrome?.resourcesOpen && !exportPreviewMode && studioLeftView === view.id)"
+            :aria-label="view.label"
+            @click="toggleResource(view.id)"
+          >
+            <component :is="view.icon" :size="19" aria-hidden="true" />
+          </button>
+        </WorkbenchCommandHint>
+      </div>
+      <div class="workbench-rail__footer">
+        <WorkbenchCommandHint :label="workbenchLocale.t('settings.title', 'Workbench settings')">
+          <button type="button" class="workbench-rail__button" :aria-label="workbenchLocale.t('settings.title', 'Workbench settings')" @click="openAppearanceDrawer">
+            <Settings2 :size="19" aria-hidden="true" />
+          </button>
+        </WorkbenchCommandHint>
+        <span class="workbench-rail__avatar" role="img" :aria-label="workbenchLocale.locale === 'zh-CN' ? '本地用户' : 'Local user'" :title="workbenchLocale.locale === 'zh-CN' ? '本地用户' : 'Local user'">U</span>
+      </div>
+    </nav>
 
     <section
       v-if="currentProject"
@@ -709,7 +701,7 @@ watch(
             compact-panels
             :panel-layout="panelLayout"
             :preview-mode="previewOpen ? (fullPreview ? 'full' : 'inline') : undefined"
-            :show-inspector="inspectorOpen && !previewOpen"
+            show-inspector
             :surface-id="currentSurfaceId"
             :component-registry="componentRegistry"
             :datasets="designerDatasets"
@@ -726,8 +718,6 @@ watch(
             workspace-navigation="external"
             :surfaces="Object.values(currentProject.surfacesById)"
             @notice="handleDesignerNotice"
-            @inspect="inspectorOpen = true"
-            @drawer-close="returnFromMobileDrawer"
             @diagnostics="designerDiagnostics = normalizeDiagnostics($event, 'model', currentSurfaceId)"
             @selection-set-change="selectedDesignerIds = $event"
             @update-dataset-binding="handleDatasetBinding"
@@ -735,15 +725,10 @@ watch(
             @save-options-as-dataset="handleSaveOptionsAsDataset"
             @materialize-options-snapshot="handleMaterializeOptions"
           >
-            <template #toolbar="scope">
-              <StudioDesignToolbar :scope="scope" :locale="localeOptions" :inspector-open="inspectorOpen" @compare="responsiveCompareOpen = true" @inspect="toggleInspector" />
-            </template>
-
             <template #palette="{ materials, addMaterial, readonly, form }">
               <StudioLeftPanel
                 ref="leftPanel"
                 v-model:active-view="studioLeftView"
-                :external-navigation="phone"
                 :project="currentProject"
                 :current-surface-id="currentSurfaceId"
                 :form="form"
@@ -769,6 +754,13 @@ watch(
                 @select-layer="selectDesignerLayer"
                 @select-surface="selectSurfaceFromDesigner"
               >
+                <template #header-actions>
+                  <WorkbenchCommandHint :label="workbenchLocale.locale === 'zh-CN' ? '关闭资源' : 'Close resources'">
+                    <button type="button" class="studio-chrome-icon studio-drawer-close" :aria-label="workbenchLocale.locale === 'zh-CN' ? '关闭资源' : 'Close resources'" @click="designer?.closeDrawer()">
+                      <X :size="16" aria-hidden="true" />
+                    </button>
+                  </WorkbenchCommandHint>
+                </template>
                 <template #theme>
                   <ProjectThemeEditor
                     :locale="localeOptions"
@@ -793,7 +785,10 @@ watch(
             <template #canvasOverlay>
               <PreviewWorkspace
                 v-if="previewOpen"
+                ref="previewPane"
                 :viewport="previewViewport"
+                :zoom="previewZoom"
+                :inspect="experienceInspector"
                 :adapter="draftPreview?.preset ?? getCurrentAdapterId()"
                 :compilation="draftPreview?.compilation ?? previewCompilation"
                 :locale="localeOptions"
@@ -806,7 +801,6 @@ watch(
                 :full="fullPreview"
                 :draft="Boolean(draftPreview)"
                 :instance-states="previewSession.instanceStates.value"
-                @reset="resetExperience"
                 @toggle-fullscreen="toggleFullPreview"
                 @close="toggleWorkspacePreview"
                 @error="!draftPreview && handlePreviewRuntimeError($event)"
@@ -814,19 +808,8 @@ watch(
                 @mounted="!draftPreview && handlePreviewRuntimeMounted($event)"
                 @ready="!draftPreview && handlePreviewRuntimeReady($event)"
                 @session="!draftPreview && handlePreviewSession($event)"
-                @update:viewport="setPreviewViewport"
               />
               <div ref="assistantReview" class="studio-review-outlet" />
-            </template>
-            <template #companion>
-              <div ref="sidebarAssistant" class="studio-assistant-host" />
-            </template>
-            <template #inspectorHeader>
-              <div class="studio-inspector-header">
-                <button type="button" @click="openAssistant">
-                  <Sparkles :size="15" aria-hidden="true" />{{ workbenchLocale.locale === 'zh-CN' ? '返回 Agent' : 'Back to Agent' }}
-                </button>
-              </div>
             </template>
             <template #runtime="scope">
               <StudioDesignRuntime
@@ -862,18 +845,16 @@ watch(
           </DesignSurface>
         </div>
         <StudioIssuesDock
-          v-if="!previewOpen && !phone"
+          v-if="issuesOpen && !previewOpen"
           v-model:open="issuesOpen"
           :diagnostics="studioDiagnostics"
           :locale="localeId"
           @locate="locateDiagnostic"
         />
-        <div v-show="agentDocked" ref="bottomAssistant" class="studio-assistant-dock" />
       </section>
 
       <section v-if="exportPreviewMode" class="source-pane" :aria-label="workbenchLocale.t('workbench.code', 'Source')">
         <SourceWorkspace
-          v-if="exportDialogLoaded"
           :capture="captureExportSnapshotInput"
           :current-compilation="getCurrentExportCompilation()"
           :locale="localeOptions"
@@ -885,13 +866,26 @@ watch(
           @update:mode="openExportPreview"
         />
       </section>
-    </section>
-
-    <div hidden>
-      <Teleport :to="assistantHost ?? 'body'" :disabled="!assistantHost">
+      <ElAlert
+        v-if="notice"
+        class="workbench-toast"
+        :type="notice.tone"
+        :closable="false"
+        show-icon
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <template #title>
+          <span>{{ notice.message }}</span>
+          <ElButton v-if="notice.action" native-type="button" text size="small" @click="notice.action.run()">
+            <Undo2 :size="14" aria-hidden="true" />
+            {{ notice.action.label }}
+          </ElButton>
+        </template>
+      </ElAlert>
+      <div v-if="currentSurface" class="studio-assistant-dock">
         <StudioAssistant
-          v-if="currentProject && currentSurface"
-          ref="assistant"
           :document="currentProject"
           :surface-id="currentSurfaceId"
           :selected-ids="selectedDesignerIds"
@@ -903,42 +897,15 @@ watch(
           :apply="applyAssistantProposal"
           :undo="() => designer?.undo() ?? false"
           :mode="previewOpen ? (fullPreview ? 'fullscreen' : 'preview') : 'edit'"
-          :dock="phone ? 'phone' : fullPreview ? 'preview' : undefined"
-          :compact="phoneDrawerOpen"
-          :breakpoint="previewOpen ? previewViewport : (designer?.currentBreakpoint() ?? 'desktop')"
+          :phone="phone"
+          :compact="compactComposer"
+          :breakpoint="viewport ?? 'desktop'"
           @draft="assistantDraft = $event"
-          @close="closeAssistant"
-          @composer-focus="keepPhoneComposerClear"
-          @history-open="keepPhoneComposerClear"
-          @review="selectMobileStudioView('canvas')"
-          @request="selectMobileStudioView('agent')"
+          @review="designer?.closeDrawer()"
+          @request="designer?.closeDrawer()"
         />
-      </Teleport>
-    </div>
-
-    <nav
-      v-if="currentProject && !previewOpen && !exportPreviewMode"
-      ref="mobileDock"
-      class="mobile-studio-dock"
-      role="tablist"
-      :aria-label="workbenchLocale.t('designer.navigation', 'Designer navigation')"
-    >
-      <WorkbenchCommandHint v-for="view in mobileStudioViews" :key="view.id" :label="`${workbenchLocale.locale === 'zh-CN' ? '打开设计面板：' : 'Open design panel: '}${view.label}`">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="mobileStudioView === view.id"
-          :aria-label="view.label"
-          :data-mobile-studio-tab="view.id"
-          :tabindex="mobileStudioView === view.id ? 0 : -1"
-          @click="openMobileStudioView(view.id)"
-          @keydown="handleMobileStudioKeydown($event, view.id)"
-        >
-          <component :is="view.icon" :size="17" aria-hidden="true" />
-          <span>{{ view.id === 'components' && workbenchLocale.locale !== 'zh-CN' ? 'Add' : ('compactLabel' in view ? view.compactLabel : view.label) }}</span>
-        </button>
-      </WorkbenchCommandHint>
-    </nav>
+      </div>
+    </section>
 
     <AssetManagerDialog
       v-if="currentProject"
@@ -1035,24 +1002,6 @@ watch(
         role="status"
         aria-live="polite"
       />
-      <ElAlert
-        v-if="notice"
-        class="workbench-toast"
-        :type="notice.tone"
-        :closable="false"
-        show-icon
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        <template #title>
-          <span>{{ notice.message }}</span>
-          <ElButton v-if="notice.action" native-type="button" text size="small" @click="notice.action.run()">
-            <Undo2 :size="14" aria-hidden="true" />
-            {{ notice.action.label }}
-          </ElButton>
-        </template>
-      </ElAlert>
     </Teleport>
   </main>
 </template>

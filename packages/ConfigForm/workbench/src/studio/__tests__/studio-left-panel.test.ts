@@ -51,6 +51,7 @@ describe('studio left panel', () => {
   it('filters materials through the Element Plus search shell without changing palette commands', async () => {
     const wrapper = mount(StudioLeftPanel, {
       props: {
+        activeView: 'components',
         project,
         currentSurfaceId: 'page-a',
         form: {},
@@ -85,6 +86,7 @@ describe('studio left panel', () => {
   it('owns only view state and emits semantic layer and page commands', async () => {
     const wrapper = mount(StudioLeftPanel, {
       props: {
+        activeView: 'layers',
         project,
         currentSurfaceId: 'page-a',
         form: {},
@@ -100,7 +102,6 @@ describe('studio left panel', () => {
       },
     })
 
-    await wrapper.get('[data-designer-left-tab="layers"]').trigger('click')
     const layer = wrapper.get('[role="treeitem"]')
     expect(layer.attributes('aria-selected')).toBe('true')
     expect(layer.text()).toContain('Name')
@@ -115,23 +116,24 @@ describe('studio left panel', () => {
     expect(wrapper.emitted('selectLayer')).toEqual([['field', 'toggle']])
     expect(wrapper.emitted('arrangeLayer')).toEqual([['moveBefore', 'field']])
 
-    await wrapper.get('[data-designer-left-tab="pages"]').trigger('click')
+    await wrapper.setProps({ activeView: 'pages' })
     expect(wrapper.get('[data-surface-id="page-a"]').text()).toContain('Surface A')
     await wrapper.findAll('.designer-pages button')[1]!.trigger('click')
     await wrapper.get('.manage-pages-button').trigger('click')
     expect(wrapper.emitted('selectSurface')).toEqual([['page-b']])
     expect(wrapper.emitted('manageSurfaces')).toHaveLength(1)
 
-    await wrapper.get('[data-designer-left-tab="history"]').trigger('click')
+    await wrapper.setProps({ activeView: 'history' })
     expect(wrapper.get('.designer-history-list').text()).toContain('Rename field')
     await wrapper.findAll('.designer-history-list button')[1]!.trigger('click')
     expect(wrapper.emitted('jumpHistory')).toEqual([[0]])
   })
 
-  it('implements roving keyboard focus for every view and exposes the theme workspace', async () => {
+  it('renders the requested drawer view without mounting its own navigation', async () => {
     const wrapper = mount(StudioLeftPanel, {
       attachTo: document.body,
       props: {
+        activeView: 'components',
         project,
         currentSurfaceId: 'page-a',
         form: {},
@@ -145,18 +147,10 @@ describe('studio left panel', () => {
       },
     })
 
-    const components = wrapper.get('[data-designer-left-tab="components"]')
-    const componentTab = components.element.closest<HTMLElement>('[role="tab"]')!
-    expect(components.attributes()).toMatchObject({
-      'aria-label': 'Components',
-      'title': 'Components',
-    })
-    expect(wrapper.findAll('.designer-left-tabs [role="tab"]')).toHaveLength(6)
-    componentTab.focus()
-    await componentTab.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'ArrowRight', key: 'ArrowRight' }))
-    await nextTick()
-    expect(document.activeElement).toBe(wrapper.get('[data-designer-left-tab="layers"]').element.closest('[role="tab"]'))
-    await wrapper.get('[data-designer-left-tab="theme"]').trigger('click')
+    expect(wrapper.get('.designer-left-heading strong').text()).toBe('Components')
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    await wrapper.setProps({ activeView: 'theme' })
+    expect(wrapper.get('.designer-left-heading strong').text()).toBe('Theme')
     expect(wrapper.get('[data-project-theme-editor]').text()).toBe('Theme editor')
     wrapper.unmount()
   })
@@ -165,6 +159,7 @@ describe('studio left panel', () => {
     const wrapper = mount(StudioLeftPanel, {
       attachTo: document.body,
       props: {
+        activeView: 'layers',
         project,
         currentSurfaceId: 'page-a',
         form: {},
@@ -178,7 +173,6 @@ describe('studio left panel', () => {
       },
     })
 
-    await wrapper.get('[data-designer-left-tab="layers"]').trigger('click')
     const firstLayer = wrapper.get('[data-layer-id="field-a"]')
     ;(firstLayer.element as HTMLElement).focus()
     await firstLayer.trigger('keydown', { key: 'ArrowDown' })
@@ -188,7 +182,7 @@ describe('studio left panel', () => {
     await wrapper.get('[data-layer-id="field-b"]').trigger('keydown', { altKey: true, key: 'ArrowLeft' })
     expect(wrapper.emitted('arrangeLayer')?.at(-1)).toEqual(['outdent', 'field-b'])
 
-    await wrapper.get('[data-designer-left-tab="pages"]').trigger('click')
+    await wrapper.setProps({ activeView: 'pages' })
     const firstSurface = wrapper.get('[data-surface-id="page-a"]')
     ;(firstSurface.element as HTMLButtonElement).focus()
     await firstSurface.trigger('keydown', { key: 'ArrowDown' })
@@ -201,6 +195,7 @@ describe('studio left panel', () => {
     const wrapper = mount(StudioLeftPanel, {
       attachTo: document.body,
       props: {
+        activeView: 'layers',
         project,
         currentSurfaceId: 'page-a',
         form: {},
@@ -211,7 +206,6 @@ describe('studio left panel', () => {
       },
     })
 
-    await wrapper.get('[data-designer-left-tab="layers"]').trigger('click')
     const trigger = wrapper.get('.designer-layer-menu-trigger')
     ;(trigger.element as HTMLButtonElement).focus()
     await trigger.trigger('click')

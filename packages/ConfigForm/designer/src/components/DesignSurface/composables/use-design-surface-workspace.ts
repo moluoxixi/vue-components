@@ -14,6 +14,7 @@ interface PanelPreferences {
 interface UseDesignSurfaceWorkspaceOptions {
   navigation: () => 'external' | 'internal'
   studio?: boolean
+  overlay?: boolean
   fullPreview?: () => boolean
   inspectorVisible?: () => boolean
 }
@@ -69,12 +70,12 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   const activeWorkspaceView = ref<WorkspaceView>('canvas')
   const workspaceWidth = ref<number>()
   const defaults = { palette: true, properties: Boolean(options.studio), focused: false }
-  const desktop = panelPreferences(options.studio ? 'config-form.workbench.panels.v1' : 'config-form.designer.panel-layout', defaults)
-  const compact = options.studio ? panelPreferences('config-form.workbench.panels.compact.v1', defaults) : desktop
-  const dock = options.studio
+  const drawer = reactive({ palette: false, properties: false, focused: false })
+  const desktop = options.overlay ? drawer : panelPreferences(options.studio ? 'config-form.workbench.panels.v1' : 'config-form.designer.panel-layout', defaults)
+  const compact = options.studio && !options.overlay ? panelPreferences('config-form.workbench.panels.compact.v1', defaults) : desktop
+  const dock = options.studio && !options.overlay
     ? panelPreferences('config-form.workbench.panels.dock.v1', { ...defaults, palette: false })
     : desktop
-  const drawer = reactive({ palette: false, properties: false, focused: false })
   const mediumPanel = ref<SidePanel>()
   const workspaceId = useId()
   let breakpointManuallySelected = false
@@ -130,6 +131,10 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
 
   function selectWorkspaceView(view: WorkspaceView): void {
     activeWorkspaceView.value = view
+    if (options.overlay) {
+      canvasFocused.value = false
+      return
+    }
     if (view === 'canvas') {
       if (workspaceMode.value === 'medium')
         mediumPanel.value = undefined
@@ -155,6 +160,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   function isSidePanelOpen(view: SidePanel): boolean {
     if (options.fullPreview?.())
       return false
+    if (options.overlay)
+      return !canvasFocused.value && activeWorkspaceView.value === view
     if (canvasFocused.value && workspaceMode.value !== 'narrow')
       return false
     if (workspaceMode.value === 'narrow' && options.studio)
@@ -167,6 +174,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   function isWorkspacePanelHidden(view: WorkspaceView): boolean {
     if (options.fullPreview?.())
       return view !== 'canvas'
+    if (options.overlay)
+      return view !== 'canvas' && !isSidePanelOpen(view)
     if (workspaceMode.value === 'narrow')
       return options.studio ? view !== 'canvas' && activeWorkspaceView.value !== view : activeWorkspaceView.value !== view
     if (canvasFocused.value)
@@ -181,6 +190,10 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   function toggleWorkspacePanel(view: SidePanel): void {
+    if (options.overlay) {
+      selectWorkspaceView(isSidePanelOpen(view) ? 'canvas' : view)
+      return
+    }
     if (workspaceMode.value === 'narrow' && options.studio) {
       selectWorkspaceView(activeWorkspaceView.value === view ? 'canvas' : view)
       return
@@ -212,13 +225,16 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
     const panel = rootRef.value?.querySelector<HTMLElement>(`[data-workspace-panel="${view}"]`)
     const restoreFocus = activeElement === document.body
       || (activeElement instanceof HTMLElement && panel?.contains(activeElement))
-    if (workspaceMode.value === 'narrow')
+    const selector = `[data-sidebar-trigger="${view}"][aria-controls="${workspaceId}-${view}-panel"]`
+    const trigger = document.querySelector<HTMLButtonElement>(`${selector}[aria-expanded="true"]`)
+      ?? rootRef.value?.querySelector<HTMLButtonElement>(selector)
+      ?? document.querySelector<HTMLButtonElement>(selector)
+    if (options.overlay || workspaceMode.value === 'narrow')
       activeWorkspaceView.value = 'canvas'
     else
       toggleWorkspacePanel(view)
     if (restoreFocus) {
       void nextTick(() => {
-        const trigger = rootRef.value?.querySelector<HTMLButtonElement>(`[data-sidebar-trigger="${view}"]`)
         if (trigger?.getClientRects().length)
           trigger.focus()
       })
@@ -228,6 +244,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   const openDrawer = computed<SidePanel | undefined>(() => {
     if (options.fullPreview?.() || canvasFocused.value)
       return
+    if (options.overlay)
+      return activeWorkspaceView.value === 'canvas' ? undefined : activeWorkspaceView.value
     if (workspaceMode.value === 'medium')
       return mediumPanel.value
     if (workspaceMode.value === 'dock' && paletteOpen.value)
@@ -283,7 +301,7 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   watch(workspaceMode, (mode, previousMode) => {
-    if (mode === previousMode)
+    if (mode === previousMode || options.overlay)
       return
     if (options.studio) {
       const previousDrawer = previousMode === 'medium'

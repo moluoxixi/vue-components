@@ -31,6 +31,8 @@ export function instantiateTemplateSurface(
   template: ProjectTemplateCatalogEntry,
   input: InstantiateTemplateSurfaceInput,
 ): ProjectSurface {
+  if (template.relatedSurfaces?.length)
+    throw new TypeError('TEMPLATE_TARGET_KIND_INVALID: This template creates a project with multiple pages.')
   const remapped = remapProjectSurfaceIdentity(
     template.surface,
     input.id,
@@ -57,20 +59,25 @@ export function instantiateTemplateProject(
   assertProjectTemplateSurfaceKind(template)
   const factory = input.identityFactory ?? DEFAULT_PROJECT_IDENTITY_FACTORY
   const projectId = input.id ?? factory.create('project', template.manifest.id)
-  const surfaceId = factory.create('surface', template.surface.id)
-  const surface = instantiateTemplateSurface(template, {
-    id: surfaceId,
-    identityFactory: factory,
-    name: input.name,
-    route: '/',
+  const originals = [template.surface, ...(template.relatedSurfaces ?? [])]
+  const identities = new Map(originals.map(surface => [surface.id, factory.create('surface', surface.id)]))
+  const surfaces = originals.map((original) => {
+    const remapped = remapProjectSurfaceIdentity(original, identities.get(original.id)!, factory, {
+      datasets: new Map(),
+      resources: new Map(),
+      surfaces: identities,
+    }).surface
+    return original === template.surface && remapped.kind === 'page'
+      ? { ...remapped, route: '/', name: originals.length === 1 ? input.name : remapped.name }
+      : remapped
   })
   return assertProjectDocument({
     version: PROJECT_DOCUMENT_VERSION,
     id: projectId,
     name: input.name,
-    homeSurfaceId: surface.id,
-    surfaceOrder: [surface.id],
-    surfacesById: { [surface.id]: surface },
+    homeSurfaceId: surfaces[0]!.id,
+    surfaceOrder: surfaces.map(surface => surface.id),
+    surfacesById: Object.fromEntries(surfaces.map(surface => [surface.id, surface])),
     datasetOrder: [],
     datasetsById: {},
     resources: {},
@@ -109,6 +116,10 @@ export function instantiateTemplateSurfacePreviewProject(
   registryLock: RegistryLock,
   identityFactory: ProjectIdentityFactory = DEFAULT_PROJECT_IDENTITY_FACTORY,
 ): { document: ProjectDocument, surfaceId: string } {
+  if (template.surface.kind === 'page') {
+    const document = instantiateTemplateProject(template, { registryLock, identityFactory, name: template.manifest.displayName })
+    return { document, surfaceId: document.homeSurfaceId }
+  }
   const projectId = identityFactory.create('project', `${template.manifest.id}-preview`)
   const surfaceId = identityFactory.create('surface', template.surface.id)
   const surface = instantiateTemplateSurface(template, {
@@ -117,26 +128,6 @@ export function instantiateTemplateSurfacePreviewProject(
     name: template.manifest.displayName,
     route: '/',
   })
-  if (surface.kind === 'page') {
-    return {
-      document: assertProjectDocument({
-        version: PROJECT_DOCUMENT_VERSION,
-        id: projectId,
-        name: template.manifest.displayName,
-        homeSurfaceId: surface.id,
-        surfaceOrder: [surface.id],
-        surfacesById: { [surface.id]: surface },
-        datasetOrder: [],
-        datasetsById: {},
-        resources: {},
-        theme: { version: PROJECT_THEME_VERSION },
-        registryLock: structuredClone(registryLock),
-        settings: {},
-      }),
-      surfaceId: surface.id,
-    }
-  }
-
   const homeSurfaceId = identityFactory.create('surface', 'template-preview-home')
   return {
     document: assertProjectDocument({

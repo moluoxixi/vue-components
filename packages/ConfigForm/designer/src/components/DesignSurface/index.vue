@@ -4,7 +4,7 @@ import type { DesignerDropTarget } from '../../graph'
 import type { DesignerDragAnnouncement, DesignerDragSource } from '../DesignerCanvas'
 import type { DesignSurfaceEmits, DesignSurfaceExpose, DesignSurfaceProps, DesignSurfaceSlots } from './types'
 import { Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, X } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, provide, reactive, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, provide, reactive, useTemplateRef, watch } from 'vue'
 import { useDesignerController } from '../../composables'
 import { DESIGNER_EXPRESSION_EVALUATOR_KEY } from '../../expression'
 import { createDesignPreviewModel, findDesignNode } from '../../graph'
@@ -62,12 +62,14 @@ const {
 } = useDesignSurfaceWorkspace({
   navigation: () => props.workspaceNavigation,
   studio: Boolean(props.panelLayout),
+  overlay: props.panelLayout?.overlay,
   fullPreview: () => props.previewMode === 'full',
   inspectorVisible: () => Boolean(props.showInspector),
 })
 const { widths, minimums, maximum, panelStyle, resizing, startResize, resizeWithKeyboard, resetWidth }
   = useDesignPanelSizes(Boolean(props.compactPanels), () => workspaceWidth.value, Boolean(props.panelLayout), () => Boolean(props.panelLayout?.reversed))
 const frameWidth = computed(() => props.frameWidths?.[activeBreakpoint.value])
+const canvas = useTemplateRef<InstanceType<typeof DesignerCanvas>>('canvas')
 const companionToggle = computed(() => {
   const name = props.panelLayout?.companionLabel
   const open = isSidePanelOpen('properties')
@@ -157,7 +159,9 @@ function dismissDrawer(view: 'palette' | 'properties'): void {
 async function handleCanvasInspect(nodeId: string, path?: readonly (string | number)[]): Promise<void> {
   canvasFocused.value = false
   controller.select(nodeId)
-  if (workspaceMode.value === 'narrow')
+  if (props.panelLayout?.overlay)
+    selectWorkspaceView('properties')
+  else if (workspaceMode.value === 'narrow')
     activeWorkspaceView.value = 'properties'
   else if (workspaceMode.value === 'medium')
     mediumPanel.value = 'properties'
@@ -327,9 +331,14 @@ function commitNodeMove(nodeId: string, target: DesignerDropTarget): void {
 }
 
 defineExpose<DesignSurfaceExpose>({
+  cameraControls: () => canvas.value?.cameraControls(),
   closeCompanion() {
     if (isSidePanelOpen('properties'))
       closeMediumPanel('properties')
+  },
+  closeDrawer() {
+    if (openDrawer.value)
+      dismissDrawer(openDrawer.value)
   },
   companionVisible: () => !isWorkspacePanelHidden('properties'),
   visibleDrawer: () => openDrawer.value,
@@ -342,7 +351,18 @@ defineExpose<DesignSurfaceExpose>({
   select: controller.select,
   selectBreakpoint,
   selectWorkspaceView,
+  toggleCanvasFocus() {
+    canvasFocused.value = !canvasFocused.value
+  },
+  toggleWorkspacePanel,
+  toolbarControls: () => toolbarScope.value,
   undo: handleUndo,
+  workspaceChrome: () => ({
+    id: workspaceId,
+    resourcesOpen: isSidePanelOpen('palette'),
+    companionOpen: isSidePanelOpen('properties'),
+    canvasFocused: canvasFocused.value,
+  }),
 })
 </script>
 
@@ -357,6 +377,7 @@ defineExpose<DesignSurfaceExpose>({
     :data-workspace-navigation="props.workspaceNavigation"
     :data-workspace-mode="workspaceMode"
     :data-studio-panels="Boolean(props.panelLayout)"
+    :data-overlay-panels="props.panelLayout?.overlay"
     :data-reversed-panels="props.panelLayout?.reversed"
     :data-resizing-panels="resizing"
     :data-dragging-material="dragController.session.value?.active && dragController.session.value?.source.type === 'material'"
@@ -364,7 +385,11 @@ defineExpose<DesignSurfaceExpose>({
     @focusin="handleRootFocusin"
     @keydown="!props.previewMode && handleRootKeydown($event)"
   >
-    <header v-show="props.previewMode !== 'full' && !(props.previewMode && props.panelLayout && workspaceMode === 'narrow')" class="mx-config-form-designer__toolbar">
+    <header
+      v-if="!props.panelLayout?.externalControls"
+      v-show="!props.previewMode || (props.previewMode === 'inline' && (!props.panelLayout || workspaceMode !== 'narrow'))"
+      class="mx-config-form-designer__toolbar"
+    >
       <DesignerSelectionSpine
         :graph="controller.graph.value"
         :registry="props.registry"
@@ -460,7 +485,9 @@ defineExpose<DesignSurfaceExpose>({
         :hidden="isWorkspacePanelHidden('palette')"
         :inert="isWorkspacePanelHidden('palette') ? true : undefined"
         :role="workspaceMode === 'narrow' && !props.panelLayout ? 'tabpanel' : 'region'"
-        :aria-label="props.panelLayout ? locale.t('designer.view.palette', 'Resources') : undefined"
+        :aria-label="props.panelLayout?.overlay
+          ? (locale.locale === 'zh-CN' ? '资源抽屉' : 'Resources drawer')
+          : props.panelLayout ? locale.t('designer.view.palette', 'Resources') : undefined"
       >
         <div
           v-if="workspaceMode === 'desktop' || workspaceMode === 'dock' || (props.panelLayout && workspaceMode === 'medium')"
@@ -476,7 +503,7 @@ defineExpose<DesignSurfaceExpose>({
           @dblclick="resetWidth('palette')"
           @keydown="resizeWithKeyboard($event, 'palette')"
         />
-        <div v-if="workspaceMode === 'medium' || workspaceMode === 'dock' || (props.panelLayout && workspaceMode === 'narrow')" class="mx-config-form-designer__drawer-header">
+        <div v-if="!props.panelLayout?.overlay && (workspaceMode === 'medium' || workspaceMode === 'dock' || (props.panelLayout && workspaceMode === 'narrow'))" class="mx-config-form-designer__drawer-header">
           <strong>{{ props.panelLayout ? (locale.locale === 'zh-CN' ? '设计资源' : 'Resources') : locale.t('palette.materials', 'Materials') }}</strong>
           <DesignerCommandHint :renderer="props.commandHint" :label="props.panelLayout ? (locale.locale === 'zh-CN' ? '关闭资源' : 'Close resources') : locale.t('action.close', 'Close')">
             <button
@@ -518,6 +545,8 @@ defineExpose<DesignSurfaceExpose>({
         :role="workspaceMode === 'narrow' && !props.panelLayout ? 'tabpanel' : undefined"
       >
         <DesignerCanvas
+          ref="canvas"
+          :external-camera-controls="props.panelLayout?.externalControls"
           :inert="Boolean(props.previewMode)"
           :aria-hidden="props.previewMode ? true : undefined"
           :frame-width="frameWidth"
@@ -581,7 +610,7 @@ defineExpose<DesignSurfaceExpose>({
           @dblclick="resetWidth('properties')"
           @keydown="resizeWithKeyboard($event, 'properties')"
         />
-        <div v-if="(!props.panelLayout && workspaceMode === 'medium') || (props.showInspector && (workspaceMode === 'medium' || workspaceMode === 'narrow'))" class="mx-config-form-designer__drawer-header">
+        <div v-if="props.panelLayout?.overlay || (!props.panelLayout && workspaceMode === 'medium') || (props.showInspector && (workspaceMode === 'medium' || workspaceMode === 'narrow'))" class="mx-config-form-designer__drawer-header">
           <strong>{{ locale.t('property.properties', 'Properties') }}</strong>
           <DesignerCommandHint :renderer="props.commandHint" :label="locale.t('action.close', 'Close')">
             <button

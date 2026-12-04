@@ -477,12 +477,12 @@ describe('workbench theme contract', () => {
       'color: var(--wb-small-text);',
     )
     for (const selector of [
-      '.topbar-actions button:hover:not(:disabled, [aria-disabled="true"])',
-      '.pane-header button:hover:not(:disabled, [aria-disabled="true"])',
+      '.topbar-icon:hover:not([aria-disabled="true"])',
+      '.topbar-field:hover',
     ]) {
       expect(
         cssRules(stylesheet).some(
-          rule => rule.selector === selector
+          rule => rule.selector.split(',').map(item => item.trim()).includes(selector)
             && rule.body.includes('background: var(--wb-hover);'),
         ),
       ).toBe(true)
@@ -583,12 +583,9 @@ describe('workbench theme contract', () => {
     expect(selectorBlock('.workbench-app[data-theme] .embedded-designer.mx-config-form-designer')).toContain(
       '--mx-designer-overlay-border: var(--wb-separator);',
     )
-    expect(selectorBlock('.workspace-context')).toContain('border: 0;')
-    expect(selectorBlock('.brand-lockup span')).toContain('font-size: 11px;')
-    expect(cssRules(stylesheet).find(rule => rule.selector === '.workspace-context span')?.body)
-      .toContain(
-        'font-size: 12px;',
-      )
+    expect(selectorBlock('.workspace-context__current')).toContain('border: 0;')
+    expect(selectorBlock('.workspace-context__project')).toContain('font-size: 12px;')
+    expect(selectorBlock('.workbench-topbar')).toContain('grid-template-columns: minmax(0, 1fr) auto;')
   })
 
   it('keeps provider theme rules in Workbench chrome and out of Runtime surfaces', () => {
@@ -625,19 +622,10 @@ describe('workbench theme contract', () => {
 
   it('keeps export and Preview responsive without mutating intrinsic Canvas runtime styles', () => {
     expect(exportDialogComponent).toContain('bg-wb-editor-surface')
-    expect(selectorBlock('.export-menu-popover .el-dropdown-menu__item')).toContain('white-space: nowrap;')
-    expect(stylesheet).toContain('@media (max-width: 480px)')
-    for (const selector of [
-      '.export-menu-popover .el-dropdown-menu__item',
-      '.mobile-action-popover .el-dropdown-menu__item',
-    ]) {
-      expect(
-        cssRules(stylesheet).some(
-          rule => rule.selector.split(',')
-            .some(item => item.trim() === selector) && rule.body.includes('min-height: 44px;'),
-        ),
-      ).toBe(true)
-    }
+    expect(selectorBlock('.mobile-action-popover .el-dropdown-menu__item')).toContain('white-space: nowrap;')
+    expect(cssRules(stylesheet).some(rule =>
+      rule.selector === '.mobile-action-popover .el-dropdown-menu__item' && rule.body.includes('min-height: 44px;'),
+    )).toBe(true)
     expect(stylesheet).not.toContain('.project-file-tree')
     expect(sourceViewerStylesheet).toContain('@media (max-width: 720px)')
     expect(sourceViewerStylesheet).toContain(
@@ -646,7 +634,7 @@ describe('workbench theme contract', () => {
     expect(sourceViewerStylesheet).toContain(
       '.config-form-source-viewer[data-active-pane=\'code\'] .config-form-source-viewer__tree-pane',
     )
-    expect(stylesheet).toContain('.export-menu > button .export-chevron')
+    expect(stylesheet).toContain('.workbench-view-switch .topbar-icon')
     expect(stylesheet).not.toContain('@container preview-runtime')
     expect(runtimeHostStylesheet).toContain('.surface-experience-form')
     expect(runtimeHostStylesheet).toContain('.surface-design-form')
@@ -655,7 +643,7 @@ describe('workbench theme contract', () => {
 
   it('bounds Preview to the workspace and gives the iframe the remaining height', () => {
     expect(selectorBlock('.preview-workspace')).toContain('height: 100%;')
-    expect(selectorBlock('.preview-pane')).toContain('grid-template-rows: 36px minmax(0, 1fr);')
+    expect(selectorBlock('.preview-pane')).toContain('grid-template-rows: minmax(0, 1fr);')
     expect(selectorBlock('.preview-body')).toContain('display: grid;')
     expect(selectorBlock('.preview-canvas')).toContain('display: flex;')
     expect(selectorBlock('.preview-runtime-host')).toContain('min-height: 0;')

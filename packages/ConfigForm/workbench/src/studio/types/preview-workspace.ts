@@ -16,6 +16,7 @@ export interface PreviewWorkspaceProps {
   compilation?: ProjectCompilation
   draft?: boolean
   full?: boolean
+  inspect?: boolean
   locale?: DesignerLocaleOptions
   namespace?: string
   open: boolean
@@ -24,17 +25,16 @@ export interface PreviewWorkspaceProps {
   sessionId: string
   state: { label: string, tone: 'error' | 'live' }
   viewport: PreviewViewport
+  zoom?: number
   instanceStates?: PreviewInstanceStateMap
 }
 
 export interface PreviewWorkspaceEmits {
-  'close': []
-  'reset': []
-  'error': [error: Error]
-  'instanceState': [event: ExperienceRuntimeInstanceStateEvent]
-  'mounted': [event: ExperienceRuntimeHostIdentityEvent]
-  'ready': [event: ExperienceRuntimeHostIdentityEvent]
-  'session': [event: ExperienceRuntimeSessionEvent]
-  'toggleFullscreen': []
-  'update:viewport': [viewport: PreviewViewport]
+  close: []
+  error: [error: Error]
+  instanceState: [event: ExperienceRuntimeInstanceStateEvent]
+  mounted: [event: ExperienceRuntimeHostIdentityEvent]
+  ready: [event: ExperienceRuntimeHostIdentityEvent]
+  session: [event: ExperienceRuntimeSessionEvent]
+  toggleFullscreen: []
 }

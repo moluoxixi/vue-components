@@ -13,7 +13,9 @@ import {
   instantiateTemplateProject,
   instantiateTemplateSurface,
   parseProjectTemplateSeed,
+  parseTemplateArchive,
   prepareTemplatePreview,
+  serializeTemplateArchive,
 } from '../templates'
 import { createRegistryLockFixture } from './fixtures'
 
@@ -49,9 +51,28 @@ function registrySnapshot(entry: ProjectTemplateCatalogEntry): RegistryContractS
 }
 
 describe('template catalog', () => {
+  it('round-trips a multi-page template and remaps its links into a fresh project', async () => {
+    const entry = (await builtIns()).find(template => template.manifest.id === 'studio-onboarding')!
+    const [seed] = parseTemplateArchive(JSON.parse(serializeTemplateArchive([entry])))
+    expect(seed?.relatedSurfaces?.map(surface => surface.name)).toEqual(['Next steps'])
+    const adapter = await loadWorkbenchAdapter('studio')
+    const project = instantiateTemplateProject({ ...seed!, providerId: 'test' }, {
+      name: 'Team workspace',
+      registryLock: adapter.componentRegistry.lock,
+      identityFactory: deterministicFactory('onboarding'),
+    })
+    const [welcome, next] = project.surfaceOrder
+    expect(project.homeSurfaceId).toBe(welcome)
+    expect(welcome).not.toBe(entry.surface.id)
+    expect(project.surfacesById[welcome!]!.interactions[0]).toMatchObject({ action: { targetSurfaceId: next } })
+    expect(project.surfacesById[next!]!.interactions[0]).toMatchObject({ action: { targetSurfaceId: welcome } })
+    expect(analyzeTemplateEligibility(entry, { registry: adapter.registrySnapshot, target: 'surface' }).eligible).toBe(false)
+  })
+
   it('loads provider-symmetric Page, Dialog, and Drawer built-ins through a data-only provider', async () => {
     const templates = await builtIns()
     expect(templates.map(template => template.manifest.id)).toEqual([
+      'studio-onboarding',
       'element-blank',
       'element-profile',
       'element-dialog',
@@ -65,7 +86,7 @@ describe('template catalog', () => {
       'antd-approval',
       'antd-survey',
     ])
-    expect(templates.slice(0, 8).map(template => template.surface.kind)).toEqual([
+    expect(templates.slice(1, 9).map(template => template.surface.kind)).toEqual([
       'page',
       'page',
       'dialog',
@@ -75,8 +96,8 @@ describe('template catalog', () => {
       'dialog',
       'drawer',
     ])
-    expect(templates.slice(8).every(template => template.surface.kind === 'page')).toBe(true)
-    expect(JSON.parse(JSON.stringify(await builtInTemplateCatalogProvider.list()))).toHaveLength(12)
+    expect(templates.slice(9).every(template => template.surface.kind === 'page')).toBe(true)
+    expect(JSON.parse(JSON.stringify(await builtInTemplateCatalogProvider.list()))).toHaveLength(13)
     expect(
       templates.filter(template => template.manifest.category === 'blank').every(template => Object.keys(template.surface.graph.nodesById).length === 0),
     ).toBe(true)
@@ -98,7 +119,7 @@ describe('template catalog', () => {
     expect(filterTemplateCatalog(templates, { providerId: 'missing' })).toEqual([])
     const filtered = filterTemplateCatalog(templates, { query: 'profile' })
     filtered[0]!.manifest.tags.push('mutated')
-    expect(templates[1]!.manifest.tags).not.toContain('mutated')
+    expect(templates.find(template => template.manifest.id === filtered[0]!.manifest.id)?.manifest.tags).not.toContain('mutated')
   })
 
   it('isolates provider failures and diagnoses duplicates and unsafe data', async () => {
@@ -114,7 +135,7 @@ describe('template catalog', () => {
       failedProvider,
       malformedProvider,
     ]).load()
-    expect(result.templates).toHaveLength(12)
+    expect(result.templates).toHaveLength(13)
     expect(result.diagnostics.map(item => item.code)).toEqual(
       expect.arrayContaining(['TEMPLATE_PROVIDER_DUPLICATE', 'TEMPLATE_PROVIDER_FAILED']),
     )

@@ -28,6 +28,11 @@ export default defineConfig({
     },
     conditions: ['source'],
   },
+  css: {
+    preprocessorOptions: {
+      scss: { api: 'modern' },
+    },
+  },
   test: {
     environment: 'happy-dom',
   },

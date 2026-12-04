@@ -14,6 +14,7 @@ export interface WorkbenchAppearancePanelProps {
   locale?: DesignerLocaleOptions
   paletteFamily: WorkbenchPaletteFamily
   themePreference: WorkbenchThemePreference
+  title?: string
 }
 
 export interface WorkbenchAppearancePanelEmits {

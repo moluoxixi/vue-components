@@ -26,8 +26,12 @@ watch(() => route.params.templateId, async (id) => {
     const result = await createTemplateCatalogService([store.provider]).load()
     if (disposed || current !== request)
       return
-    entry.value = result.templates.find(template => template.manifest.id === id)
-    if (!entry.value)
+    const template = result.templates.find(template => template.manifest.id === id)
+    if (template?.relatedSurfaces?.length)
+      error.value = controller.workbenchLocale.value.t('library.multiPageEditHint', 'Create a project from this template to edit all its pages.')
+    else if (template)
+      entry.value = template
+    else
       error.value = controller.workbenchLocale.value.t('library.missing', 'This template is unavailable. Return to the library to choose another one.')
   }
   catch (reason) {

@@ -56,8 +56,13 @@
       const params = new URLSearchParams(location.search)
       const agentBaseline = params.get('baseline') === 'agent'
       const responsiveBaseline = params.get('baseline') === 'responsive'
+      const headerBaseline = params.get('baseline') === 'header'
       if (agentBaseline)
         document.querySelector('#baseline-title').textContent = '改造前 · 72d98f37'
+      if (headerBaseline) {
+        document.querySelector('#baseline-title').textContent = '头部改造前 · 6bd93370'
+        sizes.replaceChildren(new Option('批注尺寸 · 937 × 642', '937x642'))
+      }
       if (responsiveBaseline) {
         document.querySelector('#baseline-title').textContent = '响应式改造前 · 73f49823'
         sizes.replaceChildren(...[
@@ -83,9 +88,11 @@
         const phone = width < 768
         const beforeScale = phone ? 1 : Math.min(1, before.clientWidth / width)
         const afterScale = phone ? 1 : Math.min(1, after.clientWidth / width)
-        const image = responsiveBaseline
-          ? '../responsive-workbench/before-' + width + '.png'
-          : (agentBaseline ? 'after/' : 'before/') + 'design-' + width + '.png'
+        let image = (agentBaseline ? 'after/' : 'before/') + 'design-' + width + '.png'
+        if (responsiveBaseline)
+          image = '../responsive-workbench/before-' + width + '.png'
+        if (headerBaseline)
+          image = '../workbench-header/before-937.png'
         if (!baseline.src.endsWith(image))
           baseline.src = image
         baseline.parentElement.style.width = width * beforeScale + 'px'

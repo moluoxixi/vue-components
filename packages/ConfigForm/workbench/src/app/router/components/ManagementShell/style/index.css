@@ -1,98 +1,167 @@
 .management-shell {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 56px minmax(0, 1fr);
-  box-sizing: border-box;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template: 'rail header' 52px 'rail content' minmax(0, 1fr) / 52px minmax(0, 1fr);
   color: var(--wb-text);
   background: var(--wb-bg);
 }
 
-.management-navigation {
-  border-bottom: 1px solid var(--wb-separator);
-  background: var(--wb-surface);
+.management-navigation a {
+  text-decoration: none;
 }
 
-.management-navigation__brand {
-  display: flex;
-  align-items: center;
-  @apply gap-2 mr-4;
-  color: var(--wb-text-strong);
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.5px;
-}
-.management-navigation__mark {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 8px;
+.management-navigation a[aria-current='page'] {
   color: var(--wb-accent-text);
   background: var(--wb-accent-soft);
 }
 
-.management-navigation a {
+.management-topbar {
   display: flex;
-  position: relative;
-  height: 100%;
+  grid-area: header;
+  min-width: 0;
+  @apply gap-2 px-3;
   align-items: center;
-  justify-content: center;
-  @apply gap-2 py-0 px-4;
-  color: var(--wb-muted);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--wb-separator);
+  background: var(--wb-surface);
 }
 
-.management-navigation a:hover {
-  color: var(--wb-text-strong);
-}
-.management-navigation a.is-active {
-  color: var(--wb-accent-text);
-  font-weight: 600;
-}
-.management-navigation a.is-active::after {
-  position: absolute;
-  right: 16px;
-  bottom: 0;
-  left: 16px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: var(--wb-accent);
-  content: '';
-}
+.management-topbar__context,
 .management-navigation__tools {
-  @apply flex shrink-0 items-center gap-1 ml-auto;
+  display: flex;
+  min-width: 0;
+  @apply gap-2;
+  align-items: center;
+  color: var(--wb-muted);
+  font-size: 13px;
+  white-space: nowrap;
 }
+
+.management-topbar__context strong { color: var(--wb-text-strong); font-weight: 650; }
+
+.management-navigation__tools {
+  flex: none;
+  @apply gap-1;
+}
+
 .management-navigation__tools .el-button {
   @apply size-8 m-0 p-0 rounded-md border-0;
   background: transparent;
   color: var(--wb-muted);
 }
+
 .management-navigation__tools .el-button:hover {
   background: var(--wb-hover);
   color: var(--wb-text-strong);
 }
-.management-navigation__tools .el-button:focus:not(:focus-visible) { outline: none; }
-.management-navigation__tools .el-button:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: -2px; }
-.management-navigation__tools svg { @apply size-4; }
-.management-navigation__appearance-mobile {
-  display: none;
-}
-.management-navigation__compact {
-  display: none;
+
+.management-shell :is(a, button):focus-visible {
+  outline: 2px solid var(--wb-focus);
+  outline-offset: -2px;
 }
 
+.management-navigation__appearance-mobile { display: none; }
 
-.library-preview-dialog .el-dialog__body {
-  min-height: 360px;
-  max-height: calc(80vh - 100px);
+.management-shell__content {
+  display: flex;
+  grid-area: content;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.management-gallery {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
-  background: var(--wb-bg);
+  overscroll-behavior: contain;
 }
-.library-preview-dialog .surface-presentation-shell {
-  min-height: 360px;
+
+.management-gallery__content {
+  width: min(100%, 1360px);
+  min-width: 0;
+  @apply mx-auto px-4 pt-4 pb-4;
 }
+
+.management-gallery__header {
+  display: flex;
+  min-width: 0;
+  @apply gap-4 mb-4;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.management-gallery__header h1 {
+  @apply m-0;
+  color: var(--wb-text-strong);
+  font-size: clamp(20px, 2.2vw, 27px);
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+
+.management-gallery__actions {
+  display: flex;
+  min-width: 0;
+  @apply gap-2;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.management-gallery__actions .el-button { @apply m-0; }
+
+.management-gallery__grid {
+  display: grid;
+  @apply gap-4;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 246px), 1fr));
+}
+
+.management-gallery__card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--wb-separator);
+  border-radius: 8px;
+  background: var(--wb-surface);
+}
+
+.management-gallery__card:hover,
+.management-gallery__card:focus-within { border-color: var(--wb-accent-line); }
+
+.management-gallery__cover {
+  display: grid;
+  min-width: 0;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  place-items: center;
+  border-bottom: 1px solid var(--wb-separator);
+  color: var(--wb-accent-text);
+  background: var(--wb-editor-surface);
+}
+
+@media (width < 768px) {
+  .management-shell { grid-template-columns: 48px minmax(0, 1fr); }
+  .management-navigation__tools .management-navigation__appearance-desktop { display: none; }
+  .management-navigation__appearance-mobile { display: inline-flex; }
+  .management-gallery__actions { @apply gap-1; }
+}
+
+@media (width < 480px) {
+  .management-topbar { @apply px-2; }
+  .management-topbar__context { @apply gap-1; }
+  .management-gallery__header { align-items: flex-start; flex-direction: column; @apply gap-3; }
+  .management-gallery__actions { flex-wrap: wrap; justify-content: flex-start; }
+}
+
+@media (pointer: coarse) {
+  .management-topbar .topbar-icon,
+  .management-gallery__actions .el-button { min-height: 40px; }
+}
+
 .template-editor-state {
   display: grid;
   min-height: var(--wb-viewport-height);
@@ -101,39 +170,6 @@
   @apply gap-4 p-4;
   color: var(--wb-text);
   background: var(--wb-bg);
-}
-
-@media (max-width: 640px) {
-  .management-shell {
-    grid-template-rows: 56px minmax(0, 1fr);
-  }
-  .management-navigation {
-    @apply py-0 px-2 gap-0;
-  }
-  .management-navigation__brand {
-    display: none;
-  }
-  .management-navigation a {
-    flex: 0 1 auto;
-    @apply py-0 px-2 gap-1;
-    font-size: 13px;
-  }
-  .management-navigation a.is-active::after {
-    right: 8px;
-    left: 8px;
-  }
-  .management-navigation__tools .management-navigation__appearance-desktop {
-    display: none;
-  }
-  .management-navigation__appearance-mobile {
-    display: inline-flex;
-  }
-  .management-navigation__label {
-    display: none;
-  }
-  .management-navigation__compact {
-    display: inline;
-  }
 }
 
 .page-creation-dialog .el-dialog__body {

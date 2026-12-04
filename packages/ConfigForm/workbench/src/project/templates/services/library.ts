@@ -3,7 +3,7 @@ import type { WorkbenchAdapterId } from '../../../adapters'
 import type { ProjectTemplateCatalogEntry, ProjectTemplateSeed } from '../types'
 import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { createStudioBlankSeed, getBuiltInTemplateSeed } from '../adapters/built-in-provider'
-import { parseProjectTemplateSeed } from './catalog'
+import { parseProjectTemplateSeed, pickProjectTemplateSeed } from './catalog'
 
 export function createBlankTemplate(adapter: WorkbenchAdapterId, kind: ProjectSurface['kind']): ProjectTemplateCatalogEntry {
   if (adapter === 'studio')
@@ -14,11 +14,12 @@ export function createBlankTemplate(adapter: WorkbenchAdapterId, kind: ProjectSu
 }
 
 export function copyTemplate(template: ProjectTemplateSeed, name: string): ProjectTemplateCatalogEntry {
-  const copy = structuredClone({ manifest: template.manifest, surface: template.surface })
+  const copy = structuredClone(pickProjectTemplateSeed(template))
   copy.manifest.id = `custom-${crypto.randomUUID()}`
   copy.manifest.displayName = name.trim()
   copy.manifest.order = 0
-  copy.surface.name = name.trim()
+  if (!copy.relatedSurfaces?.length)
+    copy.surface.name = name.trim()
   return { ...copy, providerId: 'personal' }
 }
 

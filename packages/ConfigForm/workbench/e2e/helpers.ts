@@ -18,15 +18,35 @@ export async function readDownloadText(download: Download): Promise<string> {
   return readFile(path, 'utf8')
 }
 
+export async function openWorkspaceResource(page: Page, name: 'Pages' | 'Components' | 'Layers' | 'Data' | 'Theme'): Promise<void> {
+  const button = page.getByRole('navigation', { name: 'Designer navigation', exact: true })
+    .getByRole('button', { name, exact: true })
+  if ((await button.getAttribute('aria-expanded')) !== 'true')
+    await button.click()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+}
+
+export async function runWorkspaceAction(page: Page, name: string): Promise<void> {
+  const topbar = page.locator('.workbench-topbar')
+  const button = topbar.getByRole('button', { name, exact: true })
+  if (await button.isVisible()) {
+    await button.click()
+  }
+  else {
+    await topbar.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
+}
+
+export async function setWorkbenchDevice(page: Page, device: 'Desktop' | 'Tablet' | 'Mobile'): Promise<void> {
+  await page.getByRole('button', { name: 'Device size', exact: true }).click()
+  await page.getByRole('menuitem', { name: new RegExp(`^${device} ·`) }).click()
+}
+
 export async function openProperties(page: Page): Promise<Locator> {
   const inspector = page.getByRole('complementary', { name: 'Properties', exact: true })
-  if (!await inspector.isVisible()) {
-    const action = page.getByRole('button', { name: 'Properties inspector', exact: true })
-    if (await action.isVisible())
-      await action.click()
-    else
-      await page.getByRole('tab', { name: 'Inspector', exact: true }).click()
-  }
+  if (!await inspector.isVisible())
+    await runWorkspaceAction(page, 'Properties inspector')
   await expect(inspector).toBeVisible()
   return inspector
 }
@@ -91,10 +111,7 @@ export async function createProject(page: Page, adapter: WorkbenchAdapter): Prom
   // local designer history observed by the interaction scenarios.
   await page.reload()
   await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator(`[data-material-key="${adapter}.input"]`)).toBeEnabled({ timeout: 30_000 })
   await expect(profileName).toBeVisible({ timeout: 60_000 })
-  if (await page.locator('.embedded-designer[data-workspace-mode="desktop"]').count())
-    await openProperties(page)
 }
 
 /** Open the page-management console from the designer at any supported width. */
@@ -102,15 +119,19 @@ export async function openPageManagement(page: Page): Promise<void> {
   const sourcePane = page.locator('.source-pane')
   if (await sourcePane.isVisible())
     await page.getByRole('button', { name: 'Design', exact: true }).click()
-  const direct = page.getByRole('button', { name: 'Manage pages', exact: true })
-  if (await direct.isVisible()) {
-    await direct.click()
+  await page.locator('.workbench-topbar').getByRole('button', { name: 'Manage pages', exact: true }).click()
+  await expect(page.locator('.page-manager')).toBeVisible()
+}
+
+export async function returnToProjects(page: Page): Promise<void> {
+  const topbar = page.locator('.workbench-topbar')
+  if (await topbar.isVisible()) {
+    await topbar.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Back to projects', exact: true }).click()
   }
   else {
-    await page.getByRole('tab', { name: 'Pages', exact: true }).click()
-    await page.getByRole('button', { name: 'Manage pages', exact: true }).click()
+    await page.getByRole('button', { name: 'Back to projects', exact: true }).click()
   }
-  await expect(page.locator('.page-manager')).toBeVisible()
 }
 
 /** Open the optional template creation dialog and optionally choose its surface kind. */
@@ -181,7 +202,7 @@ export async function openAppearance(page: Page): Promise<void> {
   }
   else {
     await overflow.click()
-    await page.getByRole('menuitem', { name: 'Open appearance settings' }).click()
+    await page.getByRole('menuitem', { name: /^(Workbench settings|Open appearance settings)$/ }).click()
   }
   await expect(page.locator('.appearance-panel:visible')).toBeVisible()
   if (opensPopover)

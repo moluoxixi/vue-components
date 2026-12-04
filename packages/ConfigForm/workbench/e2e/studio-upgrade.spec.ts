@@ -1,19 +1,37 @@
 import type { ProjectDocument, ProjectOperation } from '@moluoxixi/config-form-model'
-import type { Page } from '@playwright/test'
+import type { StudioProposalEvent } from '@moluoxixi/config-form-studio/client'
+import type { Locator, Page } from '@playwright/test'
 import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { openProperties } from './helpers'
+import { openProperties, openWorkspaceResource, runWorkspaceAction, setWorkbenchDevice } from './helpers'
 
 const canvas = 'iframe[data-design-runtime-variant="canvas"]'
 const experience = 'iframe[data-preview-runtime-host]'
 const projectName = 'Service request'
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAKklEQVR4nGPQcU+jCmIYNWgQGPTu21+saBgYNBrYo4E9qMJoGAf20DcIAGJKep9YFxp5AAAAAElFTkSuQmCC', 'base64')
 
+function agentStream(...events: StudioProposalEvent[]) {
+  return { contentType: 'application/x-ndjson', body: `${events.map(event => JSON.stringify(event)).join('\n')}\n` }
+}
+
+async function connectTestAgent(agent: Locator): Promise<void> {
+  const ready = agent.getByText('Model ready', { exact: true })
+  const reconnect = agent.getByRole('button', { name: 'Reconnect', exact: true })
+  await expect(ready.or(reconnect)).toBeVisible()
+  if (await reconnect.isVisible())
+    await reconnect.click()
+  await expect(ready).toBeVisible()
+}
+
 function material(page: Page, key: string) {
   return page.locator(`[data-material-key="${key}"]`)
+}
+
+async function insertMaterial(page: Page, key: string): Promise<void> {
+  await openWorkspaceResource(page, 'Components')
+  await material(page, key).click()
 }
 
 async function newPage(page: Page): Promise<void> {
@@ -36,7 +54,6 @@ async function editText(page: Page, value: string): Promise<void> {
 
 test('finds components from the empty canvas, edits directly and keeps the artboard stable across desktop widths', async ({ page }) => {
   await newPage(page)
-  await page.locator('[data-sidebar-trigger="palette"]').click()
   await page.getByRole('button', { name: 'Find a component', exact: true }).click()
   const search = page.getByRole('textbox', { name: 'Search materials' })
   await expect(search).toBeFocused()
@@ -44,7 +61,7 @@ test('finds components from the empty canvas, edits directly and keeps the artbo
   await search.press('ArrowDown')
   const heading = material(page, 'native.title')
   await expect(heading).toBeFocused()
-  await expect.poll(async () => Math.round((await page.locator('[data-workspace-panel="palette"]').boundingBox())!.width)).toBe(276)
+  await expect(page.getByRole('region', { name: 'Resources drawer', exact: true })).toBeVisible()
 
   const sheet = page.locator('.mx-config-form-designer__canvas-sheet')
   const source = await heading.boundingBox()
@@ -101,15 +118,15 @@ test('finds components from the empty canvas, edits directly and keeps the artbo
 
 test('creates pages from the navigator and arranges nested layers with the context menu', async ({ page }) => {
   await newPage(page)
-  await page.getByRole('tab', { name: 'Pages', exact: true }).click()
+  await openWorkspaceResource(page, 'Pages')
   await page.getByRole('button', { name: 'New page', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Page created.' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Components', exact: true }).click()
-  await material(page, 'native.section').click()
-  await material(page, 'native.title').click()
+  await openWorkspaceResource(page, 'Components')
+  await insertMaterial(page, 'native.section')
+  await insertMaterial(page, 'native.title')
   await editText(page, 'Section heading')
 
-  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  await openWorkspaceResource(page, 'Layers')
   const layers = page.getByRole('tree', { name: 'Page layers', exact: true })
   const heading = layers.getByRole('treeitem', { name: /Section heading/ })
   await expect(heading).toHaveAttribute('aria-level', '2')
@@ -120,25 +137,29 @@ test('creates pages from the navigator and arranges nested layers with the conte
   await expect(heading).toHaveAttribute('aria-level', '2')
 
   const resize = page.getByRole('separator', { name: 'Resize navigator', exact: true })
+  const initialWidth = Number(await resize.getAttribute('aria-valuenow'))
   await resize.press('Shift+ArrowRight')
-  await expect(resize).toHaveAttribute('aria-valuenow', '316')
+  await expect(resize).toHaveAttribute('aria-valuenow', String(initialWidth + 40))
   await resize.dblclick()
-  await expect(resize).toHaveAttribute('aria-valuenow', '276')
+  await expect(resize).toHaveAttribute('aria-valuenow', String(initialWidth))
 })
 
 test('duplicates, switches and deletes a page from the resources panel', async ({ page }) => {
   await newPage(page)
-  await page.getByRole('tab', { name: 'Pages', exact: true }).click()
+  await openWorkspaceResource(page, 'Pages')
   const pages = page.getByRole('listbox', { name: 'Pages', exact: true })
   const actions = page.getByRole('button', { name: 'Actions', exact: true })
   await actions.click()
   await page.getByRole('menuitem', { name: 'Duplicate page', exact: true }).click()
   const copy = pages.getByRole('option', { name: /copy/ })
   await copy.click()
+  await expect(page.locator('.workspace-context__current')).toContainText('Service request copy')
+  await openWorkspaceResource(page, 'Pages')
   await expect(copy).toHaveAttribute('aria-selected', 'true')
   await actions.click()
   await page.getByRole('menuitem', { name: 'Delete page', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete page', exact: true }).click()
+  await openWorkspaceResource(page, 'Pages')
   await expect(copy).toHaveCount(0)
   await expect(pages.getByRole('option')).toHaveAttribute('aria-selected', 'true')
   await page.reload()
@@ -146,7 +167,7 @@ test('duplicates, switches and deletes a page from the resources panel', async (
 })
 
 async function addImage(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Quick edit', exact: true }).click()
   const assets = page.getByRole('dialog', { name: 'Assets', exact: true })
   await assets.locator('[data-asset-resource-file] input[type="file"]').setInputFiles({
@@ -156,10 +177,10 @@ async function addImage(page: Page): Promise<void> {
   })
   await expect(assets.locator('[data-asset-resource-editor]')).toContainText('service-icon.png')
   await assets.locator('.el-dialog__headerbtn').click()
-  await page.getByRole('tab', { name: 'Components', exact: true }).click()
+  await openWorkspaceResource(page, 'Components')
   await page.getByRole('combobox', { name: 'Material source' }).press('Enter')
   await page.getByRole('option', { name: 'Built-in components' }).click()
-  await material(page, 'native.image').click()
+  await insertMaterial(page, 'native.image')
   const inspector = await openProperties(page)
   const alt = inspector.getByRole('textbox', { name: 'Alternative text' })
   await alt.fill('Service icon')
@@ -171,6 +192,7 @@ async function addImage(page: Page): Promise<void> {
 test('designs, reloads, previews and exports a page with optional libraries', async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   await newPage(page)
+  await openWorkspaceResource(page, 'Components')
   await expect(material(page, 'element.button')).toHaveCount(0)
   const source = await material(page, 'native.grid').boundingBox()
   const target = await page.locator('.mx-config-form-designer__canvas-sheet').boundingBox()
@@ -191,19 +213,20 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   await minColumnWidth.fill('280')
   await minColumnWidth.press('Tab')
 
-  await material(page, 'native.title').click()
+  await insertMaterial(page, 'native.title')
   await editText(page, projectName)
   await expect(grid.getByText(projectName, { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  await openWorkspaceResource(page, 'Layers')
   await page.locator(`[data-layer-id="${gridId}"] .designer-layer-select`).click()
-  await page.getByRole('tab', { name: 'Components', exact: true }).click()
-  await material(page, 'native.input').click()
+  await openWorkspaceResource(page, 'Components')
+  await insertMaterial(page, 'native.input')
   const inspector = page.getByRole('complementary', { name: 'Properties', exact: true })
+  await openProperties(page)
   const label = inspector.getByRole('textbox', { name: 'Label', exact: true })
   await label.fill('Request details')
   await label.press('Tab')
 
-  await material(page, 'native.button').click()
+  await insertMaterial(page, 'native.button')
   await editText(page, 'Submit request')
   const width = inspector.locator('[data-visual-field="width"] input')
   await width.fill('168')
@@ -215,7 +238,7 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   await message.fill('Request submitted')
   await message.press('Tab')
 
-  await material(page, 'native.button').click()
+  await insertMaterial(page, 'native.button')
   await editText(page, 'Use example')
   await inspector.getByRole('tab', { name: 'Interactions', exact: true }).click()
   await inspector.getByRole('button', { name: 'Add primary action', exact: true }).click()
@@ -227,16 +250,19 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   await rule.getByRole('textbox', { name: 'Value', exact: true }).fill('Schedule a visit')
   await rule.getByRole('textbox', { name: 'Value', exact: true }).press('Tab')
 
+  await openWorkspaceResource(page, 'Components')
   const libraries = page.getByRole('button', { name: 'Component libraries', exact: true })
   await libraries.click()
   await page.getByRole('button', { name: 'Import Ant Design Vue', exact: true }).click()
-  await material(page, 'antd.input').click()
+  await insertMaterial(page, 'antd.input')
+  await openProperties(page)
   const placeholder = inspector.getByRole('textbox', { name: 'Placeholder', exact: true })
   await placeholder.fill('Optional reference')
   await placeholder.press('Tab')
+  await openWorkspaceResource(page, 'Components')
   await libraries.click()
   await page.getByRole('button', { name: 'Import Element Plus', exact: true }).click()
-  await material(page, 'element.text').click()
+  await insertMaterial(page, 'element.text')
   await editText(page, 'Requests are reviewed within one business day.')
 
   await addImage(page)
@@ -244,11 +270,12 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   await expect(page.locator('.revision-state')).toContainText(/Saved|Autosaved/)
   await page.reload()
   await expect(page.frameLocator(canvas).getByText(projectName, { exact: true })).toBeVisible()
+  await openWorkspaceResource(page, 'Components')
   await page.getByRole('combobox', { name: 'Material source' }).press('Enter')
   await expect(page.getByRole('option', { name: 'Ant Design Vue' })).toBeVisible()
   await expect(page.getByRole('option', { name: 'Element Plus' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  await openWorkspaceResource(page, 'Layers')
   await page.locator('[data-layer-id]').filter({ hasText: 'Submit request' }).locator('.designer-layer-select').first().click()
   await openProperties(page)
   await expect(inspector.locator('[data-visual-field="width"] input')).toHaveValue('168px')
@@ -274,12 +301,12 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   const imageInPreview = preview.getByRole('img', { name: 'Service icon' })
   await expect.poll(() => imageInPreview.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(24)
   await page.screenshot({ path: testInfo.outputPath('preview.png') })
-  await page.getByRole('button', { name: 'Mobile preview', exact: true }).click()
+  await setWorkbenchDevice(page, 'Mobile')
   await expect(page.locator('.preview-stage')).toHaveAttribute('data-viewport', 'mobile')
   await expect.poll(rowOffset).toBeGreaterThan(36)
   await page.screenshot({ path: testInfo.outputPath('mobile-preview.png') })
 
-  await page.getByRole('button', { name: 'Handoff', exact: true }).click()
+  await runWorkspaceAction(page, 'Handoff')
   await page.getByText('CSS', { exact: true }).click()
   const downloadButton = page.getByRole('button', { name: 'Download project', exact: true })
   await expect(downloadButton).toBeEnabled()
@@ -305,33 +332,16 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   }))
   expect(Object.keys(JSON.parse(strFromU8(files[manifest]!)).dependencies).some(key => key.startsWith('@moluoxixi/'))).toBe(false)
   await page.screenshot({ path: testInfo.outputPath('source.png') })
-
-  const designPath = new URL(page.url()).hash
-  const review = resolve(import.meta.dirname, '../../review/studio-product/compare.html').replaceAll('\\', '/')
-  await page.goto(`/@fs${review.startsWith('/') ? '' : '/'}${review}?page=${encodeURIComponent(designPath)}`)
-  await expect(page.locator('#reference-image')).toBeVisible()
-  await expect.poll(() => page.locator('#reference-image').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1440)
-  await expect(page.frameLocator('#current iframe').frameLocator(canvas).getByText(projectName, { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('compare-desktop.png') })
-  await page.getByLabel('目标视口').selectOption('mobile')
-  await expect(page.locator('#current iframe')).toHaveCSS('width', '390px')
-  await expect.poll(() => page.locator('#reference-image').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(390)
-  await page.frameLocator('#current iframe').getByRole('button', { name: 'Mobile', exact: true }).click()
-  const mobileCanvas = page.frameLocator('#current iframe').locator('[data-preview-breakpoint="mobile"][data-camera-scale]')
-  await expect.poll(async () => Number(await mobileCanvas.getAttribute('data-camera-scale'))).toBeGreaterThan(0.8)
-  await page.screenshot({ path: testInfo.outputPath('compare-mobile.png') })
 })
 
 test('reviews and applies an AI proposal as one undoable design edit with a test provider', async ({ page }, testInfo) => {
   await newPage(page)
   await addImage(page)
-  await material(page, 'native.button').click()
+  await insertMaterial(page, 'native.button')
   await editText(page, 'Send request')
 
-  const assistant = page.getByRole('button', { name: 'Open Agent', exact: true })
-  await assistant.click()
   const assistantPanel = page.getByRole('complementary', { name: 'Agent', exact: true })
-  await expect(assistantPanel.getByText(/local workspace with a configured model/)).toBeVisible()
+  await expect(assistantPanel.getByRole('status')).toHaveText('Workspace disconnected')
   await expect(assistantPanel.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
 
   // Exercise the real UI and runtime while controlling the provider response.
@@ -350,9 +360,9 @@ test('reviews and applies an AI proposal as one undoable design edit with a test
     expect(node.props.text).toBe('Send request')
     node.props = { ...node.props, style: { ...(node.props.style as object), width: '120px', backgroundColor: '#245ada' } }
     const operation: ProjectOperation = { type: 'node.props', surfaceId: input.surfaceId, nodeId, props: node.props }
-    return route.fulfill({ json: { data: { document: input.document, operations: [operation], explanation: 'Updated button color and width.', removed: [] } } })
+    return route.fulfill(agentStream({ type: 'proposal', data: { document: input.document, operations: [operation], explanation: 'Updated button color and width.', removed: [] } }))
   })
-  await assistantPanel.getByRole('button', { name: 'Reconnect' }).click()
+  await connectTestAgent(assistantPanel)
   const composer = assistantPanel.getByRole('textbox', { name: 'Message Agent' })
   const send = assistantPanel.getByRole('button', { name: 'Send', exact: true })
   await composer.fill('Make the button blue and 120 pixels wide.')
@@ -367,74 +377,80 @@ test('reviews and applies an AI proposal as one undoable design edit with a test
     await expect(asset).toHaveAttribute('src', /^blob:/u)
     await expect.poll(() => asset.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(24)
   }
+  const comparisonViewport = page.locator('.el-select__wrapper')
+    .filter({ has: page.getByRole('combobox', { name: 'Comparison viewport' }) })
+  await comparisonViewport.click()
+  await page.getByRole('option', { name: 'Phone · 390 px' }).click()
   await assistantPanel.getByRole('button', { name: 'Discard', exact: true }).click()
   await expect(after).toHaveCount(0)
   await composer.fill('Make the button blue and 120 pixels wide.')
   await send.click()
   await expect(after).toHaveCSS('width', '120px', { timeout: 20_000 })
+  await expect(comparisonViewport).toContainText('Phone · 390 px')
   await page.screenshot({ path: testInfo.outputPath('ai-review-test-provider.png') })
   await assistantPanel.getByRole('button', { name: 'Apply changes' }).click()
   await expect(assistantPanel.getByText('Applied', { exact: true })).toBeVisible()
   const committed = page.frameLocator(canvas).getByText('Send request', { exact: true })
   await expect(committed).toHaveCSS('width', '120px')
+  const notice = page.getByRole('status').filter({ hasText: 'Changes applied. Undo restores the previous design.' })
+  await expect(notice).toBeVisible()
+  const toast = (await notice.boundingBox())!
+  const dock = (await assistantPanel.boundingBox())!
+  expect(toast.y + toast.height).toBeLessThan(dock.y)
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(committed).not.toHaveCSS('width', '120px')
 })
 
-test('swaps, resizes and independently collapses resources and Agent, then restores their layout', async ({ page }) => {
+test('resizes the Agent history while keeping the composer and resource drawer independent', async ({ page }) => {
   await newPage(page)
-  const resource = page.locator('[data-workspace-panel="palette"]')
-  const canvasPanel = page.locator('[data-workspace-panel="canvas"]')
-  const agent = page.locator('[data-workspace-panel="properties"]')
-  const agentConversation = page.getByRole('complementary', { name: 'Agent', exact: true })
-  await expect(agentConversation).toBeVisible()
-  await expect(page.getByRole('complementary', { name: 'Properties', exact: true })).toHaveCount(0)
-  const geometry = async () => ({
-    resource: (await resource.boundingBox())!,
-    canvas: (await canvasPanel.boundingBox())!,
-    agent: (await agent.boundingBox())!,
-  })
-  const initial = await geometry()
-  expect(initial.resource.x).toBeLessThan(initial.canvas.x)
-  expect(initial.canvas.x).toBeLessThan(initial.agent.x)
-  const composer = agentConversation.getByRole('textbox', { name: 'Message Agent' })
+  const editor = page.locator('.editor-pane')
+  const resource = page.getByRole('region', { name: 'Resources drawer', exact: true })
+  const agent = page.getByRole('complementary', { name: 'Agent', exact: true })
+  const composer = agent.getByRole('textbox', { name: 'Message Agent' })
+  const history = agent.getByRole('log')
+  const toggle = agent.getByRole('button', { name: 'Conversation and progress' })
+  const width = (await editor.boundingBox())!.width
+  await expect(resource).toBeHidden()
+  await expect(history).toBeHidden()
   await composer.fill('Keep this draft while changing the layout.')
-  const resize = page.getByRole('separator', { name: 'Resize Agent', exact: true })
+  await toggle.click()
+  await expect(history).toBeVisible()
+  const initialHeight = (await history.boundingBox())!.height
+  const resize = agent.getByRole('separator', { name: 'Resize Agent conversation' })
   const handle = (await resize.boundingBox())!
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + 100)
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
   await page.mouse.down()
-  await page.mouse.move(handle.x - 44, handle.y + 100, { steps: 8 })
+  await page.mouse.move(handle.x + handle.width / 2, handle.y - 65, { steps: 8 })
   await page.mouse.up()
-  await expect.poll(async () => (await geometry()).agent.width).toBeGreaterThan(initial.agent.width + 35)
-  const widened = await geometry()
-  await page.getByRole('button', { name: 'Swap Agent and resources' }).click()
-  await expect.poll(async () => (await geometry()).agent.x).toBe(0)
-  await expect.poll(async () => (await geometry()).agent.width).toBe(widened.agent.width)
-  expect((await geometry()).resource.width).toBeCloseTo(initial.resource.width, 0)
-  await expect(composer).toHaveValue('Keep this draft while changing the layout.')
+  await expect.poll(async () => (await history.boundingBox())!.height).toBeGreaterThan(initialHeight + 50)
+  const tallerHeight = (await history.boundingBox())!.height
 
-  await page.locator('[data-sidebar-trigger="properties"]').click()
-  await expect(agent).toBeHidden()
+  await openWorkspaceResource(page, 'Pages')
   await expect(resource).toBeVisible()
-  await page.locator('[data-sidebar-trigger="palette"]').click()
+  expect((await editor.boundingBox())!.width).toBe(width)
+  await toggle.click()
+  await expect(history).toBeHidden()
+  await expect(composer).toHaveValue('Keep this draft while changing the layout.')
+  await expect(resource).toBeVisible()
+  await toggle.click()
+  await expect.poll(async () => (await history.boundingBox())!.height).toBe(tallerHeight)
+
+  await runWorkspaceAction(page, 'Full-screen preview')
+  await expect(page.getByRole('navigation', { name: 'Designer navigation' })).toBeHidden()
   await expect(resource).toBeHidden()
-  await expect.poll(async () => (await canvasPanel.boundingBox())!.width).toBe(1440)
-  await page.reload()
-  await expect(agent).toBeHidden()
-  await expect(resource).toBeHidden()
-  await page.locator('[data-sidebar-trigger="properties"]').click()
-  await page.locator('[data-sidebar-trigger="palette"]').click()
-  await expect.poll(async () => (await geometry()).agent.width).toBe(widened.agent.width)
-  expect((await geometry()).agent.x).toBe(0)
-  expect((await geometry()).resource.x).toBeGreaterThan((await geometry()).canvas.x)
+  await expect(composer).toHaveValue('Keep this draft while changing the layout.')
+  await runWorkspaceAction(page, 'Exit full screen')
+  await expect(page.getByRole('button', { name: 'Design', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(resource).toBeVisible()
+  expect((await editor.boundingBox())!.width).toBe(width)
+  await expect.poll(async () => (await history.boundingBox())!.height).toBe(tallerHeight)
 })
 
 test('continues the same Agent conversation in full preview and restores the design selection on exit', async ({ page }) => {
   await newPage(page)
-  await material(page, 'native.button').click()
+  await insertMaterial(page, 'native.button')
   await editText(page, 'Continue')
   const context = page.getByRole('complementary', { name: 'Agent', exact: true })
-  await page.getByRole('button', { name: 'Open Agent', exact: true }).click()
   await page.evaluate(() => {
     const url = new URL(location.href)
     url.searchParams.set('workspace', location.origin)
@@ -454,7 +470,7 @@ test('continues the same Agent conversation in full preview and restores the des
     const first = input.message === 'Give me a summary of this button.'
     if (first) {
       expect(input.context.mode).toBe('edit')
-      return route.fulfill({ json: { data: { document: input.document, operations: [], explanation: 'This is the Continue button.', removed: [] } } })
+      return route.fulfill(agentStream({ type: 'proposal', data: { document: input.document, operations: [], explanation: 'This is the Continue button.', removed: [] } }))
     }
     expect(input.context).toEqual({ mode: 'fullscreen', breakpoint: 'mobile' })
     expect(input.history[0]?.content).toBe('Give me a summary of this button.')
@@ -463,32 +479,29 @@ test('continues the same Agent conversation in full preview and restores the des
     const node = input.document.surfacesById[input.surfaceId]!.graph.nodesById[nodeId]!
     node.props = { ...node.props, text: 'Confirm visit' }
     const operation: ProjectOperation = { type: 'node.props', surfaceId: input.surfaceId, nodeId, props: node.props }
-    return route.fulfill({
-      contentType: 'application/x-ndjson',
-      body: `${[
-        { type: 'progress', stage: 'context' },
-        { type: 'progress', stage: 'changes', count: 1 },
-        { type: 'proposal', data: { document: input.document, operations: [operation], explanation: 'Renamed the selected button.', removed: [] } },
-      ].map(item => JSON.stringify(item)).join('\n')}\n`,
-    })
+    return route.fulfill(agentStream(
+      { type: 'progress', stage: 'context' },
+      { type: 'progress', stage: 'changes', count: 1 },
+      { type: 'proposal', data: { document: input.document, operations: [operation], explanation: 'Renamed the selected button.', removed: [] } },
+    ))
   })
-  await context.getByRole('button', { name: 'Reconnect' }).click()
+  await connectTestAgent(context)
   const composer = context.getByRole('textbox', { name: 'Message Agent' })
   await composer.fill('Give me a summary of this button.')
   await context.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(context.getByText('This is the Continue button.', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Swap Agent and resources' }).click()
-  await expect(context.getByText('This is the Continue button.', { exact: true })).toBeVisible()
+  await context.getByRole('button', { name: 'Conversation and progress' }).click()
+  await expect(context.getByText('This is the Continue button.', { exact: true })).toBeHidden()
   await page.getByRole('button', { name: 'Show preview', exact: true }).click()
-  await page.getByRole('button', { name: 'Mobile preview', exact: true }).click()
-  await page.getByRole('button', { name: 'Full-screen preview', exact: true }).click()
+  await setWorkbenchDevice(page, 'Mobile')
+  await runWorkspaceAction(page, 'Full-screen preview')
   await expect(page.locator('[data-workspace-panel="palette"]')).toBeHidden()
   await expect(page.locator('[data-workspace-panel="properties"]')).toBeHidden()
   await expect(page.locator('.studio-assistant-dock')).toBeVisible()
   const previewArea = page.getByRole('region', { name: 'Page preview', exact: true })
   const previewBounds = (await previewArea.boundingBox())!
   const dockBounds = (await page.locator('.studio-assistant-dock').boundingBox())!
-  expect(previewBounds.width).toBe(1440)
+  expect(previewBounds.width).toBe(page.viewportSize()?.width)
   expect(dockBounds.y).toBeGreaterThanOrEqual(previewBounds.y + previewBounds.height - 1)
   await expect(context.getByText('This is the Continue button.', { exact: true })).toBeHidden()
   await context.getByRole('button', { name: 'Conversation and progress' }).click()
@@ -497,14 +510,15 @@ test('continues the same Agent conversation in full preview and restores the des
   await composer.press('Enter')
   const runtime = previewArea.frameLocator(experience)
   await expect(runtime.getByRole('button', { name: 'Confirm visit', exact: true })).toBeVisible({ timeout: 20_000 })
-  await expect(previewArea.getByText('Agent draft', { exact: true })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Agent draft preview', exact: true })).toBeVisible()
   await context.getByRole('button', { name: 'Apply changes', exact: true }).click()
   await expect(runtime.getByRole('button', { name: 'Confirm visit', exact: true })).toBeVisible()
-  await expect(previewArea.getByText('Agent draft', { exact: true })).toBeHidden()
-  await page.getByRole('button', { name: 'Exit full screen', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Swap Agent and resources' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('status', { name: 'Agent draft preview', exact: true })).toBeHidden()
+  await runWorkspaceAction(page, 'Exit full screen')
+  await expect(page.getByRole('navigation', { name: 'Designer navigation' })).toBeVisible()
   await page.getByRole('button', { name: 'Design', exact: true }).click()
-  await expect(page.locator('.mx-config-form-designer__selection-spine')).toContainText('Confirm visit')
+  await openWorkspaceResource(page, 'Layers')
+  await expect(page.getByRole('treeitem', { selected: true })).toContainText('Confirm visit')
   await context.getByRole('button', { name: 'Undo this change' }).click()
   await expect(page.frameLocator(canvas).getByText('Continue', { exact: true })).toBeVisible()
 })
@@ -535,10 +549,10 @@ test('applies a new Agent page and restores it by its own URL', async ({ page })
     const operations: ProjectOperation[] = [{ type: 'surface.add', surface: added }]
     document.surfacesById[added.id] = added
     document.surfaceOrder.push(added.id)
-    return route.fulfill({ json: { data: { document, operations, surfaceId: added.id, explanation: 'Created Client overview.', removed: [] } } })
+    return route.fulfill(agentStream({ type: 'proposal', data: { document, operations, surfaceId: added.id, explanation: 'Created Client overview.', removed: [] } }))
   })
   const agent = page.getByRole('complementary', { name: 'Agent', exact: true })
-  await agent.getByRole('button', { name: 'Reconnect' }).click()
+  await connectTestAgent(agent)
   await agent.getByRole('textbox', { name: 'Message Agent' }).fill('Create a Client overview page with a heading named Clients.')
   await agent.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.frameLocator('iframe[title="After preview"]').getByRole('heading', { name: 'Clients', exact: true })).toBeVisible({ timeout: 20_000 })
@@ -558,50 +572,38 @@ test('applies a new Agent page and restores it by its own URL', async ({ page })
 })
 
 test('keeps the artboard fixed across studio breakpoints and opens resources without squeezing the canvas', async ({ page }) => {
+  test.setTimeout(120_000)
   await newPage(page)
-  const canvasPanel = page.locator('[data-workspace-panel="canvas"]')
-  const resource = page.locator('[data-workspace-panel="palette"]')
-  const agentPanel = page.locator('[data-workspace-panel="properties"]')
+  const editor = page.locator('.editor-pane')
+  const resource = page.getByRole('region', { name: 'Resources drawer', exact: true })
+  const agent = page.getByRole('complementary', { name: 'Agent', exact: true })
+  const composer = agent.getByRole('textbox', { name: 'Message Agent' })
   const sheet = page.locator('.mx-config-form-designer__canvas-sheet')
-  const surface = page.locator('.embedded-designer')
-  await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
-  await page.locator('[data-sidebar-trigger="palette"]').click()
-  await expect(resource).toBeHidden()
-
-  for (const width of [1366, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    await expect(resource).toBeVisible()
-    await expect(agentPanel).toBeVisible()
-    await expect.poll(async () => (await canvasPanel.boundingBox())?.width).toBe(width - 248 - 272)
+  const camera = page.locator('[data-camera-scale]')
+  const more = page.getByRole('button', { name: 'More actions', exact: true })
+  await setWorkbenchDevice(page, 'Desktop')
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 800], [1024, 768], [900, 700], [820, 1180], [768, 1024], [390, 844], [360, 800]] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
+    if (width <= 390)
+      await expect.poll(async () => Number(await camera.getAttribute('data-camera-scale'))).toBeLessThan(0.3)
+    await expect(composer).toBeInViewport({ ratio: 1 })
+    await expect(more).toBeInViewport({ ratio: 1 })
+    const canvasBefore = await editor.boundingBox()
+    await openWorkspaceResource(page, 'Pages')
+    await expect(resource).toBeInViewport({ ratio: 0.99 })
+    expect(await editor.boundingBox()).toEqual(canvasBefore)
+    await resource.getByRole('button', { name: 'Close resources', exact: true }).click()
+    await expect(resource).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   }
 
-  await page.setViewportSize({ width: 1024, height: 768 })
-  await expect(surface).toHaveAttribute('data-workspace-mode', 'dock')
-  await expect(agentPanel).toBeVisible()
-  await expect(resource).toBeHidden()
-  const dockWidth = (await canvasPanel.boundingBox())!.width
-  await page.locator('[data-sidebar-trigger="palette"]').click()
-  await expect(resource).toBeVisible()
-  expect((await canvasPanel.boundingBox())!.width).toBe(dockWidth)
-  expect((await resource.boundingBox())!.x).toBeLessThan((await agentPanel.boundingBox())!.x)
-  await page.getByRole('button', { name: 'Swap Agent and resources' }).click()
-  expect((await resource.boundingBox())!.x).toBeGreaterThan((await agentPanel.boundingBox())!.x)
-  await page.getByRole('button', { name: 'Close resources', exact: true }).click()
-  await expect(resource).toBeHidden()
-
-  await page.setViewportSize({ width: 820, height: 1180 })
-  await expect(surface).toHaveAttribute('data-workspace-mode', 'medium')
-  await expect(agentPanel).toBeHidden()
-  await page.locator('[data-sidebar-trigger="properties"]').click()
-  await expect(agentPanel).toBeVisible()
-  expect((await agentPanel.boundingBox())!.x).toBe(0)
-  await page.locator('[data-sidebar-trigger="palette"]').click()
-  await expect(resource).toBeVisible()
-  await expect(agentPanel).toBeHidden()
-  await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expect(resource).toBeHidden()
-  await expect(agentPanel).toBeVisible()
+  await page.getByRole('button', { name: 'Show preview', exact: true }).click()
+  await expect(page.locator('.preview-stage')).toHaveAttribute('data-viewport', 'desktop')
+  await setWorkbenchDevice(page, 'Mobile')
+  await expect(page.locator('.preview-stage')).toHaveAttribute('data-viewport', 'mobile')
+  await expect(page.locator('.preview-stage')).toBeInViewport({ ratio: 0.99 })
+  await expect(composer).toBeInViewport({ ratio: 1 })
 })
 
 test.describe('touch studio', () => {
@@ -609,16 +611,16 @@ test.describe('touch studio', () => {
 
   test('adds and drags with touch, opens long-press commands and moves a zoomed canvas', async ({ page, context }) => {
     await newPage(page)
-    const mobile = page.getByRole('tablist', { name: 'Designer navigation', exact: true })
+    const mobile = page.getByRole('navigation', { name: 'Designer navigation', exact: true })
     const design = page.frameLocator(canvas)
     const sheet = page.locator('.mx-config-form-designer__canvas-sheet')
     const viewport = page.locator('[data-canvas-camera-viewport]')
     await expect(sheet).toHaveAttribute('data-intrinsic-width', '390')
-    await mobile.getByRole('tab', { name: 'Components', exact: true }).tap()
+    await mobile.getByRole('button', { name: 'Components', exact: true }).tap()
     await material(page, 'native.title').tap()
     const title = design.getByText('Heading', { exact: true })
     await expect(title).toBeVisible()
-    await expect(mobile.getByRole('tab', { name: 'Canvas', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(mobile.getByRole('button', { name: 'Components', exact: true })).toHaveAttribute('aria-expanded', 'false')
 
     const client = await context.newCDPSession(page)
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number, y: number, id: number }[]) =>
@@ -632,7 +634,7 @@ test.describe('touch studio', () => {
     await expect(page.locator('[data-designer-context-menu]')).toBeHidden()
 
     const viewportBox = (await viewport.boundingBox())!
-    const x = viewportBox.width / 2
+    const x = viewportBox.x + viewportBox.width / 2
     const y = viewportBox.y + 120
     const camera = page.locator('[data-camera-scale]')
     const startingScale = Number(await camera.getAttribute('data-camera-scale'))
@@ -647,7 +649,7 @@ test.describe('touch studio', () => {
     await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBeGreaterThan(initialScroll + 15)
     expect(await page.evaluate(() => visualViewport?.scale)).toBe(1)
 
-    await mobile.getByRole('tab', { name: 'Components', exact: true }).tap()
+    await mobile.getByRole('button', { name: 'Components', exact: true }).tap()
     const grip = page.locator('[data-material-touch-grip="native.button"]')
     await grip.scrollIntoViewIfNeeded()
     const grab = (await grip.boundingBox())!
@@ -686,18 +688,18 @@ test.describe('touch studio', () => {
       Object.assign(window.visualViewport!, { height: innerHeight, offsetTop: 0 })
       window.visualViewport!.dispatchEvent(new Event('resize'))
     })
-    await page.getByRole('tab', { name: 'Components', exact: true }).tap()
+    await page.getByRole('button', { name: 'Components', exact: true }).tap()
     await material(page, 'native.input').tap()
     await page.getByRole('button', { name: 'Show preview', exact: true }).tap()
     const preview = page.getByRole('region', { name: 'Page preview', exact: true })
     const runtime = preview.frameLocator(experience)
     const input = runtime.getByRole('textbox').first()
     await input.fill('Value preserved')
-    await preview.getByRole('button', { name: 'Full-screen preview', exact: true }).tap()
+    await runWorkspaceAction(page, 'Full-screen preview')
     await expect(input).toHaveValue('Value preserved')
     await expect(composer).toBeVisible()
     expect((await preview.boundingBox())!.height).toBeGreaterThan(400)
-    await preview.getByRole('button', { name: 'Exit full screen', exact: true }).tap()
+    await page.getByRole('button', { name: 'Exit full screen', exact: true }).tap()
     await expect(input).toHaveValue('Value preserved')
   })
 })

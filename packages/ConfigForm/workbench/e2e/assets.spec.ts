@@ -2,10 +2,10 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, readDownloadText, selectDatasetView } from './helpers'
+import { createProject, openWorkspaceResource, readDownloadText, selectDatasetView } from './helpers'
 
 async function openAssetManager(page: import('@playwright/test').Page): Promise<import('@playwright/test').Locator> {
-  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Quick edit', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Assets', exact: true })
   await expect(dialog).toBeVisible()
@@ -77,7 +77,7 @@ test.beforeEach(async ({ page }) => {
 
 test('keeps repeated column creation open and preserves the first record through save and reload', async ({ page }) => {
   await createProject(page, 'element')
-  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Manage data', exact: true }).click()
   await page.setViewportSize({ width: 667, height: 827 })
   const manager = page.locator('[data-project-data]')
@@ -153,7 +153,7 @@ test('project data management preserves drafts, saves table edits and restores i
   test.setTimeout(90_000)
   await createProject(page, 'element')
   const designUrl = page.url()
-  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Manage data', exact: true }).click()
   const manager = page.locator('[data-project-data]')
   await expect(manager).toBeVisible()
@@ -198,7 +198,7 @@ test('project data management preserves drafts, saves table edits and restores i
   await manager.getByRole('button', { name: 'Return to designer', exact: true }).click()
   await leave.getByRole('button', { name: 'Discard draft', exact: true }).click()
   await expect(page).toHaveURL(designUrl)
-  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await openWorkspaceResource(page, 'Data')
   await expect(page.locator('.designer-data-panel').getByText('Customers', { exact: true })).toBeInViewport()
   await page.getByRole('button', { name: 'Open dataset Customers', exact: true }).click()
   const quickEditor = page.getByRole('dialog', { name: 'Assets', exact: true })
@@ -212,7 +212,7 @@ test('project data management preserves drafts, saves table edits and restores i
   // A second project gets its own empty data workspace.
   await page.locator('.management-navigation').getByRole('link', { name: 'Project management', exact: true }).click()
   await createProject(page, 'element')
-  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Manage data', exact: true }).click()
   await expect(manager.getByRole('button', { name: 'Create dataset', exact: true })).toBeVisible()
   await expect(manager.locator('nav[aria-label="Datasets"]')).not.toContainText('Customers')
@@ -222,7 +222,7 @@ test('mobile data management has a reachable entry and independent list and edit
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await createProject(page, 'element')
-  await page.locator('[data-mobile-studio-tab="data"]').click()
+  await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Manage data', exact: true }).click()
   const manager = page.locator('[data-project-data]')
   await manager.getByRole('button', { name: 'Create dataset', exact: true }).click()
@@ -370,7 +370,7 @@ test('authors Dataset and Resource assets, then applies a project theme across D
   const experienceFrame = 'iframe[data-preview-runtime-host]'
   await expect.poll(() => runtimeThemeFontSize(page, designFrame)).toBe('')
 
-  await page.getByRole('tab', { name: 'Theme', exact: true }).click()
+  await openWorkspaceResource(page, 'Theme')
   const theme = page.getByRole('region', { name: 'Project theme', exact: true })
   await expect(theme).toBeVisible()
   await theme.getByRole('tab', { name: 'Type', exact: true }).click()
@@ -383,7 +383,7 @@ test('authors Dataset and Resource assets, then applies a project theme across D
   await page.getByRole('button', { name: 'Show preview', exact: true }).click()
   await expect(page.locator(experienceFrame)).toBeVisible()
   await expect.poll(() => runtimeThemeFontSize(page, experienceFrame), { timeout: 15_000 }).toBe('19px')
-  await page.getByRole('button', { name: 'Close preview', exact: true }).click()
+  await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
   await expect(page.locator(experienceFrame)).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
@@ -393,7 +393,7 @@ test('authors Dataset and Resource assets, then applies a project theme across D
   await page.getByRole('button', { name: 'Show preview', exact: true }).click()
   await expect(page.locator(experienceFrame)).toBeVisible()
   await expect.poll(() => runtimeThemeFontSize(page, experienceFrame), { timeout: 15_000 }).toBe('19px')
-  await page.getByRole('button', { name: 'Close preview', exact: true }).click()
+  await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
 
   await expect(page.locator('.revision-state')).toContainText('Autosaved', { timeout: 60_000 })
   await page.reload()
@@ -408,7 +408,7 @@ test('keeps Dataset, Resource, and Theme entry points reachable at 390px', async
   await createProject(page, 'element')
   await page.setViewportSize({ width: 390, height: 560 })
 
-  await page.locator('[data-mobile-studio-tab="pages"]').click()
+  await openWorkspaceResource(page, 'Pages')
   const dialog = await openAssetManager(page)
   await expectAssetDialogFits(dialog)
   await dialog.getByRole('tab', { name: 'Asset list', exact: true }).click()
@@ -439,7 +439,7 @@ test('keeps Dataset, Resource, and Theme entry points reachable at 390px', async
   await expectNoHorizontalOverflow(page)
   await page.keyboard.press('Escape')
 
-  await page.locator('[data-mobile-studio-tab="theme"]').click()
+  await openWorkspaceResource(page, 'Theme')
   const theme = page.getByRole('region', { name: 'Project theme', exact: true })
   await expect(theme).toBeVisible()
   await theme.getByRole('tab', { name: 'Type', exact: true }).click()

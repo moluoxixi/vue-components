@@ -11,7 +11,7 @@ function compileStyle(relativePath: string): string {
 }
 
 describe('designer component Sass entries', () => {
-  it('keeps the compatibility aggregate while removing tag-level provider overrides', () => {
+  it('exports the aggregate stylesheet without overriding provider inputs', () => {
     const css = compileStyle('src/styles.scss')
 
     expect(css).toContain('.mx-config-form-designer__palette-item')

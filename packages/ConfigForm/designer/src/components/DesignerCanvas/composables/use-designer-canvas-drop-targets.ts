@@ -3,7 +3,7 @@ import type { Ref } from 'vue'
 import type { DesignerDropTarget, DesignNodeLocation } from '../../../graph'
 import type { DesignerCanvasProps, DesignerDragController, DesignerDragSource, DesignerPointerPosition, DesignerRuntimeNodeGeometry, DesignerRuntimeRect } from '../types'
 import { hitTestDesignNodes } from '@moluoxixi/config-form-model'
-import { onBeforeUnmount } from 'vue'
+import { onScopeDispose } from 'vue'
 import { walkDesignGraph } from '../../../graph'
 import {
   resolveDesignerAutoScrollDelta,
@@ -260,7 +260,7 @@ export function useDesignerCanvasDropTargets(options: UseDesignerCanvasDropTarge
     return previous
   }
 
-  onBeforeUnmount(stopCanvasAutoScroll)
+  onScopeDispose(stopCanvasAutoScroll)
 
   return {
     hitNodeElements,

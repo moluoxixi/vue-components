@@ -1,5 +1,5 @@
 import type { ProjectTemplateSeed } from '../types'
-import { parseProjectTemplateSeed } from './catalog'
+import { parseProjectTemplateSeed, pickProjectTemplateSeed } from './catalog'
 
 export const TEMPLATE_ARCHIVE_MAX_BYTES = 5 * 1024 * 1024
 const MAX_TEMPLATES = 256
@@ -15,7 +15,7 @@ export function parseTemplateArchive(input: unknown): ProjectTemplateSeed[] {
     const parsed = parseProjectTemplateSeed(entry, 'personal')
     if ('code' in parsed)
       throw new TypeError(`${parsed.code}: ${parsed.message}`)
-    return { manifest: parsed.manifest, surface: parsed.surface }
+    return parsed
   })
   if (new Set(templates.map(entry => entry.manifest.id)).size !== templates.length)
     throw new TypeError('Duplicate template IDs / 备份包含重复的模板标识。')
@@ -23,7 +23,7 @@ export function parseTemplateArchive(input: unknown): ProjectTemplateSeed[] {
 }
 
 export function serializeTemplateArchive(templates: readonly ProjectTemplateSeed[]): string {
-  const archive = { kind: 'config-form-template-library', version: 1, templates: templates.map(({ manifest, surface }) => ({ manifest, surface })) }
+  const archive = { kind: 'config-form-template-library', version: 1, templates: templates.map(pickProjectTemplateSeed) }
   parseTemplateArchive(archive)
   const text = `${JSON.stringify(archive, null, 2)}\n`
   if (new TextEncoder().encode(text).length > TEMPLATE_ARCHIVE_MAX_BYTES)

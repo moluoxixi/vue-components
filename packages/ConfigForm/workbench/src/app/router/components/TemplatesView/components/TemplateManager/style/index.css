@@ -1,32 +1,10 @@
 @reference "../../../../../../../styles/tailwind.css";
 
-.template-manager {
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.template-manager__content {
-  width: calc(100% - 32px);
-  @apply my-0 mx-auto pt-4 pr-0 pb-4 pl-0;
-}
-.template-manager__heading h1 {
-  @apply m-0;
-  color: var(--wb-text-strong);
-  font-family: inherit;
-  font-size: 20px;
-  font-weight: 650;
-  line-height: 28px;
-}
 .template-manager__heading :deep(.workbench-command-hint-anchor) { flex-shrink: 0; }
 .template-manager__heading .el-button {
   flex-shrink: 0;
   height: 32px;
   @apply py-0 px-3;
-}
-.template-manager__actions {
-  @apply flex items-center gap-2 ml-auto;
 }
 .template-manager__heading .template-manager__storage {
   @apply w-8 px-0;
@@ -41,8 +19,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  @apply mb-4 pt-2 pr-0 pb-3 pl-0;
-  border-bottom: 1px solid var(--wb-separator);
+  @apply mb-4 py-2;
   background: var(--wb-bg);
 }
 .template-manager__filters {
@@ -113,27 +90,19 @@
   }
   .template-manager__results { @apply gap-2; }
 }
-.template-manager__grid {
-  @apply grid gap-3;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
-}
 .template-card {
-  @apply flex min-w-0 flex-col overflow-hidden rounded-lg;
-  border: 1px solid var(--wb-separator);
-  background: var(--wb-surface);
-  transition: border-color 160ms ease;
+  display: flex;
+  flex-direction: column;
 }
-.template-card:hover,
-.template-card:focus-within { border-color: var(--wb-accent-line); }
+
 .template-card :deep(.template-card__preview-hint) { @apply block w-full min-w-0; }
 .template-card__preview {
-  @apply relative block w-full overflow-hidden p-0 border-0;
-  background: var(--wb-hover);
+  @apply relative block w-full overflow-hidden p-0;
+  border-width: 0 0 1px;
   cursor: pointer;
 }
 .template-card__preview img {
-  @apply block w-full h-auto object-contain;
-  aspect-ratio: 9 / 5;
+  @apply block size-full object-contain;
 }
 .template-card__preview-action {
   @apply absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs leading-4;
@@ -150,7 +119,7 @@
   outline-offset: -0.25rem;
 }
 .template-card__body {
-  @apply grid min-w-0 gap-1 px-3 pt-1 pb-2;
+  @apply grid min-w-0 gap-1 px-3 pt-3 pb-2;
 }
 .template-card h2 {
   @apply m-0 truncate text-sm leading-5 font-semibold;
@@ -173,7 +142,7 @@
 .template-card footer {
   @apply flex items-center gap-1 mt-auto px-1 pb-1;
 }
-.template-card :deep(.template-card__edit-hint) { @apply mr-auto; }
+.template-card :deep(:is(.template-card__use-hint, .template-card__edit-hint)) { @apply mr-auto; }
 .template-card .template-card__edit {
   @apply h-8 border-0 rounded-md m-0 px-2 py-0 text-xs font-semibold;
   color: var(--wb-accent-text);
@@ -217,12 +186,6 @@
   color: var(--wb-text-strong);
   font-size: 16px;
 }
-@media (max-width: 1100px) {
-  .template-manager__content {
-    width: calc(100% - 32px);
-  }
-}
-
 .template-manager__grid[data-view='list'] {
   @apply grid-cols-1 gap-0;
   border-top: 1px solid var(--wb-separator);
@@ -252,10 +215,6 @@
   .template-manager__grid[data-view='list'] footer { @apply p-0; }
 }
 @media (max-width: 640px) {
-  .template-manager__content {
-    width: calc(100% - 24px);
-    @apply pt-3;
-  }
   .template-manager__heading {
     @apply gap-3;
   }

@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Image,
   Layers3,
+  LibraryBig,
   LoaderCircle,
   MessageSquare,
   MoreHorizontal,
@@ -23,15 +24,27 @@ import {
 } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
-import BrowseViewToggle from '../../components/BrowseViewToggle.vue'
-import { useBrowseView } from '../../components/composables/use-browse-view'
 import ControlHint from '../../components/ControlHint.vue'
+import WorkbenchCommandHint from '../../components/WorkbenchCommandHint/index.vue'
+import { createPagePreviewDataUrl } from '../pages'
 
 const props = defineProps<ProjectManagerProps>()
 const emit = defineEmits<ProjectManagerEmits>()
 const locale = computed(() => createDesignerLocale(props.controller.localeOptions.value))
 const query = ref('')
-const browseView = useBrowseView('projects')
+const scope = ref<'all' | 'recent'>('all')
+const recentStorageKey = 'configform.workbench.recent-projects.v1'
+const recentProjectIds = ref<string[]>([])
+try {
+  const saved: unknown = JSON.parse(localStorage.getItem(recentStorageKey) ?? '[]')
+  if (Array.isArray(saved))
+    recentProjectIds.value = saved.filter((id): id is string => typeof id === 'string').slice(0, 20)
+}
+catch {}
+const scopes = computed(() => [
+  { value: 'all', label: locale.value.t('projects.all', 'All projects') },
+  { value: 'recent', label: locale.value.t('projects.recent', 'Recently opened') },
+])
 const sort = ref<'updated' | 'name'>('updated')
 const openingId = ref<string>()
 const activeMenuId = ref<string>()
@@ -49,14 +62,15 @@ const deleteTarget = ref<ProjectSummary>()
 const renameInput = useTemplateRef<{ focus?: () => void }>('renameInput')
 const projectImageSources = ref<Record<string, string>>({})
 const projectImageKeys = ref<Record<string, string>>({})
-let imageSyncToken = 0
 
 const filteredProjects = computed(() => {
   const normalized = query.value.trim().toLocaleLowerCase()
   const collator = new Intl.Collator(locale.value.locale, { numeric: true, sensitivity: 'base' })
-  return props.controller.projects.value.filter(project => !normalized
-    || `${project.name} ${project.registryLock.adapter} ${adapterLabel(project.registryLock.adapter)}`.toLocaleLowerCase().includes(normalized))
+  return props.controller.projects.value.filter(project => (scope.value === 'all' || recentProjectIds.value.includes(project.id))
+    && (!normalized || `${project.name} ${project.registryLock.adapter} ${adapterLabel(project.registryLock.adapter)}`.toLocaleLowerCase().includes(normalized)))
     .sort((a, b) => {
+      if (scope.value === 'recent' && sort.value === 'updated')
+        return recentProjectIds.value.indexOf(a.id) - recentProjectIds.value.indexOf(b.id)
       if (sort.value === 'updated') {
         const difference = (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)
         if (difference)
@@ -80,25 +94,26 @@ function revokeProjectImage(projectId: string): void {
 }
 
 async function syncProjectImages(projects: readonly ProjectSummary[]): Promise<void> {
-  const token = ++imageSyncToken
   const activeIds = new Set(projects.map(project => project.id))
-  for (const projectId of Object.keys(projectImageSources.value)) {
+  for (const projectId of Object.keys(projectImageKeys.value)) {
     if (!activeIds.has(projectId))
       revokeProjectImage(projectId)
   }
   await Promise.all(projects.map(async (project) => {
     const image = project.projectImage
-    if (!image) {
-      revokeProjectImage(project.id)
-      return
-    }
-    const key = image.kind === 'embedded'
+    const key = image?.kind === 'embedded'
       ? `${image.id}:${image.contentHash}`
-      : `${image.id}:${image.url}`
+      : image ? `${image.id}:${image.url}` : `preview:${project.repositoryRevision}`
     if (projectImageKeys.value[project.id] === key)
       return
     revokeProjectImage(project.id)
     projectImageKeys.value[project.id] = key
+    if (!image) {
+      const home = await props.readProjectHome?.(project.id).catch(() => undefined)
+      if (home && projectImageKeys.value[project.id] === key)
+        projectImageSources.value[project.id] = createPagePreviewDataUrl(home, { emptyLabel: locale.value.t('pageManager.blankPreview', 'Blank page') })
+      return
+    }
     if (image.kind === 'url') {
       projectImageSources.value[project.id] = image.url
       return
@@ -107,11 +122,11 @@ async function syncProjectImages(projects: readonly ProjectSummary[]): Promise<v
       projectId: project.id,
       resourceId: image.id,
       contentHash: image.contentHash,
-    })
+    }).catch(() => undefined)
     if (!bytes)
       return
     const source = URL.createObjectURL(new Blob([Uint8Array.from(bytes).buffer], { type: image.mediaType }))
-    if (token !== imageSyncToken || projectImageKeys.value[project.id] !== key)
+    if (projectImageKeys.value[project.id] !== key)
       URL.revokeObjectURL(source)
     else
       projectImageSources.value[project.id] = source
@@ -123,8 +138,7 @@ watch(() => props.controller.projects.value, (projects) => {
 }, { immediate: true })
 
 onBeforeUnmount(() => {
-  imageSyncToken += 1
-  for (const projectId of Object.keys(projectImageSources.value))
+  for (const projectId of Object.keys(projectImageKeys.value))
     revokeProjectImage(projectId)
 })
 
@@ -132,11 +146,11 @@ function projectImageSource(project: ProjectSummary): string | undefined {
   return projectImageSources.value[project.id]
 }
 
-function formatUpdatedAt(value: string): string {
+function formatUpdatedAt(value: string, includeTime = false): string {
   const date = new Date(value)
   return Number.isNaN(date.valueOf())
     ? value
-    : new Intl.DateTimeFormat(locale.value.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+    : new Intl.DateTimeFormat(locale.value.locale, { dateStyle: 'medium', timeStyle: includeTime ? 'short' : undefined }).format(date)
 }
 
 function adapterLabel(adapter: string): string {
@@ -149,14 +163,27 @@ function adapterLabel(adapter: string): string {
   return adapter
 }
 
-async function openProject(project: ProjectSummary): Promise<void> {
+function rememberProject(projectId: string): void {
+  recentProjectIds.value = [projectId, ...recentProjectIds.value.filter(id => id !== projectId)].slice(0, 20)
+  try {
+    localStorage.setItem(recentStorageKey, JSON.stringify(recentProjectIds.value))
+  }
+  catch {}
+}
+
+async function openProject(project: ProjectSummary, target?: 'pages'): Promise<void> {
   if (props.controller.busy.value || openingId.value)
     return
   openingId.value = project.id
   try {
     await props.controller.requestOpenProject(project.id)
-    if (props.controller.currentProject.value?.id === project.id)
-      emit('open')
+    if (props.controller.currentProject.value?.id === project.id) {
+      rememberProject(project.id)
+      if (target)
+        emit('open', target)
+      else
+        emit('open')
+    }
   }
   finally {
     openingId.value = undefined
@@ -196,6 +223,10 @@ async function confirmDelete(): Promise<void> {
 async function runAction(command: string, project: ProjectSummary): Promise<void> {
   if (busyReason.value)
     return
+  if (command === 'pages') {
+    await openProject(project, 'pages')
+    return
+  }
   if (command === 'rename') {
     showRename(project)
     return
@@ -251,159 +282,162 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
 </script>
 
 <template>
-  <main class="project-manager" :data-theme="props.ui.resolvedTheme.value" :data-palette="props.ui.paletteFamily.value">
-    <header class="project-manager__topbar">
-      <div class="project-manager__topbar-context">
+  <main class="project-manager management-gallery" :data-theme="props.ui.resolvedTheme.value" :data-palette="props.ui.paletteFamily.value">
+    <div class="management-gallery__content">
+      <header class="project-manager__topbar management-gallery__header">
         <h1>{{ locale.t('projects.title', 'Projects') }}</h1>
-      </div>
-      <div class="project-manager__commands">
-        <ElButton native-type="button" :aria-label="locale.t('projects.aiCreate', 'AI form')" :title="locale.t('projects.aiCreate', 'AI form')" @click="emit('assistant')">
-          <MessageSquare :size="16" aria-hidden="true" />
-          <span class="project-manager__command-label">{{ locale.t('projects.aiCreate', 'AI form') }}</span>
-        </ElButton>
-        <ElButton
-          v-if="props.controller.projects.value.length > 0"
-          native-type="button"
-          class="project-manager__import"
-          data-create-trigger="project-manager-import"
-          :aria-label="locale.t('projects.import', 'Import JSON')"
-          :title="locale.t('projects.import', 'Import JSON')"
-          @click="emit('create', 'json')"
-        >
-          <FileJson2 :size="16" aria-hidden="true" />
-          <span class="project-manager__command-label">{{ locale.t('projects.import', 'Import JSON') }}</span>
-        </ElButton>
-        <ElButton native-type="button" data-quick-form-create :aria-label="locale.t('projects.quickForm', 'Create a form')" :title="locale.t('projects.quickForm', 'Create a form')" @click="emit('quickCreate')">
-          <PanelTop :size="16" aria-hidden="true" />
-          <span class="project-manager__command-label">{{ locale.t('projects.quickForm', 'Create a form') }}</span>
-        </ElButton>
-        <ElButton v-if="props.controller.projects.value.length" native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
-          <Plus :size="16" aria-hidden="true" />
-          {{ locale.t('projects.create', 'New project') }}
-        </ElButton>
-      </div>
-    </header>
-
-    <section class="project-manager__content" :aria-label="locale.t('projects.title', 'Projects')">
-      <div v-if="props.controller.projects.value.length" class="project-manager__list-heading">
-        <ElInput ref="projectSearch" v-model="query" type="search" class="project-manager__search" clearable :placeholder="locale.t('projects.search', 'Search projects')" :aria-label="locale.t('projects.search', 'Search projects')">
-          <template #prefix>
-            <Search :size="16" aria-hidden="true" />
-          </template>
-        </ElInput>
-        <div class="project-manager__list-summary">
-          <span role="status" aria-live="polite">{{ hasQuery ? locale.t('projects.filteredCount', '{count} of {total} projects', { count: filteredProjects.length, total: props.controller.projects.value.length }) : locale.t('projects.listCount', '{count} projects', { count: filteredProjects.length }) }}</span>
-        </div>
-        <ElSelect v-model="sort" class="project-manager__sort" :aria-label="locale.t('projects.sort', 'Sort projects')" append-to="#workbench-overlays">
-          <ElOption value="updated" :label="locale.t('projects.sortUpdated', 'Recently updated')" />
-          <ElOption value="name" :label="locale.t('projects.sortName', 'Project name')" />
-        </ElSelect>
-        <BrowseViewToggle v-model="browseView" :locale="props.controller.localeOptions.value" />
-      </div>
-
-      <p v-if="!props.controller.initialized.value" class="project-manager__state" role="status">
-        {{ locale.t('status.loading', 'Loading') }}
-      </p>
-      <div v-else-if="filteredProjects.length" class="project-manager__list" :data-view="browseView">
-        <article v-for="project in filteredProjects" :key="project.id" class="project-row project-card" :class="{ 'is-opening': openingId === project.id }" :data-project-id="project.id">
-          <ControlHint class="project-card__open" :reason="busyReason">
-            <button type="button" class="project-row__main project-card__main" :aria-label="project.name" :aria-busy="openingId === project.id" :disabled="!!busyReason" data-project-open @click="openProject(project)">
-              <span class="project-card__identity">
-                <span class="project-card__preview" aria-hidden="true">
-                  <img v-if="projectImageSource(project)" :src="projectImageSource(project)" alt="">
-                  <FolderOpen v-else :size="20" />
-                </span>
-                <span class="project-card__heading">
-                  <strong :title="project.name">{{ project.name }}</strong>
-                  <small class="project-card__adapter">{{ adapterLabel(project.registryLock.adapter) }}</small>
-                </span>
-              </span>
-              <span class="project-row__counts project-card__counts">
-                <span><Layers3 :size="14" aria-hidden="true" /><b>{{ project.surfaceCount }}</b> {{ locale.t('projects.surfaces', 'pages') }}</span>
-                <span v-if="project.datasetCount"><Database :size="14" aria-hidden="true" /><b>{{ project.datasetCount }}</b> {{ locale.t('projects.datasets', 'datasets') }}</span>
-                <span v-if="project.resourceCount"><Image :size="14" aria-hidden="true" /><b>{{ project.resourceCount }}</b> {{ locale.t('projects.resources', 'resources') }}</span>
-              </span>
-              <span v-if="openingId === project.id" class="project-card__open-state" role="status">
-                <LoaderCircle :size="15" class="is-loading" aria-hidden="true" />
-                {{ locale.t('projects.opening', 'Opening…') }}
-              </span>
-            </button>
-          </ControlHint>
-          <footer class="project-card__footer">
-            <small class="project-card__meta" :title="formatUpdatedAt(project.updatedAt)">
-              {{ locale.t('projects.updated', 'Updated {date}', { date: formatUpdatedAt(project.updatedAt) }) }}
-            </small>
-            <div class="project-card__actions">
-              <ControlHint :reason="busyReason" :label="project.projectImage ? locale.t('projects.replaceImage', 'Replace image') : locale.t('projects.uploadImage', 'Upload image')">
-                <ElUpload
-                  class="project-card__upload"
-                  data-project-image-upload
-                  accept="image/*"
-                  :auto-upload="false"
-                  :show-file-list="false"
-                  :disabled="!!busyReason"
-                  :on-change="(file: UploadFile) => uploadProjectImage(project, file)"
-                >
-                  <span class="project-card__upload-trigger">
-                    <Upload :size="16" aria-hidden="true" />
-                    <span class="sr-only">{{ project.projectImage ? locale.t('projects.replaceImage', 'Replace image') : locale.t('projects.uploadImage', 'Upload image') }}</span>
-                  </span>
-                </ElUpload>
-              </ControlHint>
-              <ControlHint :reason="busyReason" :label="activeMenuId === project.id ? undefined : locale.t('projects.moreActions', 'Project actions')">
-                <ElDropdown ref="projectMenus" trigger="click" placement="bottom-end" :disabled="!!busyReason" append-to="#workbench-overlays" @command="runAction($event, project)" @visible-change="setMenuVisible(project.id, $event)">
-                  <ElButton native-type="button" text class="project-card__more" :disabled="!!busyReason" :aria-label="locale.t('projects.moreActions', 'Project actions')" @keydown.esc.stop="closeProjectMenus">
-                    <MoreHorizontal :size="18" aria-hidden="true" />
-                  </ElButton>
-                  <template #dropdown>
-                    <ElDropdownMenu class="project-card__menu">
-                      <ElDropdownItem command="rename">
-                        <Pencil :size="15" aria-hidden="true" />{{ locale.t('projects.rename', 'Rename') }}
-                      </ElDropdownItem>
-                      <ElDropdownItem command="duplicate">
-                        <Copy :size="15" aria-hidden="true" />{{ locale.t('projects.duplicate', 'Duplicate') }}
-                      </ElDropdownItem>
-                      <ElDropdownItem command="export">
-                        <Download :size="15" aria-hidden="true" />{{ locale.t('projects.export', 'Export project') }}
-                      </ElDropdownItem>
-                      <ElDropdownItem command="export-source">
-                        <Code2 :size="15" aria-hidden="true" />{{ locale.t('projects.exportSource', 'Export project source') }}
-                      </ElDropdownItem>
-                      <ElDropdownItem v-if="project.projectImage" command="remove-image">
-                        <Image :size="15" aria-hidden="true" />{{ locale.t('projects.removeImage', 'Remove image') }}
-                      </ElDropdownItem>
-                      <ElDropdownItem command="delete" divided class="project-card__delete">
-                        <Trash2 :size="15" aria-hidden="true" />{{ locale.t('projects.delete', 'Delete') }}
-                      </ElDropdownItem>
-                    </ElDropdownMenu>
-                  </template>
-                </ElDropdown>
-              </ControlHint>
-            </div>
-          </footer>
-        </article>
-      </div>
-      <div v-else class="project-manager__empty">
-        <div class="project-manager__empty-icon">
-          <Search v-if="hasQuery" :size="26" aria-hidden="true" /><FolderOpen v-else :size="26" aria-hidden="true" />
-        </div>
-        <div>
-          <h2>{{ hasQuery ? locale.t('projects.noResults', 'No matching projects') : locale.t('projects.empty', 'Create your first project') }}</h2>
-          <p>{{ hasQuery ? locale.t('projects.noResultsHint', 'Try a project name or component library, or clear the search.') : locale.t('projects.firstRunHint', 'Start with a blank page. Add components, preview the result, and export the Vue project when ready.') }}</p>
-        </div>
-        <ElButton v-if="hasQuery" native-type="button" @click="clearSearch">
-          {{ locale.t('projects.clearSearch', 'Clear search') }}
-        </ElButton>
-        <div v-else class="project-manager__empty-actions">
-          <ElButton native-type="button" data-create-trigger="project-manager-import" @click="emit('create', 'json')">
-            <FileJson2 :size="15" aria-hidden="true" />{{ locale.t('projects.import', 'Import JSON') }}
+        <div class="project-manager__commands management-gallery__actions">
+          <WorkbenchCommandHint detached :label="locale.t('projects.aiCreate', 'AI form')">
+            <ElButton native-type="button" :aria-label="locale.t('projects.aiCreate', 'AI form')" @click="emit('assistant')">
+              <MessageSquare :size="16" aria-hidden="true" />
+            </ElButton>
+          </WorkbenchCommandHint>
+          <WorkbenchCommandHint detached :label="locale.t('projects.import', 'Import JSON')">
+            <ElButton
+              native-type="button"
+              class="project-manager__import"
+              data-create-trigger="project-manager-import"
+              :aria-label="locale.t('projects.import', 'Import JSON')"
+              @click="emit('create', 'json')"
+            >
+              <FileJson2 :size="16" aria-hidden="true" />
+            </ElButton>
+          </WorkbenchCommandHint>
+          <WorkbenchCommandHint detached :label="locale.t('projects.quickForm', 'Create a form')">
+            <ElButton native-type="button" data-quick-form-create :aria-label="locale.t('projects.quickForm', 'Create a form')" @click="emit('quickCreate')">
+              <PanelTop :size="16" aria-hidden="true" />
+            </ElButton>
+          </WorkbenchCommandHint>
+          <ElButton native-type="button" :aria-label="locale.t('projects.fromTemplate', 'From template')" @click="emit('browseTemplates')">
+            <LibraryBig :size="16" aria-hidden="true" />
+            <span class="project-manager__template-label">{{ locale.t('projects.fromTemplate', 'From template') }}</span>
           </ElButton>
           <ElButton native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
-            <Plus :size="16" aria-hidden="true" />{{ locale.t('projects.create', 'New project') }}
+            <Plus :size="16" aria-hidden="true" />
+            {{ locale.t('projects.create', 'New project') }}
           </ElButton>
         </div>
-      </div>
-    </section>
+      </header>
+
+      <section class="project-manager__content" :aria-label="locale.t('projects.title', 'Projects')">
+        <div v-if="props.controller.projects.value.length" class="project-manager__list-heading">
+          <ElSegmented v-model="scope" class="project-manager__scope" :options="scopes" :aria-label="locale.t('projects.views', 'Project view')" />
+          <ElInput ref="projectSearch" v-model="query" type="search" class="project-manager__search" clearable :placeholder="locale.t('projects.search', 'Search projects')" :aria-label="locale.t('projects.search', 'Search projects')">
+            <template #prefix>
+              <Search :size="16" aria-hidden="true" />
+            </template>
+          </ElInput>
+          <ElSelect v-model="sort" class="project-manager__sort" :aria-label="locale.t('projects.sort', 'Sort projects')" append-to="#workbench-overlays">
+            <ElOption value="updated" :label="scope === 'recent' ? locale.t('projects.sortOpened', 'Last opened') : locale.t('projects.sortUpdated', 'Recently updated')" />
+            <ElOption value="name" :label="locale.t('projects.sortName', 'Project name')" />
+          </ElSelect>
+          <p v-if="props.controller.initialized.value" class="sr-only" role="status">
+            {{ hasQuery ? locale.t('projects.filteredCount', '{count} of {total} projects', { count: filteredProjects.length, total: props.controller.projects.value.length }) : locale.t('projects.listCount', '{count} projects', { count: filteredProjects.length }) }}
+          </p>
+        </div>
+
+        <p v-if="!props.controller.initialized.value" class="project-manager__state" role="status">
+          {{ locale.t('status.loading', 'Loading') }}
+        </p>
+        <div v-else-if="filteredProjects.length" class="project-manager__list management-gallery__grid" data-view="cards">
+          <article v-for="project in filteredProjects" :key="project.id" class="project-row project-card management-gallery__card" :class="{ 'is-opening': openingId === project.id }" :data-project-id="project.id">
+            <ControlHint class="project-card__open" :reason="busyReason">
+              <button type="button" class="project-row__main project-card__main" :aria-label="project.name" :aria-busy="openingId === project.id" :disabled="!!busyReason" data-project-open @click="openProject(project)">
+                <span class="project-card__identity">
+                  <span class="project-card__preview management-gallery__cover" :data-custom-cover="Boolean(project.projectImage)" aria-hidden="true">
+                    <img v-if="projectImageSource(project)" :src="projectImageSource(project)" alt="" loading="lazy" decoding="async">
+                    <FolderOpen v-else :size="30" />
+                  </span>
+                  <span class="project-card__heading">
+                    <strong :title="project.name">{{ project.name }}</strong>
+                    <small class="project-card__adapter">{{ adapterLabel(project.registryLock.adapter) }}</small>
+                  </span>
+                </span>
+                <span class="project-row__counts project-card__counts">
+                  <span><Layers3 :size="14" aria-hidden="true" /><b>{{ project.surfaceCount }}</b> {{ locale.t('projects.surfaces', 'pages') }}</span>
+                  <span v-if="project.datasetCount"><Database :size="14" aria-hidden="true" /><b>{{ project.datasetCount }}</b> {{ locale.t('projects.datasets', 'datasets') }}</span>
+                  <span v-if="project.resourceCount"><Image :size="14" aria-hidden="true" /><b>{{ project.resourceCount }}</b> {{ locale.t('projects.resources', 'resources') }}</span>
+                </span>
+                <span v-if="openingId === project.id" class="project-card__open-state" role="status">
+                  <LoaderCircle :size="15" class="is-loading" aria-hidden="true" />
+                  {{ locale.t('projects.opening', 'Opening…') }}
+                </span>
+              </button>
+            </ControlHint>
+            <footer class="project-card__footer">
+              <time class="project-card__meta" :datetime="project.updatedAt" :title="formatUpdatedAt(project.updatedAt, true)">
+                {{ locale.t('projects.updated', 'Updated {date}', { date: formatUpdatedAt(project.updatedAt) }) }}
+              </time>
+              <div class="project-card__actions">
+                <ControlHint :reason="busyReason" :label="project.projectImage ? locale.t('projects.replaceImage', 'Replace image') : locale.t('projects.uploadImage', 'Upload image')">
+                  <ElUpload
+                    class="project-card__upload"
+                    data-project-image-upload
+                    accept="image/*"
+                    :auto-upload="false"
+                    :show-file-list="false"
+                    :disabled="!!busyReason"
+                    :on-change="(file: UploadFile) => uploadProjectImage(project, file)"
+                  >
+                    <span class="project-card__upload-trigger">
+                      <Upload :size="16" aria-hidden="true" />
+                      <span class="sr-only">{{ project.projectImage ? locale.t('projects.replaceImage', 'Replace image') : locale.t('projects.uploadImage', 'Upload image') }}</span>
+                    </span>
+                  </ElUpload>
+                </ControlHint>
+                <ControlHint :reason="busyReason" :label="activeMenuId === project.id ? undefined : locale.t('projects.moreActions', 'Project actions')">
+                  <ElDropdown ref="projectMenus" trigger="click" placement="bottom-end" :disabled="!!busyReason" append-to="#workbench-overlays" @command="runAction($event, project)" @visible-change="setMenuVisible(project.id, $event)">
+                    <ElButton native-type="button" text class="project-card__more" :disabled="!!busyReason" :aria-label="locale.t('projects.moreActions', 'Project actions')" @keydown.esc.stop="closeProjectMenus">
+                      <MoreHorizontal :size="18" aria-hidden="true" />
+                    </ElButton>
+                    <template #dropdown>
+                      <ElDropdownMenu class="project-card__menu">
+                        <ElDropdownItem command="pages">
+                          <Layers3 :size="15" aria-hidden="true" />{{ locale.t('pages.manage', 'Manage pages') }}
+                        </ElDropdownItem>
+                        <ElDropdownItem command="rename">
+                          <Pencil :size="15" aria-hidden="true" />{{ locale.t('projects.rename', 'Rename') }}
+                        </ElDropdownItem>
+                        <ElDropdownItem command="duplicate">
+                          <Copy :size="15" aria-hidden="true" />{{ locale.t('projects.duplicate', 'Duplicate') }}
+                        </ElDropdownItem>
+                        <ElDropdownItem command="export">
+                          <Download :size="15" aria-hidden="true" />{{ locale.t('projects.export', 'Export project') }}
+                        </ElDropdownItem>
+                        <ElDropdownItem command="export-source">
+                          <Code2 :size="15" aria-hidden="true" />{{ locale.t('projects.exportSource', 'Export project source') }}
+                        </ElDropdownItem>
+                        <ElDropdownItem v-if="project.projectImage" command="remove-image">
+                          <Image :size="15" aria-hidden="true" />{{ locale.t('projects.removeImage', 'Remove image') }}
+                        </ElDropdownItem>
+                        <ElDropdownItem command="delete" divided class="project-card__delete">
+                          <Trash2 :size="15" aria-hidden="true" />{{ locale.t('projects.delete', 'Delete') }}
+                        </ElDropdownItem>
+                      </ElDropdownMenu>
+                    </template>
+                  </ElDropdown>
+                </ControlHint>
+              </div>
+            </footer>
+          </article>
+        </div>
+        <div v-else class="project-manager__empty">
+          <div class="project-manager__empty-icon">
+            <Search v-if="hasQuery" :size="26" aria-hidden="true" /><FolderOpen v-else :size="26" aria-hidden="true" />
+          </div>
+          <div>
+            <h2>{{ hasQuery ? locale.t('projects.noResults', 'No matching projects') : scope === 'recent' ? locale.t('projects.noRecent', 'No recently opened projects') : locale.t('projects.empty', 'Create your first project') }}</h2>
+            <p>{{ hasQuery ? locale.t('projects.noResultsHint', 'Try a project name or component library, or clear the search.') : scope === 'recent' ? locale.t('projects.noRecentHint', 'Open a project from All projects to find it here.') : locale.t('projects.firstRunHint', 'Create a blank project or start from a template.') }}</p>
+          </div>
+          <ElButton v-if="hasQuery" native-type="button" @click="clearSearch">
+            {{ locale.t('projects.clearSearch', 'Clear search') }}
+          </ElButton>
+          <ElButton v-else-if="scope === 'recent'" native-type="button" @click="scope = 'all'">
+            {{ locale.t('projects.all', 'All projects') }}
+          </ElButton>
+        </div>
+      </section>
+    </div>
 
     <ElDialog v-model="renameOpen" width="min(420px, calc(var(--wb-viewport-width) - 32px))" append-to="#workbench-overlays" :title="locale.t('projects.renameTitle', 'Rename project')" @opened="renameInput?.focus?.()">
       <ElInput ref="renameInput" v-model="renameValue" maxlength="160" show-word-limit :aria-label="locale.t('projects.name', 'Project name')" @keyup.enter="confirmRename" />

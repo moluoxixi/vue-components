@@ -1,9 +1,9 @@
 import type { WorkbenchLocaleId } from '../../locale'
 import type { PreviewViewport, StudioLeftView } from '../../studio'
 import type {
-  MobileStudioView,
   ShowWorkbenchNoticeOptions,
   WorkbenchCreationOrigin,
+  WorkbenchExportMode,
   WorkbenchNotice,
   WorkbenchPaletteFamily,
   WorkbenchThemePreference,
@@ -32,15 +32,16 @@ function initialLocale(options: Readonly<WorkbenchUiStoreOptions>): WorkbenchLoc
 export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions>) {
   const appearance = readWorkbenchAppearancePreference(resolveWorkbenchAppearanceStorage())
   const editorSession = createEditorSession()
-  const mobileStudioView = ref<MobileStudioView>('canvas')
   const studioLeftView = ref<StudioLeftView>('components')
-  const previewOpen = ref(false)
+  const workspaceView = ref<'design' | 'experience' | WorkbenchExportMode>('design')
+  const previewOpen = computed(() => workspaceView.value === 'experience')
+  const exportPreviewMode = computed(() => {
+    const view = workspaceView.value
+    return view === 'source' || view === 'config' ? view : undefined
+  })
   const previewViewport = ref<PreviewViewport>('desktop')
   const previewViewportPinned = ref(false)
   const creationOrigin = shallowRef<WorkbenchCreationOrigin>()
-  const exportPreviewMode = ref<'source' | 'config'>()
-  const exportDialogLoaded = ref(false)
-  const mode = computed(() => (exportPreviewMode.value ? 'handoff' : previewOpen.value ? 'experience' : 'design'))
   const appearanceDrawerOpen = ref(false)
   const themePreference = ref<WorkbenchThemePreference>(appearance.themePreference)
   const paletteFamily = ref<WorkbenchPaletteFamily>(appearance.paletteFamily)
@@ -98,13 +99,12 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
   }
 
   function closeExportPreview(): void {
-    exportPreviewMode.value = undefined
+    if (exportPreviewMode.value)
+      workspaceView.value = 'design'
   }
 
-  function openExportPreview(mode: 'source' | 'config'): void {
-    exportDialogLoaded.value = true
-    previewOpen.value = false
-    exportPreviewMode.value = mode
+  function openExportPreview(mode: WorkbenchExportMode): void {
+    workspaceView.value = mode
   }
 
   /**
@@ -120,21 +120,12 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
     creationOrigin.value = undefined
   }
 
-  function selectMobileStudioView(view: MobileStudioView): void {
-    if (view !== 'agent' && view !== 'canvas')
-      previewOpen.value = false
-    closeExportPreview()
-    mobileStudioView.value = view
-    if (view === 'components' || view === 'layers' || view === 'pages' || view === 'data' || view === 'theme')
-      studioLeftView.value = view
-  }
-
   function togglePreview(preferred?: PreviewViewport): void {
     if (!previewOpen.value && !previewViewportPinned.value) {
       const width = typeof window === 'undefined' ? 1280 : window.innerWidth
       previewViewport.value = preferred ?? (width < 768 ? 'mobile' : 'desktop')
     }
-    previewOpen.value = !previewOpen.value
+    workspaceView.value = previewOpen.value ? 'design' : 'experience'
   }
 
   function setPreviewViewport(value: PreviewViewport): void {
@@ -233,13 +224,10 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
     clearNotice,
     closeExportPreview,
     creationOrigin,
-    exportDialogLoaded,
     exportPreviewMode,
     editorSession,
-    mode,
     localeId,
     message,
-    mobileStudioView,
     notice,
     notify,
     openAppearanceDrawer,
@@ -247,9 +235,7 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
     paletteFamily,
     previewOpen,
     previewViewport,
-    previewViewportPinned,
     resolvedTheme,
-    selectMobileStudioView,
     setCreationOrigin,
     setPaletteFamily,
     setPreviewViewport,

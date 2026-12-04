@@ -6,6 +6,7 @@ import type { ConfigFormBreakpoint } from './runtime'
 
 export interface DesignerCanvasProps {
   commandHint?: Component
+  externalCameraControls?: boolean
   graph: SurfaceGraph
   surfaceId: string
   registry: DesignerRegistry

@@ -1,6 +1,6 @@
 import type { ProjectTemplateCatalogEntry, ProjectTemplateSeed, TemplateCatalogProvider } from '../types'
 import { IndexDBStorage } from '@moluoxixi/indexed-db'
-import { parseProjectTemplateSeed } from '../services/catalog'
+import { parseProjectTemplateSeed, pickProjectTemplateSeed } from '../services/catalog'
 import { copyTemplate } from '../services/library'
 import { parseTemplateArchive } from '../services/transfer'
 
@@ -17,7 +17,7 @@ export function createUserTemplateStore(dbName = 'moluoxixi-config-form-template
   async function put(template: ProjectTemplateSeed): Promise<ProjectTemplateCatalogEntry> {
     if (!template.manifest.id.startsWith('custom-'))
       throw new TypeError('Built-in templates are read-only. Create a copy to customize them.')
-    const parsed = parseProjectTemplateSeed({ manifest: template.manifest, surface: template.surface }, 'personal')
+    const parsed = parseProjectTemplateSeed(pickProjectTemplateSeed(template), 'personal')
     if ('code' in parsed)
       throw new TypeError(parsed.message)
     await storage.setItem(parsed.manifest.id, parsed)
@@ -34,7 +34,7 @@ export function createUserTemplateStore(dbName = 'moluoxixi-config-form-template
     // Validate the entire archive first. New IDs preserve existing templates,
     // and one IndexedDB transaction prevents partial imports on quota failure.
     const entries = parseTemplateArchive(input).map(entry => copyTemplate(entry, entry.manifest.displayName))
-    await storage.setItems(entries.map(entry => ({ key: entry.manifest.id, value: { manifest: entry.manifest, surface: entry.surface } })))
+    await storage.setItems(entries.map(entry => ({ key: entry.manifest.id, value: pickProjectTemplateSeed(entry) })))
     return entries
   }
 

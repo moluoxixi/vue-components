@@ -161,7 +161,7 @@ defineExpose({ hasChanges, saving })
         @selection-set-change="design.selectedIds.value = $event"
       >
         <template #toolbar="scope">
-          <StudioDesignToolbar :scope="scope" :locale="localeOptions" :show-compare="false" />
+          <StudioDesignToolbar :scope="scope" :locale="localeOptions" />
         </template>
         <template #runtime="scope">
           <StudioDesignRuntime :surface="surface as ProjectSurface" :scope="scope" :adapter="props.template.manifest.adapter" :locale="locale.locale" :namespace="adapter.designerRegistry.rendererNamespace" :resolve-compilation="design.getCompilation" :title="locale.t('canvas.runtimeFrame', 'Design runtime')" @error="saveError = $event.message" />

@@ -21,6 +21,7 @@ const emit = defineEmits<{
   create: []
   edit: [entry: ProjectTemplateCatalogEntry]
   preview: [entry: ProjectTemplateCatalogEntry]
+  use: [entry: ProjectTemplateCatalogEntry]
   duplicate: [entry: ProjectTemplateCatalogEntry]
   delete: [entry: ProjectTemplateCatalogEntry]
   retry: []
@@ -101,13 +102,13 @@ function clearFilters(): void {
 </script>
 
 <template>
-  <main class="template-manager" :aria-label="locale.t('management.templates', 'Template management')">
-    <div class="template-manager__content">
-      <header class="template-manager__heading flex flex-wrap items-center justify-between gap-4 mb-4">
+  <main class="template-manager management-gallery" :aria-label="locale.t('management.templates', 'Template management')">
+    <div class="template-manager__content management-gallery__content">
+      <header class="template-manager__heading management-gallery__header">
         <div>
           <h1>{{ locale.t('library.title', 'Template library') }}</h1>
         </div>
-        <div class="template-manager__actions">
+        <div class="template-manager__actions management-gallery__actions">
           <ElPopover
             v-model:visible="storageDetailsOpen"
             trigger="click"
@@ -191,10 +192,10 @@ function clearFilters(): void {
       <p v-if="props.loading" class="template-manager__empty" role="status">
         {{ locale.t('template.loading', 'Loading templates') }}
       </p>
-      <div v-else-if="filtered.length" class="template-manager__grid" :data-view="browseView" role="list" :aria-label="locale.t('library.title', 'Template library')">
-        <article v-for="entry in filtered" :key="entry.manifest.id" class="template-card" role="listitem" :data-library-template="entry.manifest.id">
+      <div v-else-if="filtered.length" class="template-manager__grid management-gallery__grid" :data-view="browseView" role="list" :aria-label="locale.t('library.title', 'Template library')">
+        <article v-for="entry in filtered" :key="entry.manifest.id" class="template-card management-gallery__card" role="listitem" :data-library-template="entry.manifest.id">
           <WorkbenchCommandHint detached anchor-class="template-card__preview-hint" :label="locale.t('library.previewFor', 'Preview {name}', { name: templateName(entry) })">
-            <button class="template-card__preview" type="button" :aria-label="locale.t('library.previewFor', 'Preview {name}', { name: templateName(entry) })" @click="emit('preview', entry)">
+            <button class="template-card__preview management-gallery__cover" type="button" :aria-label="locale.t('library.previewFor', 'Preview {name}', { name: templateName(entry) })" @click="emit('preview', entry)">
               <img :src="previewImage(entry)" alt="" width="720" height="400" loading="lazy" decoding="async">
               <span class="template-card__preview-action"><Eye :size="14" aria-hidden="true" />{{ locale.t('library.preview', 'Preview') }}</span>
             </button>
@@ -205,7 +206,7 @@ function clearFilters(): void {
             </h2>
             <div class="template-card__tags">
               <span>{{ entry.manifest.adapter === 'studio' ? locale.t('library.native', 'Built-in components') : entry.manifest.adapter === 'element-plus' ? 'Element Plus' : 'Ant Design Vue' }}</span>
-              <span class="template-card__kind"><component :is="kindIcons[entry.surface.kind]" :size="12" aria-hidden="true" />{{ locale.t(`surface.kind.${entry.surface.kind}`, entry.surface.kind) }}</span>
+              <span class="template-card__kind"><component :is="kindIcons[entry.surface.kind]" :size="12" aria-hidden="true" />{{ entry.relatedSurfaces?.length ? locale.t('library.pageCount', '{count} pages', { count: 1 + entry.relatedSurfaces.filter(surface => surface.kind === 'page').length }) : locale.t(`surface.kind.${entry.surface.kind}`, entry.surface.kind) }}</span>
               <span class="template-card__source" :data-source="entry.providerId">{{ entry.providerId === 'personal' ? locale.t('library.personal', 'My templates') : locale.t('library.builtIn', 'Built-in templates') }}</span>
             </div>
             <p :title="templateDescription(entry)">
@@ -218,11 +219,23 @@ function clearFilters(): void {
                 <Eye :size="16" aria-hidden="true" />
               </ElButton>
             </WorkbenchCommandHint>
-            <WorkbenchCommandHint detached anchor-class="template-card__edit-hint" :label="entry.providerId === 'personal' ? locale.t('library.edit', 'Edit template') : locale.t('library.customize', 'Customize')" :disabled-reason="busyReason">
-              <ElButton class="template-card__edit" :disabled="props.busy" :aria-label="entry.providerId === 'personal' ? locale.t('library.edit', 'Edit template') : locale.t('library.customize', 'Customize')" @click="emit('edit', entry)">
-                <Pencil class="template-card__edit-icon" :size="16" aria-hidden="true" />
-                <span class="template-card__edit-label">{{ entry.providerId === 'personal' ? locale.t('library.edit', 'Edit template') : locale.t('library.customize', 'Customize') }}</span>
-                <ArrowRight class="template-card__edit-arrow" :size="14" aria-hidden="true" />
+            <WorkbenchCommandHint
+              v-if="entry.surface.kind === 'page'"
+              detached
+              anchor-class="template-card__use-hint"
+              :label="locale.t('library.useTemplate', 'Create project from template')"
+              :disabled-reason="busyReason"
+            >
+              <ElButton class="template-card__edit" :disabled="props.busy" :aria-label="locale.t('library.useTemplate', 'Create project from template')" @click="emit('use', entry)">
+                <span class="template-card__edit-label">{{ locale.t('library.useTemplateShort', 'Use template') }}</span>
+                <ArrowRight class="template-card__use-arrow" :size="14" aria-hidden="true" />
+              </ElButton>
+            </WorkbenchCommandHint>
+            <WorkbenchCommandHint v-if="!entry.relatedSurfaces?.length" detached :anchor-class="entry.surface.kind === 'page' ? undefined : 'template-card__edit-hint'" :label="entry.providerId === 'personal' ? locale.t('library.edit', 'Edit template') : locale.t('library.customize', 'Customize')" :disabled-reason="busyReason">
+              <ElButton :class="entry.surface.kind === 'page' ? 'template-card__icon-action' : 'template-card__edit'" :disabled="props.busy" :aria-label="entry.providerId === 'personal' ? locale.t('library.edit', 'Edit template') : locale.t('library.customize', 'Customize')" @click="emit('edit', entry)">
+                <Pencil :class="{ 'template-card__edit-icon': entry.surface.kind !== 'page' }" :size="16" aria-hidden="true" />
+                <span v-if="entry.surface.kind !== 'page'" class="template-card__edit-label">{{ entry.providerId === 'personal' ? locale.t('library.edit', 'Edit template') : locale.t('library.customize', 'Customize') }}</span>
+                <ArrowRight v-if="entry.surface.kind !== 'page'" class="template-card__edit-arrow" :size="14" aria-hidden="true" />
               </ElButton>
             </WorkbenchCommandHint>
             <WorkbenchCommandHint detached :label="locale.t('library.copyFor', 'Duplicate {name}', { name: templateName(entry) })" :disabled-reason="busyReason">

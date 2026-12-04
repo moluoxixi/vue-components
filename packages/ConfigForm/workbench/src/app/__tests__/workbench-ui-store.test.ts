@@ -32,20 +32,21 @@ describe('workbench UI store', () => {
     vi.useRealTimers()
   })
 
-  it('owns routed-workspace, preview, mobile navigation, theme, locale, and message state', async () => {
+  it('owns routed-workspace, preview, resources, theme, locale, and message state', async () => {
     const ui = createWorkbenchUiStore({ locale: { locale: 'en-US' } })
 
     ui.openExportPreview('source')
     ui.setCreationOrigin({ focusKey: 'topbar-new-surface', path: '/projects/project-a/design/home' })
     ui.notify('Saved')
     ui.togglePreview()
+    ui.closeExportPreview()
+    ui.togglePreview()
     ui.setThemePreference('dark')
     ui.setPaletteFamily('morandi')
     ui.toggleLocale()
-    ui.selectMobileStudioView('theme')
+    ui.studioLeftView.value = 'theme'
     await nextTick()
 
-    expect(ui.exportDialogLoaded.value).toBe(true)
     expect(ui.exportPreviewMode.value).toBeUndefined()
     expect(ui.creationOrigin.value).toEqual({
       focusKey: 'topbar-new-surface',
@@ -53,7 +54,6 @@ describe('workbench UI store', () => {
     })
     expect(ui.message.value).toBe('Saved')
     expect(ui.previewOpen.value).toBe(false)
-    expect(ui.mobileStudioView.value).toBe('theme')
     expect(ui.studioLeftView.value).toBe('theme')
     expect(ui.themePreference.value).toBe('dark')
     expect(ui.resolvedTheme.value).toBe('dark')
@@ -103,12 +103,13 @@ describe('workbench UI store', () => {
     })
   })
 
-  it('returns from handoff to the requested mobile design panel', () => {
+  it('retains the selected resource panel across handoff', () => {
     const ui = createWorkbenchUiStore({})
+    ui.studioLeftView.value = 'layers'
     ui.openExportPreview('source')
-    ui.selectMobileStudioView('layers')
-    expect(ui.mode.value).toBe('design')
-    expect(ui.mobileStudioView.value).toBe('layers')
+    expect(ui.exportPreviewMode.value).toBe('source')
+    ui.closeExportPreview()
+    expect(ui.exportPreviewMode.value).toBeUndefined()
     expect(ui.studioLeftView.value).toBe('layers')
   })
 
@@ -123,13 +124,25 @@ describe('workbench UI store', () => {
     expect(ui.creationOrigin.value).toBeUndefined()
   })
 
-  it('preserves preview while opening Agent or returning focus to the canvas', () => {
+  it('preserves preview while switching resource tabs', () => {
     const ui = createWorkbenchUiStore({})
     ui.togglePreview()
-    ui.selectMobileStudioView('agent')
-    expect(ui.mode.value).toBe('experience')
-    ui.selectMobileStudioView('canvas')
-    expect(ui.mode.value).toBe('experience')
+    ui.studioLeftView.value = 'pages'
+    expect(ui.previewOpen.value).toBe(true)
+    expect(ui.studioLeftView.value).toBe('pages')
+  })
+
+  it('switches between experience and both handoff formats without retaining a second active view', () => {
+    const ui = createWorkbenchUiStore({})
+    ui.openExportPreview('source')
+    ui.togglePreview('tablet')
+    expect(ui.exportPreviewMode.value).toBeUndefined()
+    expect(ui.previewOpen.value).toBe(true)
+    expect(ui.previewViewport.value).toBe('tablet')
+
+    ui.openExportPreview('config')
+    expect(ui.previewOpen.value).toBe(false)
+    expect(ui.exportPreviewMode.value).toBe('config')
   })
 
   it('publishes a one-shot actionable notice without turning it into document state', () => {

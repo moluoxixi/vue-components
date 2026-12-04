@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import type { ProjectDocument } from '@moluoxixi/config-form-model'
 import type { TemplateDetails } from '../../../features/templates'
-import type { PreparedTemplatePreview, ProjectTemplateCatalogEntry } from '../../../project'
+import type { ProjectTemplateCatalogEntry } from '../../../project'
+import type { PreviewViewport } from '../../../studio'
+import { Monitor, RotateCcw, Smartphone, Tablet } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
+import { prepareRevisionPreview } from '../..'
 import { loadWorkbenchAdapter } from '../../../adapters'
 import WorkbenchCommandHint from '../../../components/WorkbenchCommandHint/index.vue'
-import { builtInTemplateCatalogProvider, copyTemplate, createBlankTemplate, createTemplateCatalogService, createUserTemplateStore, downloadSourceFile, prepareTemplatePreview, serializeTemplateArchive, TEMPLATE_ARCHIVE_MAX_BYTES } from '../../../project'
-import { DesignRuntimeHostFrame, SurfacePresentationFrame } from '../../components'
+import { builtInTemplateCatalogProvider, copyTemplate, createBlankTemplate, createTemplateCatalogService, createUserTemplateStore, downloadSourceFile, instantiateTemplateSurfacePreviewProject, serializeTemplateArchive, TEMPLATE_ARCHIVE_MAX_BYTES } from '../../../project'
+import { createWorkbenchPreviewSession } from '../../../session'
+import { PreviewWorkspace } from '../../components'
 import { useWorkbenchController, useWorkbenchUiStore } from '../../composables'
-import { templateDesignPath } from '../../navigation'
+import { pageDesignPath, templateDesignPath } from '../../navigation'
 import ManagementShell from './ManagementShell.vue'
 import TemplateDetailsDialog from './TemplateDetailsDialog.vue'
 import { TemplateManager } from './TemplatesView/components'
@@ -27,10 +32,31 @@ const creationOpen = ref(false)
 const creationError = ref('')
 const deleteTarget = shallowRef<ProjectTemplateCatalogEntry>()
 const previewTarget = shallowRef<ProjectTemplateCatalogEntry>()
-const preview = shallowRef<PreparedTemplatePreview>()
+const preview = createWorkbenchPreviewSession()
+const previewDocument = shallowRef<ProjectDocument>()
+const previewSurfaceId = ref('')
+const previewViewport = ref<PreviewViewport>('desktop')
+const previewPages = computed(() => {
+  const document = previewDocument.value
+  return document?.surfaceOrder.map(id => document.surfacesById[id]!).filter(surface => surface.kind === 'page') ?? []
+})
+const activePreviewPage = computed(() => {
+  const session = preview.session.value
+  const page = session?.instancesById[session.pageHistory.at(-1) ?? '']?.surfaceId
+  return page && previewPages.value.some(surface => surface.id === page) ? page : previewSurfaceId.value
+})
+const devices = computed(() => [
+  { id: 'desktop' as const, icon: Monitor, label: controller.workbenchLocale.value.t('canvas.desktop', 'Desktop') },
+  { id: 'tablet' as const, icon: Tablet, label: controller.workbenchLocale.value.t('canvas.tablet', 'Tablet') },
+  { id: 'mobile' as const, icon: Smartphone, label: controller.workbenchLocale.value.t('canvas.mobile', 'Mobile') },
+])
+const useReason = computed(() => busyReason.value || (previewTarget.value?.surface.kind !== 'page'
+  ? controller.workbenchLocale.value.t('library.useOverlayHint', 'Add this overlay from the page manager in an existing project.')
+  : undefined))
 const previewError = ref('')
 let disposed = false
 let previewRequest = 0
+let previewRevision = 0
 
 async function load(): Promise<void> {
   loading.value = true
@@ -150,15 +176,33 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
+function selectPreviewPage(surfaceId: string): void {
+  if (!previewDocument.value)
+    return
+  previewSurfaceId.value = surfaceId
+  previewError.value = ''
+  try {
+    preview.accept(prepareRevisionPreview({ document: previewDocument.value, surfaceId, repositoryRevision: ++previewRevision }))
+  }
+  catch (reason) {
+    previewError.value = reason instanceof Error ? reason.message : String(reason)
+  }
+}
+
 async function showPreview(entry: ProjectTemplateCatalogEntry): Promise<void> {
   const request = ++previewRequest
   previewTarget.value = entry
-  preview.value = undefined
+  previewDocument.value = undefined
+  preview.clear()
   previewError.value = ''
+  previewViewport.value = window.innerWidth < 640 ? 'mobile' : entry.manifest.preview.preferredViewport
   try {
     const adapter = await loadWorkbenchAdapter(entry.manifest.adapter)
-    if (!disposed && request === previewRequest)
-      preview.value = prepareTemplatePreview(entry, adapter, 'surface')
+    if (disposed || request !== previewRequest)
+      return
+    const instance = instantiateTemplateSurfacePreviewProject(entry, adapter.componentRegistry.lock)
+    previewDocument.value = instance.document
+    selectPreviewPage(instance.surfaceId)
   }
   catch (reason) {
     if (!disposed && request === previewRequest)
@@ -169,20 +213,47 @@ async function showPreview(entry: ProjectTemplateCatalogEntry): Promise<void> {
 function closePreview(): void {
   previewRequest += 1
   previewTarget.value = undefined
-  preview.value = undefined
+  previewDocument.value = undefined
+  preview.clear()
+}
+
+async function useTemplate(entry: ProjectTemplateCatalogEntry): Promise<void> {
+  if (busy.value || entry.surface.kind !== 'page')
+    return
+  busy.value = true
+  previewError.value = ''
+  error.value = ''
+  try {
+    if (await controller.createProjectFromTemplate(entry, nameFor(entry))) {
+      const project = controller.currentProject.value
+      const surfaceId = controller.currentSurfaceId.value
+      if (project && surfaceId)
+        await router.push(pageDesignPath(project.id, surfaceId))
+    }
+    else if (previewTarget.value) {
+      previewError.value = ui.message.value
+    }
+    else {
+      error.value = ui.message.value
+    }
+  }
+  finally {
+    busy.value = false
+  }
 }
 
 onMounted(load)
 onBeforeUnmount(() => {
   disposed = true
   previewRequest += 1
+  preview.dispose()
   store.close()
 })
 </script>
 
 <template>
   <ManagementShell :palette="ui.paletteFamily.value" :theme="ui.resolvedTheme.value">
-    <TemplateManager :templates="templates" :locale="controller.localeOptions.value" :loading="loading" :busy="busy" :error="error" :notice="notice" @import="importTemplates" @export="exportTemplates" @create="creationError = ''; creationOpen = true" @edit="edit" @duplicate="duplicate" @delete="deleteTarget = $event" @preview="showPreview" @retry="load" />
+    <TemplateManager :templates="templates" :locale="controller.localeOptions.value" :loading="loading" :busy="busy" :error="error" :notice="notice" @import="importTemplates" @export="exportTemplates" @create="creationError = ''; creationOpen = true" @edit="edit" @duplicate="duplicate" @delete="deleteTarget = $event" @preview="showPreview" @use="useTemplate" @retry="load" />
     <TemplateDetailsDialog v-model="creationOpen" with-types :busy="busy" :error="creationError" :locale="controller.localeOptions.value" @confirm="create" />
     <ElDialog :model-value="Boolean(deleteTarget)" :title="controller.workbenchLocale.value.t('library.deleteTitle', 'Delete template?')" width="min(440px, calc(var(--wb-viewport-width) - 24px))" align-center append-to="#workbench-overlays" :close-on-press-escape="!busy" :show-close="!busy" @update:model-value="!busy && (deleteTarget = undefined)">
       <p>{{ controller.workbenchLocale.value.t('library.deleteHint', 'Delete {name}? Pages already created from it will keep their own copies.', { name: deleteTarget ? nameFor(deleteTarget) : '' }) }}</p>
@@ -198,25 +269,83 @@ onBeforeUnmount(() => {
         </WorkbenchCommandHint>
       </template>
     </ElDialog>
-    <ElDialog :model-value="Boolean(previewTarget)" class="library-preview-dialog" :title="previewTarget ? nameFor(previewTarget) : ''" width="min(980px, calc(var(--wb-viewport-width) - 24px))" top="1rem" append-to="#workbench-overlays" destroy-on-close @update:model-value="closePreview">
-      <p v-if="previewError" role="alert">
-        {{ previewError }}
-      </p>
-      <SurfacePresentationFrame v-else-if="preview && previewTarget" :surface="previewTarget.surface" breakpoint="desktop">
-        <DesignRuntimeHostFrame :adapter="preview.adapter" breakpoint="desktop" :camera-scale="1" :locale="controller.workbenchLocale.value.locale" :model-value="preview.values" :namespace="preview.namespace" :resolve-compilation="() => preview?.compilation" :title="controller.workbenchLocale.value.t('template.previewTitle', '{name} Runtime preview', { name: nameFor(previewTarget) })" variant="canvas" @error="previewError = $event.message" />
-      </SurfacePresentationFrame>
-      <p v-else role="status">
+    <ElDialog
+      :model-value="Boolean(previewTarget)"
+      class="library-preview-dialog"
+      :title="previewTarget ? nameFor(previewTarget) : ''"
+      width="min(1080px, calc(var(--wb-viewport-width) - 24px))"
+      align-center
+      append-to="#workbench-overlays"
+      destroy-on-close
+      :close-on-click-modal="false"
+      @update:model-value="closePreview"
+    >
+      <div v-if="previewTarget" class="library-preview__details">
+        <p>{{ controller.workbenchLocale.value.t(`template.catalog.${previewTarget.manifest.id}.description`, previewTarget.manifest.description) }}</p>
+        <div class="library-preview__tools">
+          <ElSelect
+            v-if="previewPages.length > 1"
+            :model-value="activePreviewPage"
+            :aria-label="controller.workbenchLocale.value.t('library.previewPage', 'Preview page')"
+            append-to="#workbench-overlays"
+            @change="selectPreviewPage"
+          >
+            <ElOption v-for="page in previewPages" :key="page.id" :value="page.id" :label="page.name" />
+          </ElSelect>
+          <div class="workbench-view-switch" role="group" :aria-label="controller.workbenchLocale.value.t('library.previewDevice', 'Preview device')">
+            <WorkbenchCommandHint v-for="device in devices" :key="device.id" :label="device.label">
+              <button class="topbar-icon" type="button" :aria-label="device.label" :aria-pressed="previewViewport === device.id" @click="previewViewport = device.id">
+                <component :is="device.icon" :size="16" aria-hidden="true" />
+              </button>
+            </WorkbenchCommandHint>
+          </div>
+          <WorkbenchCommandHint v-if="previewDocument" :label="controller.workbenchLocale.value.t('library.previewReset', 'Reset template preview')">
+            <button type="button" class="topbar-icon" :aria-label="controller.workbenchLocale.value.t('library.previewReset', 'Reset template preview')" @click="selectPreviewPage(activePreviewPage)">
+              <RotateCcw :size="16" aria-hidden="true" />
+            </button>
+          </WorkbenchCommandHint>
+        </div>
+      </div>
+      <ElAlert v-if="previewError || preview.error.value" :title="previewError || preview.error.value?.message" role="alert" type="error" :closable="false" />
+      <div v-if="preview.compilation.value && previewTarget" class="library-preview__viewport">
+        <PreviewWorkspace
+          open
+          :viewport="previewViewport"
+          :adapter="previewTarget.manifest.adapter"
+          :compilation="preview.compilation.value"
+          :session="preview.session.value"
+          :session-id="preview.sessionId.value"
+          :revision="preview.revision.value"
+          :locale="controller.localeOptions.value"
+          :state="{ tone: 'live', label: '' }"
+          @close="closePreview"
+          @ready="preview.handleRuntimeReady"
+          @mounted="preview.handleRuntimeMounted"
+          @error="preview.handleRuntimeError"
+          @session="preview.handleSession"
+          @instance-state="preview.handleInstanceState"
+        />
+      </div>
+      <p v-else-if="!previewError" class="library-preview__loading" role="status">
         {{ controller.workbenchLocale.value.t('template.preparingPreview', 'Preparing preview') }}
       </p>
       <template #footer>
         <ElButton @click="closePreview">
           {{ controller.workbenchLocale.value.t('action.close', 'Close') }}
-        </ElButton><WorkbenchCommandHint v-if="previewTarget" detached :label="controller.workbenchLocale.value.t('library.customize', 'Customize')" :disabled-reason="busyReason">
-          <ElButton type="primary" :disabled="busy" @click="edit(previewTarget)">
+        </ElButton>
+        <WorkbenchCommandHint v-if="previewTarget && !previewTarget.relatedSurfaces?.length" detached :label="controller.workbenchLocale.value.t('library.customize', 'Customize')" :disabled-reason="busyReason">
+          <ElButton :disabled="busy" @click="edit(previewTarget)">
             {{ previewTarget.providerId === 'personal' ? controller.workbenchLocale.value.t('library.edit', 'Edit template') : controller.workbenchLocale.value.t('library.customize', 'Customize') }}
+          </ElButton>
+        </WorkbenchCommandHint>
+        <WorkbenchCommandHint v-if="previewTarget" detached :label="controller.workbenchLocale.value.t('library.useTemplate', 'Create project from template')" :disabled-reason="useReason">
+          <ElButton type="primary" :loading="busy" :disabled="Boolean(useReason)" @click="useTemplate(previewTarget)">
+            {{ controller.workbenchLocale.value.t('library.useTemplate', 'Create project from template') }}
           </ElButton>
         </WorkbenchCommandHint>
       </template>
     </ElDialog>
   </ManagementShell>
 </template>
+
+<style src="./TemplatesView/style/index.css" />

@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { createProject, openPageManagement, selectDatasetView } from './helpers'
+import { createProject, openPageManagement, openWorkspaceResource, runWorkspaceAction, selectDatasetView } from './helpers'
 
 const phones = [
   { width: 320, height: 568 },
@@ -79,8 +79,8 @@ test('phone safe areas keep navigation, dialogs and source handoff inside the us
   expect(appBounds!.y).toBe(47)
   expect(appBounds!.y + appBounds!.height).toBeCloseTo(810, 0)
   const context = page.getByRole('group', { name: 'Current project and page', exact: true })
-  await fits(context.getByRole('button', { name: 'Element Plus profile form', exact: true }))
-  await page.getByRole('button', { name: 'Handoff', exact: true }).click()
+  await fits(context.getByRole('button', { name: 'Manage pages', exact: true }))
+  await runWorkspaceAction(page, 'Handoff')
   const source = page.locator('.source-pane')
   await fits(source)
   await fits(source.getByRole('button', { name: 'Download project', exact: true }))
@@ -109,7 +109,7 @@ test('preview and source use the remaining phone space without shrinking the run
   await page.goto('/')
   await createProject(page, 'element')
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('tab', { name: 'Theme', exact: true }).click()
+  await openWorkspaceResource(page, 'Theme')
   for (const viewport of phones) {
     await page.setViewportSize(viewport)
     const overflow = await page.locator('.project-theme-groups:visible').evaluate(node => node.scrollWidth - node.clientWidth)
@@ -128,10 +128,10 @@ test('preview and source use the remaining phone space without shrinking the run
     const frame = preview.locator('iframe')
     await fits(frame)
     expect((await frame.boundingBox())!.height).toBeGreaterThan(160)
-    await expect(page.locator('.mobile-studio-dock')).not.toBeVisible()
+    await fits(page.getByRole('textbox', { name: 'Message Agent', exact: true }))
     await noOverflow(page)
   }
-  await page.getByRole('button', { name: 'Handoff', exact: true }).click()
+  await runWorkspaceAction(page, 'Handoff')
   const source = page.locator('.source-pane')
   await source.getByRole('treeitem', { name: 'main.ts', exact: true }).click()
   for (const viewport of phones) {

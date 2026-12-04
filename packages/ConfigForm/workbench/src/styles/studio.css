@@ -177,11 +177,11 @@
 .preview-canvas {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   min-height: 0;
   @apply p-4;
-  overflow: hidden;
+  overflow: auto;
   color: var(--wb-canvas-ink);
   background: var(--wb-canvas-backdrop);
 }
@@ -200,7 +200,8 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  width: min(var(--studio-preview-width, 900px), 100%);
+  width: var(--studio-preview-display-width, min(900px, 100%));
+  @apply mx-auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -260,17 +261,6 @@
   color: var(--wb-canvas-danger-ink);
   border-bottom: 1px solid var(--wb-canvas-danger-line);
   background: var(--wb-canvas-danger-soft);
-}
-
-.preview-diagnostics strong,
-.preview-diagnostics p {
-  @apply m-0;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.preview-diagnostics p {
-  @apply mt-1;
 }
 
 .preview-errors p {

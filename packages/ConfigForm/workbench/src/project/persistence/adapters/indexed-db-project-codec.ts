@@ -460,7 +460,6 @@ export function parseStoredEntity(
 export async function parseStoredResourceBytes(
   input: unknown,
   identity: { projectId: string, resourceId: string, contentHash: string },
-  version: 4 = PROJECT_ENTITY_CODEC_VERSION,
 ): Promise<StoredProjectResourceBytes> {
   if (!isStoredRecord(input)
     || !hasOnlyKeys(input, [
@@ -473,7 +472,7 @@ export async function parseStoredResourceBytes(
       'version',
     ])
     || input.kind !== 'resource-bytes'
-    || input.version !== version
+    || input.version !== PROJECT_ENTITY_CODEC_VERSION
     || input.projectId !== identity.projectId
     || input.resourceId !== identity.resourceId
     || input.contentHash !== identity.contentHash
@@ -494,7 +493,7 @@ export async function parseStoredResourceBytes(
       kind: 'resource-bytes',
       projectId: input.projectId,
       resourceId: input.resourceId,
-      version,
+      version: PROJECT_ENTITY_CODEC_VERSION,
     }
   }
   catch {

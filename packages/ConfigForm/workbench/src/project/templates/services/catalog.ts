@@ -168,7 +168,7 @@ function parseManifest(input: unknown, providerId: string): ProjectTemplateManif
   }
 }
 
-function parseSeedSurface(surfaceInput: unknown, manifest: ProjectTemplateManifest): ProjectSurface | TemplateCatalogDiagnostic {
+function parseSeedSurface(surfaceInput: unknown, manifest: ProjectTemplateManifest, primary = true): ProjectSurface | TemplateCatalogDiagnostic {
   if (!isRecord(surfaceInput))
     return { code: 'TEMPLATE_SEED_INVALID', message: `Template "${manifest.id}" Surface seed must be an object.`, templateId: manifest.id, path: 'surface' }
   const parsed = projectSurfaceSchema.safeParse(surfaceInput)
@@ -182,7 +182,7 @@ function parseSeedSurface(surfaceInput: unknown, manifest: ProjectTemplateManife
     }
   }
   const parsedSurface = parsed.data
-  if (manifest.preview.surfaceId !== parsedSurface.id) {
+  if (primary && manifest.preview.surfaceId !== parsedSurface.id) {
     return { code: 'TEMPLATE_SEED_INVALID', message: `Template "${manifest.id}" preview surfaceId does not match its seed.`, templateId: manifest.id, path: 'manifest.preview.surfaceId' }
   }
   const required = new Set(manifest.registry.components.map(component => component.key))
@@ -195,16 +195,19 @@ function parseSeedSurface(surfaceInput: unknown, manifest: ProjectTemplateManife
   return parsedSurface
 }
 
-function validateIdentityReferences(surface: ProjectSurface, manifest: ProjectTemplateManifest): TemplateCatalogDiagnostic | undefined {
+function validateIdentityReferences(surfaces: ProjectSurface[], manifest: ProjectTemplateManifest): TemplateCatalogDiagnostic | undefined {
   let sequence = 0
+  const remappedIds = new Map(surfaces.map((surface, index) => [surface.id, `template-validation-surface-${index}`]))
   try {
-    remapProjectSurfaceIdentity(surface, 'template-validation-surface', {
-      create: kind => `template-validation-${kind}-${++sequence}`,
-    }, {
-      datasets: new Map(),
-      resources: new Map(),
-      surfaces: new Map([[surface.id, 'template-validation-surface']]),
-    })
+    for (const surface of surfaces) {
+      remapProjectSurfaceIdentity(surface, remappedIds.get(surface.id)!, {
+        create: kind => `template-validation-${kind}-${++sequence}`,
+      }, {
+        datasets: new Map(),
+        resources: new Map(),
+        surfaces: remappedIds,
+      })
+    }
   }
   catch (error) {
     return {
@@ -231,8 +234,8 @@ export function parseProjectTemplateSeed(input: unknown, providerId: string): Pr
   if (unsafePath) {
     return { code: 'TEMPLATE_UNSAFE_KEY', message: `Template provider data is not JSON-safe at ${unsafePath}.`, providerId, path: unsafePath }
   }
-  if (!isRecord(input) || Object.keys(input).some(key => key !== 'manifest' && key !== 'surface')) {
-    return { code: 'TEMPLATE_INVALID', message: 'Template seed must contain only manifest and surface.', providerId }
+  if (!isRecord(input) || !hasOnlyKeys(input, ['manifest', 'surface', 'relatedSurfaces'])) {
+    return { code: 'TEMPLATE_INVALID', message: 'Template seed must contain manifest, surface and optional related surfaces.', providerId }
   }
   const manifest = parseManifest(input.manifest, providerId)
   if ('code' in manifest)
@@ -240,14 +243,33 @@ export function parseProjectTemplateSeed(input: unknown, providerId: string): Pr
   const surface = parseSeedSurface(input.surface, manifest)
   if ('code' in surface)
     return { ...surface, providerId }
-  const identityDiagnostic = validateIdentityReferences(surface, manifest)
+  const relatedSurfaces: ProjectSurface[] = []
+  if (input.relatedSurfaces !== undefined) {
+    if (!Array.isArray(input.relatedSurfaces) || surface.kind !== 'page')
+      return { code: 'TEMPLATE_SEED_INVALID', message: 'Related surfaces require a Page template.', providerId, templateId: manifest.id, path: 'relatedSurfaces' }
+    for (const candidate of input.relatedSurfaces) {
+      const related = parseSeedSurface(candidate, manifest, false)
+      if ('code' in related)
+        return { ...related, providerId }
+      relatedSurfaces.push(related)
+    }
+  }
+  const surfaces = [surface, ...relatedSurfaces]
+  const routes = surfaces.flatMap(item => item.kind === 'page' ? [item === surface ? '/' : item.route] : [])
+  if (new Set(surfaces.map(item => item.id)).size !== surfaces.length || new Set(routes).size !== routes.length)
+    return { code: 'TEMPLATE_SEED_INVALID', message: 'Template surfaces must have unique IDs and page routes.', providerId, templateId: manifest.id, path: 'relatedSurfaces' }
+  const identityDiagnostic = validateIdentityReferences(surfaces, manifest)
   if (identityDiagnostic)
     return { ...identityDiagnostic, providerId }
-  return { manifest, surface }
+  return { manifest, surface, ...(relatedSurfaces.length ? { relatedSurfaces } : {}) }
+}
+
+export function pickProjectTemplateSeed({ manifest, surface, relatedSurfaces }: ProjectTemplateSeed): ProjectTemplateSeed {
+  return { manifest, surface, ...(relatedSurfaces?.length ? { relatedSurfaces } : {}) }
 }
 
 export function getProjectTemplateSeedFingerprint(seed: ProjectTemplateSeed): string {
-  return `fnv1a:${getConfigFormJsonSemanticHash({ manifest: seed.manifest, surface: seed.surface })}`
+  return `fnv1a:${getConfigFormJsonSemanticHash(pickProjectTemplateSeed(seed))}`
 }
 
 function cloneEntry(entry: ProjectTemplateCatalogEntry): ProjectTemplateCatalogEntry {
@@ -348,6 +370,8 @@ export function analyzeTemplateEligibility(
       path: 'surface.kind',
     })
   }
+  if (input.target === 'surface' && template.relatedSurfaces?.length)
+    add({ code: 'TEMPLATE_TARGET_KIND_INVALID', message: 'This template creates a project with multiple pages.', path: 'relatedSurfaces' })
   if (manifest.adapter !== input.registry.adapter || manifest.registry.adapter !== input.registry.adapter) {
     add({ code: 'TEMPLATE_REGISTRY_ADAPTER_MISMATCH', message: `Template requires ${manifest.adapter}; selected Registry is ${input.registry.adapter}.` })
   }

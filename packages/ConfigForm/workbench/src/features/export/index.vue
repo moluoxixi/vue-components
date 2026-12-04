@@ -6,6 +6,7 @@ import {
   Braces,
   ChevronDown,
   CircleCheck,
+  CircleHelp,
   Clipboard,
   Code2,
   Download,
@@ -41,6 +42,9 @@ const props = defineProps<SourceWorkspaceProps>()
 const emit = defineEmits<SourceWorkspaceEmits>()
 
 const locale = computed(() => createDesignerLocale(props.locale))
+const downloadLabel = computed(() => props.mode === 'config'
+  ? locale.value.t('export.bindingsZip', 'Download binding code')
+  : locale.value.t('export.projectZip', 'Download project'))
 const hasBindingMode = computed(() => props.currentCompilation?.key.registryAdapter !== 'studio')
 const deliveryPurpose = computed(() => props.mode === 'config'
   ? locale.value.t('export.bindingPurpose', 'For an existing Vue project using ConfigForm: start with the page config and its Vue component; the bindings export is not a standalone app.')
@@ -411,14 +415,12 @@ async function downloadBundle(scope: 'project' | 'surface' = 'project'): Promise
               class="source-workspace__download-project"
               :disabled="!activeFileSet || actionsBusy"
               :loading="downloading"
+              :aria-label="downloadLabel"
+              :title="downloadLabel"
               @click="downloadBundle()"
             >
               <Download :size="15" aria-hidden="true" />
-              {{
-                props.mode === 'config'
-                  ? locale.t('export.bindingsZip', 'Download binding code')
-                  : locale.t('export.projectZip', 'Download project')
-              }}
+              <span class="source-workspace__download-label">{{ downloadLabel }}</span>
             </ElButton>
           </ControlHint>
           <ControlHint :reason="busyReason">
@@ -475,27 +477,40 @@ async function downloadBundle(scope: 'project' | 'surface' = 'project'): Promise
           </ControlHint>
         </div>
       </div>
-    </header>
-    <div class="source-workspace__guidance">
-      <div class="source-workspace__guide-copy">
-        <p>{{ locale.locale === 'zh-CN' ? '下载独立 Vue 项目，运行方式见压缩包中的 README。' : 'Download the standalone Vue project. Follow the README to run it.' }}</p>
-      </div>
-      <ElPopover trigger="click" :width="280" append-to="#workbench-overlays" :title="locale.t('export.guide', 'Handoff guide')">
-        <template #reference>
-          <ElButton class="source-workspace__guide-trigger" native-type="button" text>
-            {{ locale.t('export.guide', 'Handoff guide') }}
+      <div class="source-workspace__guidance">
+        <div class="source-workspace__guide-copy">
+          <p>{{ locale.locale === 'zh-CN' ? '下载独立 Vue 项目，运行方式见压缩包中的 README。' : 'Download the standalone Vue project. Follow the README to run it.' }}</p>
+        </div>
+        <ElPopover trigger="click" :width="280" append-to="#workbench-overlays" :title="locale.t('export.guide', 'Handoff guide')">
+          <template #reference>
+            <ElButton
+              class="source-workspace__guide-trigger"
+              native-type="button"
+              text
+              :aria-label="locale.t('export.guide', 'Handoff guide')"
+              :title="locale.t('export.guide', 'Handoff guide')"
+            >
+              <CircleHelp :size="16" aria-hidden="true" />
+              <span class="source-workspace__guide-label">{{ locale.t('export.guide', 'Handoff guide') }}</span>
+            </ElButton>
+          </template>
+          <p>{{ deliveryPurpose }}</p>
+          <p>{{ designBoundary }}</p>
+        </ElPopover>
+        <ControlHint :reason="designUnavailableReason">
+          <ElButton
+            native-type="button"
+            :disabled="!!designUnavailableReason"
+            :aria-label="locale.t('export.designJson', 'Save design JSON')"
+            :title="locale.t('export.designJson', 'Save design JSON')"
+            @click="chooseDownload('project-json')"
+          >
+            <FileJson2 :size="15" aria-hidden="true" />
+            <span class="source-workspace__guide-label">{{ locale.t('export.designJson', 'Save design JSON') }}</span>
           </ElButton>
-        </template>
-        <p>{{ deliveryPurpose }}</p>
-        <p>{{ designBoundary }}</p>
-      </ElPopover>
-      <ControlHint :reason="designUnavailableReason">
-        <ElButton native-type="button" :disabled="!!designUnavailableReason" @click="chooseDownload('project-json')">
-          <FileJson2 :size="15" aria-hidden="true" />
-          {{ locale.t('export.designJson', 'Save design JSON') }}
-        </ElButton>
-      </ControlHint>
-    </div>
+        </ControlHint>
+      </div>
+    </header>
     <div
       class="source-workspace__body relative flex min-h-0 min-w-0 w-full flex-auto flex-col overflow-hidden bg-wb-editor-surface"
       :aria-busy="refreshing"

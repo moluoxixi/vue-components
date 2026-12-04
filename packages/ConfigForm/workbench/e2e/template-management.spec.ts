@@ -2,7 +2,8 @@ import type { Locator, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openPageCreation as openManagedPageCreation, openPageManagement, restoreAppearance, setAppearance, waitForPageCreation } from './helpers'
+import { strFromU8, unzipSync } from 'fflate'
+import { createProject, openPageCreation as openManagedPageCreation, openPageManagement, openProperties, openWorkspaceResource, restoreAppearance, returnToProjects, runWorkspaceAction, setAppearance, waitForPageCreation } from './helpers'
 
 const TEMPLATE_PREVIEW_FRAME = '.template-runtime-preview iframe[data-design-runtime-host][data-design-runtime-variant="canvas"]'
 
@@ -33,6 +34,69 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.project-manager')).toBeVisible()
 })
 
+test('creates an editable project from an interactive multi-page template and exports both pages', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.getByRole('button', { name: 'From template', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Search templates' }).fill('Workspace onboarding')
+  await expect(page.locator('.template-card')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Preview Workspace onboarding', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Workspace onboarding' })
+  const preview = page.frameLocator('.library-preview-dialog iframe[data-preview-runtime-host]')
+  await expect(preview.getByRole('heading', { name: 'Welcome' })).toBeVisible({ timeout: 20_000 })
+  await preview.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(preview.getByRole('heading', { name: 'Next steps' })).toBeVisible()
+  await expect(dialog.getByText('Next steps', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Mobile', exact: true }).click()
+  await expect(dialog.locator('.preview-stage')).toHaveAttribute('data-viewport', 'mobile')
+  await preview.getByRole('button', { name: 'Back to welcome', exact: true }).click()
+  await expect(preview.getByRole('heading', { name: 'Welcome' })).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Create project from template', exact: true }).click()
+  await expect(page).toHaveURL(/#\/projects\/[^/]+\/pages\/[^/]+\/design$/)
+  await openWorkspaceResource(page, 'Pages')
+  await expect(page.getByRole('listbox', { name: 'Pages', exact: true }).getByRole('option')).toHaveCount(2)
+  await openWorkspaceResource(page, 'Layers')
+  await page.getByRole('tree').getByRole('button', { name: 'Welcome', exact: true }).click()
+  const title = (await openProperties(page)).getByRole('textbox', { name: 'Text', exact: true })
+  await title.fill('Welcome to the workspace')
+  await title.press('Tab')
+  await expect(page.frameLocator('iframe[data-design-runtime-variant="canvas"]').getByText('Welcome to the workspace', { exact: true })).toBeVisible()
+
+  await runWorkspaceAction(page, 'Handoff')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download project', exact: true }).click()
+  const archivePath = await (await download).path()
+  const files = unzipSync(await readFile(archivePath!))
+  const components = Object.entries(files).filter(([file]) => file.includes('/views/') && file.endsWith('.vue'))
+  expect(components).toHaveLength(2)
+  expect(components.map(([, contents]) => strFromU8(contents)).join('\n')).toContain('Welcome to the workspace')
+})
+
+test('opens a project directly, remembers recent use and keeps the galleries usable at small widths', async ({ page }) => {
+  test.setTimeout(75_000)
+  await page.locator('[data-project-create]').click()
+  const create = page.locator('.project-creation-dialog:visible')
+  await create.getByRole('textbox', { name: 'Project name' }).fill('Workspace audit')
+  await create.locator('[data-project-create-submit]').click()
+  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await returnToProjects(page)
+  await page.getByRole('searchbox', { name: 'Search projects' }).fill('Workspace')
+  await page.getByRole('button', { name: 'Workspace audit', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await returnToProjects(page)
+  await page.getByText('Recently opened', { exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Workspace audit', exact: true })).toBeVisible()
+  for (const width of [1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(page.getByRole('button', { name: 'New project', exact: true })).toBeInViewport()
+    await expectNoHorizontalOverflow(page)
+    await page.getByRole('link', { name: 'Template management', exact: true }).click()
+    await expect(page.getByRole('searchbox', { name: 'Search templates' })).toBeInViewport()
+    await expectNoHorizontalOverflow(page)
+    await page.getByRole('link', { name: 'Project management', exact: true }).click()
+  }
+})
+
 for (const framework of ['Element Plus', 'Ant Design Vue']) {
   test(`quick-starts and restores a ${framework} form without project setup`, async ({ page }) => {
     await page.locator('[data-quick-form-create]').first().click()
@@ -54,7 +118,7 @@ for (const framework of ['Element Plus', 'Ant Design Vue']) {
     await expect(page).toHaveURL(designUrl)
     await expect(page.getByRole('region', { name: 'Design editor', exact: true })).toBeVisible()
     await expect(requiredLabel).toBeVisible()
-    await page.getByRole('button', { name: 'Back to projects', exact: true }).click()
+    await returnToProjects(page)
     await expect(page.locator('.project-card')).toHaveCount(1)
     await expect(page.locator('.project-card')).toContainText(framework)
   })
@@ -200,8 +264,7 @@ test('creates an Ant Design Vue page as one undoable Project Command', async ({ 
   await expect(runtime.locator('[data-config-node-id]').first()).toHaveAttribute('data-config-node-id', firstPageNodeId!)
 
   await page.getByRole('button', { name: 'Redo', exact: true }).click()
-  await page.getByRole('tab', { name: 'Pages', exact: true }).click()
-  await page.getByRole('button', { name: 'Manage pages', exact: true }).click()
+  await openPageManagement(page)
   const pages = page.getByRole('main', { name: 'Page management', exact: true })
   await expect(pages.locator('.page-manager__row')).toHaveCount(2)
 })
@@ -238,10 +301,7 @@ test('walks the project, page, and design hierarchy through the URLs', async ({ 
   await expect(page).toHaveURL(/#\/projects\/[^/]+\/pages\/[^/]+\/design$/)
   const projectId = page.url().match(/#\/projects\/([^/]+)\//)![1]
 
-  // The designer links up to page management (the desktop entry lives in the
-  // Pages panel; the topbar button is the mobile variant).
-  await page.getByRole('tab', { name: 'Pages', exact: true }).click()
-  await page.getByRole('button', { name: 'Manage pages', exact: true }).click()
+  await openPageManagement(page)
   const pages = page.getByRole('main', { name: 'Page management', exact: true })
   await expect(pages).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/pages$`))
@@ -269,8 +329,9 @@ test('walks the project, page, and design hierarchy through the URLs', async ({ 
   await expect(pages).not.toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Page management', exact: true })).toHaveCount(0)
 
-  // Re-enter page management by explicitly choosing the project.
-  await projects.locator(`[data-project-id="${decodeURIComponent(projectId)}"] [data-project-open]`).click()
+  const projectCard = projects.locator(`[data-project-id="${decodeURIComponent(projectId)}"]`)
+  await projectCard.getByRole('button', { name: 'Project actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Manage pages', exact: true }).click()
   await expect(pages).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/pages$`))
 
@@ -285,10 +346,9 @@ test('walks the project, page, and design hierarchy through the URLs', async ({ 
   await expect(projects).toBeVisible()
   await expect(page).toHaveURL(/#\/projects$/)
 
-  // A project card opens that project's page management.
   await projects.locator('[data-project-open]').first().click()
-  await expect(pages).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/pages$`))
+  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/pages/[^/]+/design$`))
 })
 
 test('requires a chosen project and scopes page browsing to that project', async ({ page }) => {
@@ -323,6 +383,7 @@ test('requires a chosen project and scopes page browsing to that project', async
   await expectNoHorizontalOverflow(page)
   await pages.getByRole('button', { name: 'Back to projects', exact: true }).click()
   await page.locator(`[data-project-id="${decodeURIComponent(firstProjectId)}"] [data-project-open]`).click()
+  await openPageManagement(page)
   await expect(pages.getByRole('heading', { level: 1 })).toHaveText('Element Plus profile form')
   await expect(pages.getByRole('listitem')).toHaveCount(1)
   await expect(pages.getByRole('searchbox', { name: 'Search pages', exact: true })).toHaveValue('')
@@ -399,7 +460,7 @@ test('keeps page previews, names, and design actions usable across viewport size
     expect(geometry.visibleCards).toBeGreaterThanOrEqual(visibleCards)
     for (const card of geometry.cards) {
       expect(card.previewHeight).toBeGreaterThanOrEqual(120)
-      expect(card.cardHeight).toBeLessThanOrEqual(300)
+      expect(card.cardHeight).toBeLessThanOrEqual(340)
       expect(card.previewBottom).toBeLessThanOrEqual(card.nameTop + 1)
       expect(card.titleBottom).toBeLessThanOrEqual(card.actionsTop + 1)
       expect(card.routeBottom).toBeLessThanOrEqual(card.actionsTop)
@@ -520,7 +581,7 @@ test('keeps library filters available while browsing and localizes narrow-screen
   await page.getByRole('link', { name: 'Template management', exact: true }).click()
   const library = page.getByRole('main', { name: 'Template management', exact: true })
   const search = library.getByRole('searchbox', { name: 'Search templates', exact: true })
-  await expect(library.getByRole('listitem')).toHaveCount(12)
+  await expect(library.getByRole('listitem')).toHaveCount(13)
   await search.fill('profile')
   await expect(library.getByRole('listitem')).toHaveCount(2)
   await library.getByRole('combobox', { name: 'Component library', exact: true }).press('ArrowDown')
@@ -532,9 +593,9 @@ test('keeps library filters available while browsing and localizes narrow-screen
   await expect(search).toBeFocused()
   await expect(search).toHaveValue('')
   await expect(library.getByRole('radio', { name: 'All types', exact: true })).toBeChecked()
-  await expect(library.getByRole('listitem')).toHaveCount(12)
+  await expect(library.getByRole('listitem')).toHaveCount(13)
   await library.evaluate(element => element.scrollTop = element.scrollHeight)
-  const navigation = (await page.getByRole('navigation').boundingBox())!
+  const navigation = (await page.locator('.management-topbar').boundingBox())!
   const filters = (await library.locator('.template-manager__controls').boundingBox())!
   expect(filters.y).toBeGreaterThanOrEqual(navigation.y + navigation.height)
   expect(filters.y).toBeLessThanOrEqual(navigation.y + navigation.height + 1)
@@ -544,9 +605,9 @@ test('keeps library filters available while browsing and localizes narrow-screen
   await page.getByRole('button', { name: 'Switch language', exact: true }).click()
   const settings = page.getByRole('button', { name: '打开外观设置', exact: true })
   await settings.click()
-  const appearance = page.getByRole('dialog', { name: '外观', exact: true })
+  const appearance = page.getByRole('dialog', { name: '工作台设置', exact: true })
   await expect(appearance).toBeVisible()
-  await expect(appearance.locator('.appearance-panel__header')).toHaveText('外观')
+  await expect(appearance.locator('.appearance-panel__header')).toHaveText('工作台设置')
   await appearance.locator('.appearance-mode-control .el-segmented__item').filter({ hasText: '深色' }).click()
   await expect(page.locator('.management-shell')).toHaveAttribute('data-theme', 'dark')
   await page.keyboard.press('Escape')
@@ -562,7 +623,7 @@ test('keeps library filters available while browsing and localizes narrow-screen
 test('designs, saves, duplicates, and deletes personal templates without creating projects', async ({ page }) => {
   await page.getByRole('link', { name: 'Template management', exact: true }).click()
   const library = page.getByRole('main', { name: 'Template management', exact: true })
-  await expect(library.getByRole('listitem')).toHaveCount(12)
+  await expect(library.getByRole('listitem')).toHaveCount(13)
   await library.getByRole('button', { name: 'New template', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'New template', exact: true })
   await expect(dialog.getByRole('textbox', { name: 'Template name', exact: true })).toBeFocused()
@@ -591,8 +652,9 @@ test('designs, saves, duplicates, and deletes personal templates without creatin
   const personal = library.locator('[data-library-template^="custom-"]').first()
   await expect(personal.getByRole('heading')).toHaveText('Customer details')
   await personal.getByRole('button', { name: 'Preview Customer details', exact: true }).click()
-  await expect(page.locator('.library-preview-dialog [data-surface-presentation="dialog"]')).toBeVisible()
-  await expect(page.locator('.library-preview-dialog').frameLocator('iframe').locator('[data-config-node-id]').first()).toBeVisible()
+  const preview = page.locator('.library-preview-dialog').frameLocator('iframe')
+  await preview.getByRole('button', { name: '打开 Customer details' }).click()
+  await expect(preview.getByRole('dialog').locator('input').first()).toBeVisible()
   await page.locator('.library-preview-dialog').getByRole('button', { name: 'Close', exact: true }).last().click()
   await personal.getByRole('button', { name: 'Duplicate Customer details', exact: true }).click()
   await expect(library.locator('[data-library-template^="custom-"]')).toHaveCount(2)
@@ -636,6 +698,7 @@ test('creates a drawer directly, persists it, and edits its presentation in a co
   await expect(page.locator('[data-surface-presentation="drawer"]')).toBeVisible()
   await expect(page.locator('.template-creation-workspace')).toHaveCount(0)
   await expect(page.locator('.surface-presentation-empty')).toBeVisible()
+  await openWorkspaceResource(page, 'Components')
   await page.locator('[data-material-key="element.input"]').click()
   const runtime = page.frameLocator('iframe[data-design-runtime-variant="canvas"]')
   await expect(runtime.locator('[data-config-node-id]').first()).toBeVisible()

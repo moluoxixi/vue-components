@@ -288,9 +288,9 @@ describe('designer drag controller', () => {
     expect(resolveDesignerFlowAxis([rect(0, 0, 100, 40), rect(0, 52, 100, 40)])).toBe('column')
     // Wrapped flex rows still expose one side-by-side pair.
     expect(resolveDesignerFlowAxis([
-      rect(0, 0, 100, 40),
-      rect(112, 0, 100, 40),
       rect(0, 52, 100, 40),
+      rect(112, 13, 100, 24),
+      rect(0, 0, 100, 40),
     ])).toBe('row')
     // Unmeasured or degenerate rects fall back to a vertical flow.
     expect(resolveDesignerFlowAxis([undefined, rect(0, 0, 100, 0)])).toBe('column')

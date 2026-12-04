@@ -1,7 +1,7 @@
 import type { ProjectOperation, ProjectSurface } from '@moluoxixi/config-form-model'
 import type { SourceStyleTarget } from '@moluoxixi/config-form-source/generator'
 import type { StudioPresetId } from '@moluoxixi/config-form-studio'
-import type { RepositoryMethod, WorkspaceChange } from '@moluoxixi/config-form-studio/client'
+import type { AssistantChatEvent, RepositoryMethod, StudioProposalEvent, WorkspaceChange } from '@moluoxixi/config-form-studio/client'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { WorkspaceAssistantOptions } from '../types'
@@ -10,13 +10,9 @@ import { createHash } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { basename, extname, isAbsolute, relative, resolve } from 'node:path'
-import {
-  applyProjectTransaction,
-  createComponentContractRegistry,
-  ProjectRepositoryError,
-} from '@moluoxixi/config-form-model'
-import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioPreset, isStudioPresetId } from '@moluoxixi/config-form-studio'
-import { mapRepositoryArguments, mapRepositoryResult, WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER } from '@moluoxixi/config-form-studio/client'
+import { applyProjectTransaction, ProjectRepositoryError } from '@moluoxixi/config-form-model'
+import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioComponentRegistry, isStudioPresetId } from '@moluoxixi/config-form-studio'
+import { mapRepositoryArguments, mapRepositoryResult, WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, WORKSPACE_STREAM_TYPE } from '@moluoxixi/config-form-studio/client'
 import { createWorkspaceAssistant } from './assistant'
 import { proposeStudioEdit } from './assistant-proposal'
 import { openFileProjectRepository } from './file-repository'
@@ -62,6 +58,14 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
 function json(response: ServerResponse, data: unknown, status = 200): void {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   response.end(JSON.stringify(data))
+}
+
+function writeAssistantEvent(response: ServerResponse, event: AssistantChatEvent | StudioProposalEvent): void {
+  if (response.destroyed)
+    return
+  if (!response.headersSent)
+    response.writeHead(200, { 'Content-Type': `${WORKSPACE_STREAM_TYPE}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+  response.write(`${JSON.stringify(event)}\n`)
 }
 export async function startLocalWorkspace(options: {
   directory: string
@@ -162,8 +166,7 @@ export async function startLocalWorkspace(options: {
         throw new ProjectRepositoryError('PROJECT_REVISION_CONFLICT', 'The edit base is no longer available. Read the latest project and retry.')
       if (!Array.isArray(input.operations) || input.operations.length < 1 || input.operations.length > 500 || typeof input.commandId !== 'string' || typeof input.label !== 'string')
         throw new WorkspaceError('WORKSPACE_OPERATIONS_INVALID', 'Provide commandId, label, and 1 to 500 Model operations.')
-      const preset = getStudioPreset(presetId(base.document.registryLock.adapter))
-      const registry = createComponentContractRegistry(getStudioCatalog(presetId(base.document.registryLock.adapter)).materials.map(material => material.contract), { adapter: preset.registry.adapter, version: preset.registry.adapterVersion })
+      const registry = getStudioComponentRegistry(presetId(base.document.registryLock.adapter))
       const applied = applyProjectTransaction(base.document, { id: input.commandId, label: input.label, operations: input.operations as ProjectOperation[] }, { registry })
       if (!applied.success)
         throw new WorkspaceError('WORKSPACE_VALIDATION_FAILED', applied.diagnostics[0]?.message ?? 'Invalid project edit.', applied.diagnostics)
@@ -263,41 +266,23 @@ export async function startLocalWorkspace(options: {
         if (path === `${WORKSPACE_API_PATH}/ai/propose`) {
           const abort = new AbortController()
           response.on('close', () => abort.abort())
-          if (request.headers.accept?.includes('application/x-ndjson')) {
-            const send = (event: import('@moluoxixi/config-form-studio/client').StudioProposalEvent) => {
-              if (response.destroyed)
-                return
-              if (!response.headersSent)
-                response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
-              response.write(`${JSON.stringify(event)}\n`)
-            }
-            try {
-              const proposal = await proposeStudioEdit(options.assistant?.model, input, abort.signal, send)
-              send({ type: 'proposal', data: proposal })
-            }
-            catch (error) {
-              if (!response.headersSent)
-                throw error
-              send({ type: 'error', message: (error as Error).message })
-            }
-            response.end()
-            return
+          try {
+            const proposal = await proposeStudioEdit(options.assistant?.model, input, abort.signal, event => writeAssistantEvent(response, event))
+            writeAssistantEvent(response, { type: 'proposal', data: proposal })
           }
-          const proposal = await proposeStudioEdit(options.assistant?.model, input, abort.signal)
-          if (!response.destroyed)
-            json(response, { data: proposal })
+          catch (error) {
+            if (!response.headersSent)
+              throw error
+            const message = error instanceof Error ? error.message : 'Agent request failed.'
+            writeAssistantEvent(response, { type: 'error', message })
+          }
+          response.end()
           return
         }
         if (path === `${WORKSPACE_API_PATH}/ai/chat`) {
           const abort = new AbortController()
           response.on('close', () => abort.abort())
-          await assistant.chat(input as Parameters<typeof assistant.chat>[0], (event) => {
-            if (response.destroyed)
-              return
-            if (!response.headersSent)
-              response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
-            response.write(`${JSON.stringify(event)}\n`)
-          }, abort.signal)
+          await assistant.chat(input as Parameters<typeof assistant.chat>[0], event => writeAssistantEvent(response, event), abort.signal)
           response.end()
           return
         }

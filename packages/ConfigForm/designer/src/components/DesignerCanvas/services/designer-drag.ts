@@ -86,9 +86,12 @@ export function resolveDesignerFlowAxis(
 ): DesignerFlowAxis {
   const measured = rects.filter(
     (rect): rect is DesignerFlowRect => !!rect && rect.width > 0 && rect.height > 0,
-  )
+  ).sort((left, right) => left.top - right.top)
   for (const [index, left] of measured.entries()) {
-    for (const right of measured.slice(index + 1)) {
+    for (let next = index + 1; next < measured.length; next++) {
+      const right = measured[next]!
+      if (right.top >= left.bottom)
+        break
       const overlap = Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top)
       if (overlap < Math.min(left.height, right.height) * 0.5)
         continue

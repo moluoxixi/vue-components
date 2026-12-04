@@ -5,9 +5,11 @@
   --wb-safe-left: env(safe-area-inset-left, 0px);
   --wb-viewport-height: calc(100dvh - var(--wb-safe-top) - var(--wb-safe-bottom));
   --wb-viewport-width: calc(100vw - var(--wb-safe-left) - var(--wb-safe-right));
+  --wb-font-ui: 'IBM Plex Sans', 'Noto Sans SC', 'Segoe UI Variable', 'Microsoft YaHei', ui-sans-serif, system-ui, sans-serif;
+  --wb-font-code: 'JetBrains Mono', Consolas, monospace;
   color: var(--wb-text);
   background: var(--wb-bg);
-  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--wb-font-ui);
   font-size: 100%;
   letter-spacing: 0;
 }

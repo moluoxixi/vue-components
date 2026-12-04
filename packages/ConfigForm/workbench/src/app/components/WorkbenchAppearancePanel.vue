@@ -17,6 +17,7 @@ import {
 const props = defineProps<WorkbenchAppearancePanelProps>()
 const emit = defineEmits<WorkbenchAppearancePanelEmits>()
 const locale = computed(() => createDesignerLocale(props.locale))
+const title = computed(() => props.title ?? locale.value.t('appearance.title', 'Appearance'))
 const themeFallbacks: Record<WorkbenchThemePreference, string> = {
   system: 'System',
   light: 'Light',
@@ -51,9 +52,9 @@ function setPaletteFamily(value: unknown): void {
 </script>
 
 <template>
-  <section class="appearance-panel" :aria-label="locale.t('appearance.title', 'Appearance')">
+  <section class="appearance-panel" :aria-label="title">
     <header class="appearance-panel__header flex items-center justify-between gap-2">
-      <h2>{{ locale.t('appearance.title', 'Appearance') }}</h2>
+      <h2>{{ title }}</h2>
       <slot name="header-action" />
     </header>
 

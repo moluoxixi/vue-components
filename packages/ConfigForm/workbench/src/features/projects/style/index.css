@@ -1,200 +1,121 @@
-.project-manager {
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  flex: 1;
-  grid-template-rows: auto minmax(0, 1fr);
-  color: var(--wb-text);
-  background: var(--wb-bg);
-}
-
-.project-manager__topbar {
-  display: flex;
-  min-width: 0;
-  min-height: 52px;
-  @apply py-2 px-4;
-  align-items: center;
-  justify-content: space-between;
-  @apply gap-4;
-  border-bottom: 1px solid var(--wb-separator);
-  background: var(--wb-elevated);
-}
-
-.project-manager__topbar-context {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  @apply gap-2;
-  color: var(--wb-muted);
-}
-
-.project-manager__topbar-context h1 {
-  @apply m-0;
-  color: var(--wb-text-strong);
-  font-size: 18px;
-  font-weight: 650;
-  line-height: 24px;
-}
-
-.project-manager__commands,
-.project-row__counts {
-  display: flex;
-  align-items: center;
-}
-
-.project-manager__commands {
-  flex: none;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  @apply gap-2;
-}
-
-.project-manager__commands .el-button {
-  @apply m-0;
-}
-
-.project-manager__content {
-  width: calc(100% - 32px);
-  min-width: 0;
-  min-height: 0;
-  @apply my-0 mx-auto pt-4 pr-0 pb-4 pl-0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-
-.project-manager__search {
-  width: min(360px, 42vw);
-  min-width: 0;
-}
-
 .project-manager__list-heading {
-  display: flex;
-  min-width: 0;
-  @apply mb-4;
+  display: grid;
+  grid-template-columns: max-content minmax(110px, 360px) minmax(128px, 164px);
+  @apply gap-3 mb-4;
   align-items: center;
-  @apply gap-3;
 }
 
-.project-manager__list-summary {
-  display: flex;
-  min-width: max-content;
-  align-items: baseline;
-  @apply gap-2;
-}
-
-.project-manager__list-summary > span {
-  color: var(--wb-muted);
-  font-size: 12px;
-}
-
-.project-manager__sort {
-  width: 176px;
-  @apply ml-auto;
-  flex: none;
-}
-
-/* A project is a compact summary; uploaded images stay beside its identity. */
-.project-manager__list {
-  @apply grid gap-3;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.5rem), 1fr));
-}
+.project-manager__search { min-width: 0; }
+.project-manager__scope { width: max-content; }
+.project-manager__sort { width: 100%; }
 
 .project-row {
-  @apply grid min-w-0 overflow-hidden rounded-lg;
+  display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  border: 1px solid var(--wb-separator);
-  background: var(--wb-surface);
-  transition: border-color 150ms ease, background-color 150ms ease;
-}
-
-.project-row:focus-within,
-.project-row.is-opening {
-  border-color: var(--wb-accent-line);
 }
 
 .project-card .project-card__open {
-  @apply flex min-w-0 flex-col;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
 }
 
 .project-card__main {
-  @apply relative grid w-full min-w-0 h-full gap-4 p-4 text-left;
-  align-content: start;
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  @apply p-0;
   color: inherit;
+  text-align: start;
   border: 0;
   background: transparent;
   cursor: pointer;
 }
 
+.project-card__main:disabled { cursor: progress; }
 .project-card__main:focus-visible {
   outline: 2px solid var(--wb-focus);
-  outline-offset: -0.25rem;
-  border-radius: 0.5rem;
-}
-
-.project-card__main:disabled {
-  cursor: progress;
+  outline-offset: -2px;
 }
 
 .project-card__identity {
-  @apply flex min-w-0 items-center gap-3;
-}
-
-.project-card__preview {
-  @apply grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg;
-  color: var(--wb-accent-text);
-  background: var(--wb-accent-soft);
+  display: grid;
+  min-width: 0;
+  align-content: start;
 }
 
 .project-card__preview img {
-  @apply block size-full object-cover;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
+
+.project-card__preview[data-custom-cover='true'] img { object-fit: cover; }
 
 .project-card__heading {
-  @apply grid min-w-0 gap-1;
+  display: grid;
+  min-width: 0;
+  @apply gap-1 px-3 pt-3;
 }
 
-.project-card__adapter {
-  @apply truncate text-xs leading-4;
-  color: var(--wb-muted);
+.project-card__heading strong,
+.project-card__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .project-card__heading strong {
-  @apply line-clamp-2 min-w-0 text-sm font-semibold leading-5;
   color: var(--wb-text-strong);
-  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.project-card__adapter,
+.project-card__counts,
+.project-card__meta {
+  color: var(--wb-muted);
+  font-size: 11px;
 }
 
 .project-card__counts {
-  @apply flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs leading-4;
-  color: var(--wb-muted);
+  display: flex;
+  flex-wrap: wrap;
+  @apply gap-2 px-3 pt-2;
 }
 
 .project-card__counts > span {
-  @apply inline-flex items-center gap-1 whitespace-nowrap;
-}
-
-.project-card__counts svg {
-  @apply shrink-0;
-}
-
-.project-card__counts b {
-  @apply font-medium;
-  color: var(--wb-text);
+  display: inline-flex;
+  @apply gap-1;
+  align-items: center;
 }
 
 .project-card__footer {
-  @apply flex min-w-0 items-center justify-between gap-2 mx-4 py-2;
-  border-top: 1px solid var(--wb-separator);
+  display: flex;
+  min-width: 0;
+  @apply gap-2 px-3 py-1;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.project-card__meta {
-  @apply min-w-0 truncate text-xs leading-4;
-  color: var(--wb-muted);
+.project-card__open-state {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  @apply gap-2 px-3 py-2;
+  align-items: center;
+  color: var(--wb-accent-text);
+  background: var(--wb-surface);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-card__open-state .is-loading { animation: project-opening 1s linear infinite; }
+}
+
+@keyframes project-opening { to { transform: rotate(360deg); } }
 
 .project-card__actions {
   @apply inline-flex shrink-0 items-center gap-1;
@@ -248,105 +169,6 @@
 
 .project-card__menu .project-card__delete {
   color: var(--wb-danger);
-}
-
-.project-manager__commands .el-button > span {
-  @apply inline-flex items-center gap-2;
-}
-
-.project-card__open-state {
-  @apply absolute inset-0 flex items-center justify-center gap-1 p-3 text-sm font-semibold;
-  background: color-mix(in srgb, var(--wb-surface) 94%, transparent);
-  color: var(--wb-accent-text);
-}
-
-.project-card__open-state .is-loading {
-  animation: project-opening 1s linear infinite;
-}
-
-@keyframes project-opening {
-  to { transform: rotate(360deg); }
-}
-
-@media (hover: hover) {
-  .project-row:hover {
-    border-color: var(--wb-accent-line);
-  }
-  .project-card__main:hover {
-    background: var(--wb-hover);
-  }
-  .project-card__upload .el-upload:not(.is-disabled):hover,
-  .project-card__more.el-button:not(.is-disabled):hover {
-    color: var(--wb-accent-text);
-    background: var(--wb-accent-soft);
-    border-color: transparent;
-  }
-}
-
-.project-manager__list[data-view='list'] {
-  @apply grid-cols-1 gap-0;
-  border-top: 1px solid var(--wb-separator);
-}
-
-.project-manager__list[data-view='list'] .project-row {
-  @apply rounded-none;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto;
-  border: 0;
-  border-bottom: 1px solid var(--wb-separator);
-}
-
-.project-manager__list[data-view='list'] .project-card__main {
-  @apply items-center gap-4 p-3;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.project-manager__list[data-view='list'] .project-card__heading strong {
-  @apply block truncate;
-}
-
-.project-manager__list[data-view='list'] .project-card__footer {
-  @apply m-0 py-2 pr-3 pl-0 gap-4;
-  border: 0;
-}
-
-@media (max-width: 64rem) {
-  .project-manager__list[data-view='list'] .project-card__footer {
-    @apply gap-2;
-  }
-  .project-manager__list[data-view='list'] .project-card__meta {
-    max-width: 9rem;
-  }
-}
-
-@media (max-width: 56.25rem) {
-  .project-manager__list[data-view='list'] .project-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .project-manager__list[data-view='list'] .project-card__main {
-    @apply grid-cols-1 gap-2 px-3 pt-3 pb-0;
-  }
-  .project-manager__list[data-view='list'] .project-card__preview,
-  .project-manager__list[data-view='list'] .project-card__adapter {
-    @apply hidden;
-  }
-  .project-manager__list[data-view='list'] .project-card__footer {
-    @apply px-3 py-1;
-  }
-  .project-manager__list[data-view='list'] .project-card__meta {
-    max-width: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .project-card__open-state .is-loading {
-    animation: none;
-  }
-  .project-row,
-  .project-card__upload .el-upload,
-  .project-card__more.el-button {
-    transition: none;
-  }
 }
 
 .project-manager__empty,
@@ -408,49 +230,19 @@
   width: min(420px, calc(var(--wb-viewport-width) - 32px));
 }
 
-@media (max-width: 700px) {
-  .project-manager__topbar {
-    @apply py-1 px-3;
-    flex-wrap: wrap;
-    @apply gap-2;
-  }
-  .project-manager__topbar-context h1 {
-    font-size: 16px;
-  }
-  .project-manager__commands .el-button {
-    @apply px-2;
-    font-size: 12px;
-  }
-  .project-manager__content {
-    width: calc(100% - 24px);
-    @apply pt-4;
-  }
-  .project-manager__search {
-    width: 100%;
-  }
+
+@media (width < 720px) {
   .project-manager__list-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 140px) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(95px, 150px);
     @apply gap-2;
   }
-  .project-manager__search {
-    grid-column: 1 / -1;
-  }
-  .project-manager__sort {
-    width: 100%;
-  }
+  .project-manager__scope { grid-column: 1 / -1; justify-self: start; }
+  .project-manager__search { width: 100%; }
 }
 
-@media (max-width: 480px) {
-  .project-manager__content {
-    @apply pb-4;
-  }
-}
-
-@media (max-width: 380px) {
-  .project-manager__commands {
-    max-width: 100%;
-    @apply gap-1;
-  }
-  .project-manager__command-label { display: none; }
+@media (width < 480px) {
+  .project-manager__commands { justify-content: flex-start; }
+  .project-manager__commands .el-button { @apply px-2; }
+  .project-manager__template-label { display: none; }
+  .project-manager__empty { min-height: 220px; }
 }

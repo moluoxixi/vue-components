@@ -1,31 +1,25 @@
 <script setup lang="ts">
 import type { ExperienceRuntimeHostIdentityEvent } from '../../../runtime-host'
 import type { PreviewWorkspaceEmits, PreviewWorkspaceProps } from '../../../studio'
-import { Maximize2, Minimize2, Monitor, PanelRight, RotateCcw, Smartphone, Tablet, X } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
-import ControlHint from '../../../components/ControlHint.vue'
-import WorkbenchCommandHint from '../../../components/WorkbenchCommandHint/index.vue'
 import { STUDIO_FRAME_WIDTHS } from '../../../studio'
 import PreviewRuntimeHostFrame from '../PreviewRuntimeHostFrame/index.vue'
 import StudioExperienceInspector from './components/StudioExperienceInspector.vue'
 
 const props = defineProps<PreviewWorkspaceProps>()
 const emit = defineEmits<PreviewWorkspaceEmits>()
-const inspect = ref(false)
 const workspace = useTemplateRef<HTMLElement>('workspace')
-const stage = useTemplateRef<HTMLElement>('stage')
+const previewCanvas = useTemplateRef<HTMLElement>('previewCanvas')
 const stageWidth = ref(0)
 let stageObserver: ResizeObserver | undefined
 let returnFocus: HTMLElement | undefined
 onMounted(() => {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   workspace.value?.focus()
-  const element = stage.value
+  const element = previewCanvas.value
   if (element) {
-    const measure = () => stageWidth.value = element.clientWidth
-    measure()
-    stageObserver = new ResizeObserver(measure)
+    stageObserver = new ResizeObserver(([entry]) => stageWidth.value = entry?.contentRect.width ?? 0)
     stageObserver.observe(element)
   }
 })
@@ -43,25 +37,15 @@ const runtimeAvailable = computed(() =>
     && props.session
     && props.sessionId),
 )
-const viewports = computed(() => [
-  { icon: Monitor, id: 'desktop' as const, label: locale.value.t('preview.desktop', 'Desktop preview') },
-  { icon: Tablet, id: 'tablet' as const, label: locale.value.t('preview.tablet', 'Tablet preview') },
-  { icon: Smartphone, id: 'mobile' as const, label: locale.value.t('preview.mobile', 'Mobile preview') },
-])
 const frameWidth = computed(() => STUDIO_FRAME_WIDTHS[props.viewport])
-const frameScale = computed(() => Math.min(1, (stageWidth.value || frameWidth.value) / frameWidth.value))
+const frameScale = computed(() => props.zoom ?? Math.min(1, Math.max(0.05, ((stageWidth.value || frameWidth.value) - 2) / frameWidth.value)))
+defineExpose({ scale: () => frameScale.value })
 const frameStyle = computed(() => ({
   '--studio-preview-width': `${frameWidth.value}px`,
   '--studio-preview-scale': frameScale.value,
+  '--studio-preview-display-width': `${Math.round(frameWidth.value * frameScale.value) + 2}px`,
   '--studio-preview-height': `${100 / frameScale.value}%`,
 }))
-const fullscreenLabel = computed(() => props.full
-  ? (locale.value.locale === 'zh-CN' ? '退出全屏' : 'Exit full screen')
-  : (locale.value.locale === 'zh-CN' ? '全屏预览' : 'Full-screen preview'))
-const draftHint = computed(() => props.draft
-  ? (locale.value.locale === 'zh-CN' ? '应用或放弃提案后可重置体验。' : 'Apply or discard the proposal to reset the experience.')
-  : undefined)
-
 function closeWithEscape(): void {
   if (props.full)
     emit('toggleFullscreen')
@@ -80,7 +64,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
     v-if="props.open"
     ref="workspace"
     class="preview-workspace"
-    aria-labelledby="preview-workspace-title"
+    :aria-label="locale.t('preview.page', 'Page preview')"
     tabindex="-1"
     @keydown.esc.prevent.stop="closeWithEscape"
   >
@@ -89,78 +73,12 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
       role="complementary"
       :aria-label="locale.t('preview.page', 'Page preview')"
     >
-      <header class="pane-header">
-        <div class="preview-heading">
-          <button v-if="props.full" type="button" class="preview-exit-full" :aria-label="fullscreenLabel" @click="emit('toggleFullscreen')">
-            <Minimize2 :size="16" aria-hidden="true" />
-            <span>{{ fullscreenLabel }}</span>
-          </button>
-          <strong id="preview-workspace-title">{{ locale.locale === 'zh-CN' ? '页面预览' : 'Page preview' }}</strong>
-          <span class="preview-live-state" :data-tone="props.state.tone" role="status" aria-live="polite">
-            <span aria-hidden="true" />
-            {{ props.draft ? (locale.locale === 'zh-CN' ? 'Agent 提案预览' : 'Agent draft') : props.state.label }}
-          </span>
-          <span class="preview-viewport-readout">{{ frameWidth }} px</span>
-        </div>
-        <div class="preview-toolbar">
-          <ControlHint :reason="draftHint">
-            <WorkbenchCommandHint :label="locale.locale === 'zh-CN' ? '重置体验并恢复初始值' : 'Reset the experience and restore initial values'">
-              <button
-                type="button"
-                :aria-label="locale.locale === 'zh-CN' ? '重置体验' : 'Reset experience'"
-                :disabled="props.draft"
-                @click="emit('reset')"
-              >
-                <RotateCcw :size="15" aria-hidden="true" />
-              </button>
-            </WorkbenchCommandHint>
-          </ControlHint>
-          <WorkbenchCommandHint v-if="!props.draft" :label="locale.locale === 'zh-CN' ? '查看当前表单值、触达字段和校验错误' : 'Inspect current values, touched fields and validation errors'">
-            <button
-              type="button"
-              :aria-pressed="inspect"
-              :aria-label="locale.locale === 'zh-CN' ? '体验状态' : 'Experience state'"
-              @click="inspect = !inspect"
-            >
-              <PanelRight :size="15" aria-hidden="true" />
-            </button>
-          </WorkbenchCommandHint>
-          <div
-            class="preview-viewport-switch"
-            role="group"
-            :aria-label="locale.t('preview.viewport', 'Preview viewport')"
-          >
-            <WorkbenchCommandHint v-for="item in viewports" :key="item.id" :label="`${item.label} · ${STUDIO_FRAME_WIDTHS[item.id]}px${locale.locale === 'zh-CN' ? '，空间不足时缩放显示' : ', scaled to fit the available width'}`">
-              <button
-                type="button"
-                :aria-label="item.label"
-                :aria-pressed="props.viewport === item.id"
-                @click="emit('update:viewport', item.id)"
-              >
-                <component :is="item.icon" :size="15" aria-hidden="true" />
-              </button>
-            </WorkbenchCommandHint>
-          </div>
-          <WorkbenchCommandHint v-if="!props.full" :label="fullscreenLabel">
-            <button type="button" :aria-label="fullscreenLabel" @click="emit('toggleFullscreen')">
-              <Maximize2 :size="16" aria-hidden="true" />
-            </button>
-          </WorkbenchCommandHint>
-          <WorkbenchCommandHint v-if="!props.full" :label="locale.locale === 'zh-CN' ? '关闭体验，返回设计画布' : 'Close experience and return to the design canvas'" shortcut="Esc">
-            <button
-              type="button"
-              :aria-label="locale.t('preview.close', 'Close preview')"
-              @click="emit('close')"
-            >
-              <X :size="16" aria-hidden="true" />
-            </button>
-          </WorkbenchCommandHint>
-        </div>
-      </header>
-
-      <div class="preview-body" :class="{ 'has-inspector': inspect && !props.draft }">
-        <div class="preview-canvas">
-          <div ref="stage" class="preview-stage" :data-viewport="props.viewport" :style="frameStyle">
+      <div class="preview-body" :class="{ 'has-inspector': props.inspect && !props.draft }">
+        <div ref="previewCanvas" class="preview-canvas">
+          <p v-if="runtimeAvailable && !props.draft && props.state.tone === 'error'" class="preview-diagnostics" role="alert">
+            {{ props.state.label }}
+          </p>
+          <div class="preview-stage" :data-viewport="props.viewport" :style="frameStyle">
             <PreviewRuntimeHostFrame
               v-if="runtimeAvailable && props.adapter && props.compilation && props.session"
               :key="`${props.adapter}:${props.sessionId}:${props.revision}`"
@@ -185,7 +103,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
             </div>
           </div>
         </div>
-        <StudioExperienceInspector v-if="inspect && !props.draft" :states="props.instanceStates ?? {}" :locale="locale.locale" />
+        <StudioExperienceInspector v-if="props.inspect && !props.draft" :states="props.instanceStates ?? {}" :locale="locale.locale" />
       </div>
     </aside>
   </section>

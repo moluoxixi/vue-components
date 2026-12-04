@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openProperties, selectDatasetView } from './helpers'
+import { createProject, openProperties, openWorkspaceResource, runWorkspaceAction, selectDatasetView } from './helpers'
 
 for (const adapter of ['element', 'antd'] as const) {
   test(`${adapter} visual edits survive undo, reopening and experience preview`, async ({ page }) => {
@@ -16,7 +16,7 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(binaryControl).toBeVisible()
     expect((await binaryControl.boundingBox())!.width).toBeLessThan(100)
     const selectName = async () => {
-      await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+      await openWorkspaceResource(page, 'Layers')
       await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
       await openProperties(page)
     }
@@ -107,7 +107,7 @@ test('Studio commands, editable data and experience state complete a review work
   await page.goto('/')
   await createProject(page, 'element')
   await expect(page.locator('.studio-issues-dock')).toBeVisible()
-  await expect(page.locator('.mx-config-form-designer__selection-spine')).toContainText('profile')
+  await expect(page.locator('.workspace-context')).toContainText('profile')
   await page.keyboard.press('Control+k')
   const command = page.getByRole('dialog', { name: 'Command center', exact: true })
   await expect(command).toBeVisible()
@@ -125,7 +125,7 @@ test('Studio commands, editable data and experience state complete a review work
   await command.getByRole('combobox').press('Enter')
   await expect(page.locator('[data-project-data]')).toBeVisible()
   await page.getByRole('button', { name: 'Return to designer', exact: true }).click()
-  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Quick edit', exact: true }).click()
   const assets = page.getByRole('dialog', { name: 'Assets', exact: true })
   await expect(assets).toBeVisible()
@@ -160,13 +160,13 @@ test('Studio commands, editable data and experience state complete a review work
   await expect(assets.locator('[data-dataset-projection-preview]')).toContainText('Alicia')
   await assets.locator('.el-dialog__headerbtn').click()
   await page.getByRole('button', { name: 'Show preview', exact: true }).click()
-  await page.getByRole('button', { name: 'Experience state', exact: true }).click()
+  await runWorkspaceAction(page, 'Experience state')
   await expect(page.locator('.experience-inspector')).toBeVisible()
   await expect(page.locator('[data-experience-values]')).toContainText('name')
   const runtime = page.frameLocator('iframe[data-preview-runtime-host]')
   await runtime.locator('[data-field^="name"] input').fill('Review user')
   await expect(page.locator('[data-experience-values]')).toContainText('Review user')
-  await page.getByRole('button', { name: 'Reset experience', exact: true }).click()
+  await runWorkspaceAction(page, 'Reset experience')
   await expect(page.locator('[data-experience-values]')).toContainText('name')
   await expect(page.locator('[data-experience-values]')).not.toContainText('Review user')
   await mkdir('dist/studio-review', { recursive: true })
@@ -194,7 +194,7 @@ test('Studio commands, editable data and experience state complete a review work
   await expect(
     page.frameLocator('iframe[data-design-runtime-variant="canvas"]').locator('[data-field="reviewEmail"]'),
   ).toContainText('Contact for review')
-  await page.getByRole('button', { name: 'Compare responsive layouts', exact: true }).click()
+  await runWorkspaceAction(page, 'Compare responsive layouts')
   const compare = page.getByRole('dialog', { name: 'Compare responsive layouts', exact: true })
   await expect(compare.locator('iframe')).toHaveCount(3)
   await compare.getByRole('button', { name: 'Copy layout', exact: true }).click()
@@ -227,7 +227,7 @@ test('Studio restores searches and keeps command and Inspector navigation usable
   test.setTimeout(120_000)
   await page.goto('/')
   await createProject(page, 'element')
-  await page.getByRole('tab', { name: 'Components', exact: true }).click()
+  await openWorkspaceResource(page, 'Components')
   await page.getByRole('button', { name: 'Favorites', exact: true }).click()
   await expect(page.locator('.studio-panel-empty')).toContainText('No favorites yet')
   await page.getByRole('button', { name: 'Browse all components', exact: true }).click()
@@ -262,7 +262,7 @@ test('Studio restores searches and keeps command and Inspector navigation usable
   await expect(commands).toBeHidden()
   await expect(materialSearch).toBeFocused()
 
-  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  await openWorkspaceResource(page, 'Layers')
   await page.getByRole('textbox', { name: 'Search layers', exact: true }).fill('unmatched layer')
   await expect(page.locator('.studio-panel-empty')).toContainText('No matching layers')
   await page.getByRole('button', { name: 'Clear search', exact: true }).click()
@@ -308,7 +308,7 @@ test('Studio restores searches and keeps command and Inspector navigation usable
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
   expect(overflow).toBe(false)
   await commands.getByRole('button', { name: 'Close command center', exact: true }).click()
-  await page.getByRole('tab', { name: 'Components', exact: true }).click()
+  await openWorkspaceResource(page, 'Components')
   await expect(page.locator('.studio-material-hint')).toBeVisible()
 })
 

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openAppearance, setAppearance } from './helpers'
+import { createProject, openAppearance, openWorkspaceResource, returnToProjects, runWorkspaceAction, setAppearance } from './helpers'
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
@@ -105,22 +105,21 @@ test('follows system color changes and keeps explicit modes stable', async ({ pa
   await expect(page.locator('.workbench-app')).toHaveAttribute('data-theme', 'dark')
 })
 
-test('keeps the desktop popover and mobile drawer accessible with focus restoration', async ({ page }) => {
+test('keeps the settings drawer accessible with focus restoration on desktop and mobile', async ({ page }) => {
   await createProject(page, 'element')
-  const desktopTrigger = page.getByRole('button', { name: 'Open appearance settings' })
+  const more = page.getByRole('button', { name: 'More actions' })
   await openAppearance(page)
-  await expectNoAccessibilityViolations(page, 'desktop appearance popover')
+  await expectNoAccessibilityViolations(page, 'desktop settings drawer')
   const desktopPanel = page.locator('.appearance-panel:visible')
   await desktopPanel.getByRole('radio', { name: 'System' }).focus()
   expect(await desktopPanel.evaluate(element => element.contains(document.activeElement))).toBe(true)
   await page.keyboard.press('Escape')
   await expect(desktopPanel).toBeHidden()
-  await expect(desktopTrigger).toBeFocused()
+  await expect(more).toBeFocused()
 
   await page.setViewportSize({ width: 390, height: 844 })
-  const more = page.getByRole('button', { name: 'More actions' })
   await openAppearance(page)
-  const drawer = page.getByRole('dialog', { name: 'Appearance' })
+  const drawer = page.getByRole('dialog', { name: 'Workbench settings' })
   await expect(drawer).toBeVisible()
   await drawer.locator('.appearance-palette-option', { hasText: 'Morandi Cream' }).click()
   await expect(page.locator('.workbench-app')).toHaveAttribute('data-palette', 'morandi')
@@ -137,18 +136,16 @@ for (const adapter of ['element', 'antd'] as const) {
   test(`keeps the ${adapter} mobile Inspector and auxiliary workspaces accessible`, async ({ page }) => {
     await createProject(page, adapter)
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.getByRole('tablist', { name: 'Designer navigation' })).toHaveCount(1)
+    await expect(page.getByRole('navigation', { name: 'Designer navigation' })).toHaveCount(1)
 
-    await page.getByRole('tab', { name: 'Layers' }).click()
+    await openWorkspaceResource(page, 'Layers')
     await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
     await page.getByRole('button', { name: /Arrange/ }).first().click()
     await expect(page.getByRole('menu')).toBeVisible()
     await expectNoAccessibilityViolations(page, `${adapter} mobile layers menu`)
     await page.getByRole('menu').press('Escape')
 
-    const inspectorTab = page.getByRole('tab', { name: 'Inspector' })
-    await inspectorTab.click()
-    await expect(inspectorTab).toHaveAttribute('aria-selected', 'true')
+    await openProperties(page)
     await expect(page.locator('[data-workspace-panel="properties"]')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByRole('complementary', { name: 'Properties' })).toBeVisible({ timeout: 10_000 })
     await expect(
@@ -156,19 +153,18 @@ for (const adapter of ['element', 'antd'] as const) {
     ).toHaveText(['Properties', 'Validation', 'Interactions'])
     await expectNoAccessibilityViolations(page, `${adapter} mobile inspector`)
 
-    await page.getByRole('button', { name: 'Handoff', exact: true }).click()
+    await runWorkspaceAction(page, 'Handoff')
     const sourcePane = page.locator('.source-pane')
     await expect(sourcePane).toBeVisible()
     await sourcePane.getByRole('button', { name: 'Files', exact: true }).click()
     await expect(sourcePane.getByRole('tree', { name: 'Generated source files' })).toBeVisible()
     await expect(sourcePane.getByRole('radio', { name: 'ConfigForm bindings', exact: true })).toBeEnabled()
     await expectNoAccessibilityViolations(page, `${adapter} mobile source workspace`)
-    await expect(page.getByRole('tablist', { name: 'Designer navigation', exact: true })).not.toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Designer navigation', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Design', exact: true }).click()
     await expect(sourcePane).toHaveCount(0)
-    await expect(inspectorTab).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('[data-workspace-panel="properties"]')).toBeVisible()
-    await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
+    await page.locator('[data-workspace-panel="properties"]').getByRole('button', { name: 'Close', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
   })
 }
@@ -196,7 +192,7 @@ for (const adapter of ['element', 'antd'] as const) {
       await expect(page.locator(previewSelector)).toBeVisible()
     }
     const closePreview = async (): Promise<void> => {
-      await page.getByRole('button', { name: 'Close preview' }).click()
+      await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
       await expect(page.locator('.preview-workspace')).toHaveCount(0)
     }
     const fingerprint = async (): Promise<{ design: unknown, preview: unknown }> => {
@@ -222,7 +218,7 @@ for (const adapter of ['element', 'antd'] as const) {
 
 test('keeps project management and its page workspace accessible', async ({ page }) => {
   await createProject(page, 'element')
-  await page.getByRole('button', { name: 'Back to projects', exact: true }).click()
+  await returnToProjects(page)
 
   const projects = page.getByRole('region', { name: 'Projects', exact: true })
   const pages = page.getByRole('main', { name: 'Page management', exact: true })

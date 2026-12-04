@@ -43,10 +43,11 @@ watch(() => props.open, (open, wasOpen) => {
     :close-on-press-escape="true"
     :show-close="true"
     :with-header="false"
-    :aria-label="locale.t('appearance.title', 'Appearance')"
+    :aria-label="locale.t('settings.title', 'Workbench settings')"
     @close="emit('close')"
   >
     <WorkbenchAppearancePanel
+      :title="locale.t('settings.title', 'Workbench settings')"
       :locale="props.locale"
       :palette-family="props.paletteFamily"
       :theme-preference="props.themePreference"

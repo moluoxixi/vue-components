@@ -5,15 +5,15 @@ import type { AssistantStatus, StudioEditProposal, StudioProposalEvent } from '@
 import type { InputInstance } from 'element-plus'
 import type { PreviewViewport } from '../../studio'
 import type { RevisionPreviewCapture } from '../types/revision-preview'
-import { ArrowLeft, ChevronDown, Columns2, Send, Sparkles, Square, X } from '@lucide/vue'
-import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, workspaceRequest } from '@moluoxixi/config-form-studio/client'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { ArrowUp, Check, ChevronDown, Columns2, File, History, LoaderCircle, Plus, RefreshCw, Scan, Square } from '@lucide/vue'
+import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, WORKSPACE_STREAM_TYPE, workspaceRequest } from '@moluoxixi/config-form-studio/client'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
+import WorkbenchCommandHint from '../../components/WorkbenchCommandHint/index.vue'
 import { provideRuntimeResourceUrls } from '../../runtime-host'
 import { cloneWorkbenchJson } from '../../utils'
-import { discoverWorkspaceUrl } from '../services'
+import { discoverWorkspaceUrl, readAssistantEvents } from '../services'
 import { prepareRevisionPreview } from '../services/revision-preview'
-import PreviewRuntimeHostFrame from './PreviewRuntimeHostFrame/index.vue'
 
 type TurnState = 'working' | 'draft' | 'applied' | 'discarded' | 'reverted' | 'done' | 'stopped' | 'error'
 interface Turn {
@@ -36,16 +36,16 @@ const props = defineProps<{
   selectedIds: readonly string[]
   surfaceId: string
   mode: 'edit' | 'preview' | 'fullscreen'
-  dock?: 'phone' | 'preview'
+  phone?: boolean
   compact?: boolean
   breakpoint: PreviewViewport
   apply: (operations: ProjectOperation[], editVersion: number, surfaceId: string) => string | undefined
   undo: () => boolean
 }>()
-const emit = defineEmits<{ close: [], request: [], review: [], draft: [capture: RevisionPreviewCapture | undefined], composerFocus: [], historyOpen: [] }>()
+const emit = defineEmits<{ request: [], review: [], draft: [capture: RevisionPreviewCapture | undefined] }>()
+const StudioProposalReview = defineAsyncComponent(() => import('./StudioAssistant/components').then(module => module.StudioProposalReview))
 const zh = computed(() => props.locale?.locale === 'zh-CN')
 const full = computed(() => props.mode === 'fullscreen')
-const docked = computed(() => Boolean(props.dock))
 const workspace = ref<string>()
 const status = ref<AssistantStatus>()
 const connecting = ref(true)
@@ -55,12 +55,14 @@ const input = useTemplateRef<InputInstance>('input')
 const thread = useTemplateRef<HTMLElement>('thread')
 const headingId = useId()
 const historyOpen = ref(false)
+const historyHeight = ref(196)
+let resizeStart: { pointerId: number, y: number, height: number } | undefined
 const turns = ref<Turn[]>([])
 const error = ref('')
 const frameError = ref('')
-const device = ref<'desktop' | 'mobile'>('desktop')
 const proposal = shallowRef<{ result: StudioEditProposal, turn: Turn, version: number, target: string }>()
 const reviewOpen = ref(false)
+const reviewViewport = ref<'desktop' | 'mobile'>('desktop')
 const removalAccepted = ref(false)
 const frames = shallowRef<RevisionPreviewCapture[]>([])
 const frameDocuments = shallowRef<ProjectDocument[]>([])
@@ -70,11 +72,29 @@ let projectId = props.document.id
 function focus(): void {
   input.value?.focus()
 }
-defineExpose({
-  focus,
-  expandHistoryPane: () => historyOpen.value = true,
-  resetHistoryPane: () => historyOpen.value = false,
-})
+
+function setHistoryHeight(height: number): void {
+  historyHeight.value = Math.round(Math.min(480, Math.max(80, height)))
+}
+
+function startHistoryResize(event: PointerEvent): void {
+  if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement))
+    return
+  event.currentTarget.setPointerCapture(event.pointerId)
+  resizeStart = { pointerId: event.pointerId, y: event.clientY, height: thread.value?.clientHeight ?? historyHeight.value }
+}
+
+function resizeHistory(event: PointerEvent): void {
+  if (resizeStart?.pointerId === event.pointerId)
+    setHistoryHeight(resizeStart.height + resizeStart.y - event.clientY)
+}
+
+function resizeHistoryWithKeyboard(event: KeyboardEvent): void {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+    return
+  event.preventDefault()
+  setHistoryHeight((thread.value?.clientHeight ?? historyHeight.value) + (event.key === 'ArrowUp' ? 24 : -24))
+}
 provideRuntimeResourceUrls(() => frameDocuments.value, props.readEmbedded, cause => frameError.value = (cause as Error).message)
 
 const targetNames = computed(() => {
@@ -97,7 +117,7 @@ const connectionText = computed(() => {
   if (connecting.value)
     return zh.value ? '连接本地服务中' : 'Connecting'
   if (!workspace.value)
-    return props.dock === 'phone' ? (zh.value ? '未连接' : 'Offline') : (zh.value ? '未连接工作区' : 'Workspace disconnected')
+    return props.phone ? (zh.value ? '未连接' : 'Offline') : (zh.value ? '未连接工作区' : 'Workspace disconnected')
   return status.value?.configured
     ? (status.value.model || (zh.value ? '模型已就绪' : 'Model ready'))
     : (zh.value ? '模型未配置' : 'Model not configured')
@@ -209,42 +229,21 @@ function closeReview(): void {
 }
 
 async function readProposal(response: Response, turn: Turn): Promise<StudioEditProposal> {
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
-    const body = await response.json() as { data?: StudioEditProposal, error?: { message: string } }
-    if (body.data && response.ok)
-      return body.data
-    throw new Error(body.error?.message || (zh.value ? '本地服务返回了无效结果。' : 'The local service returned an invalid result.'))
+  if (!response.ok) {
+    const body = await response.json() as { error?: { message: string } }
+    throw new Error(body.error?.message || (zh.value ? '本地服务请求失败。' : 'The local service request failed.'))
   }
-  if (!response.body)
-    throw new Error(zh.value ? '服务没有返回对话内容。' : 'The service did not return a conversation response.')
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let pending = ''
+  if (!response.body || !response.headers.get('content-type')?.includes(WORKSPACE_STREAM_TYPE))
+    throw new Error(zh.value ? '本地服务没有返回有效的对话内容。' : 'The service did not return a valid conversation stream.')
   let result: StudioEditProposal | undefined
-  try {
-    while (true) {
-      const chunk = await reader.read()
-      pending += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
-      const lines = pending.split('\n')
-      pending = lines.pop() ?? ''
-      if (chunk.done && pending.trim())
-        lines.push(pending)
-      for (const line of lines) {
-        if (!line.trim())
-          continue
-        const event = JSON.parse(line) as StudioProposalEvent
-        if (event.type === 'error')
-          throw new Error(event.message)
-        if (event.type === 'progress' && event.stage === 'changes')
-          turn.changes = event.count
-        if (event.type === 'proposal')
-          result = event.data
-      }
-      if (chunk.done)
-        break
-    }
+  for await (const event of readAssistantEvents<StudioProposalEvent>(response.body)) {
+    if (event.type === 'error')
+      throw new Error(event.message)
+    if (event.type === 'progress' && event.stage === 'changes')
+      turn.changes = event.count
+    if (event.type === 'proposal')
+      result = event.data
   }
-  finally { reader.releaseLock() }
   if (!result)
     throw new Error(zh.value ? '对话中断，可以重新发送。' : 'The conversation was interrupted. Send the request again.')
   return result
@@ -265,6 +264,8 @@ async function generate(): Promise<void> {
   const snapshot = { document: cloneWorkbenchJson(props.document) as ProjectDocument, version: props.editVersion }
   const target = { surfaceId: props.surfaceId, selectedIds: scope.value === 'selection' ? [...props.selectedIds] : [] }
   turns.value.push({ id: crypto.randomUUID(), prompt, target: contextLabel.value, state: 'working' })
+  historyOpen.value = true
+  emit('request')
   const turn = turns.value.at(-1)!
   message.value = ''
   error.value = ''
@@ -272,7 +273,7 @@ async function generate(): Promise<void> {
   try {
     const response = await fetch(`${workspace.value}${WORKSPACE_API_PATH}/ai/propose`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson', [WORKSPACE_REQUEST_HEADER]: '1' },
+      headers: { 'Content-Type': 'application/json', 'Accept': WORKSPACE_STREAM_TYPE, [WORKSPACE_REQUEST_HEADER]: '1' },
       body: JSON.stringify({ ...target, document: snapshot.document, message: prompt, history, context: { mode: props.mode, breakpoint: props.breakpoint } }),
       signal: request.signal,
     })
@@ -379,11 +380,10 @@ watch(() => props.mode, (mode) => {
   if (mode !== 'edit')
     reviewOpen.value = false
 })
+watch(() => props.compact, () => input.value?.resizeTextarea(), { flush: 'post' })
 watch(historyOpen, (open) => {
-  if (open) {
-    emit('historyOpen')
+  if (open)
     revealLatest()
-  }
 })
 onMounted(() => {
   restoreHistory()
@@ -394,25 +394,29 @@ onBeforeUnmount(() => activeRequest?.abort())
 </script>
 
 <template>
-  <aside class="studio-assistant" :class="{ 'is-docked': docked }" :data-dock="props.dock" :aria-labelledby="headingId">
-    <header class="studio-assistant__heading">
-      <span class="studio-assistant__mark"><Sparkles :size="15" aria-hidden="true" /></span>
-      <h2 :id="headingId">
-        Agent
-      </h2>
-      <button v-if="docked" type="button" class="studio-agent-history" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
-        {{ props.dock === 'phone' ? (zh ? '对话' : 'Conversation') : (zh ? '会话与进度' : 'Conversation and progress') }}
-        <ChevronDown :size="14" aria-hidden="true" />
-      </button>
-      <span class="studio-agent-status" :data-connected="Boolean(status?.configured)" role="status" :title="connectionText">
-        {{ generating ? (zh ? '执行中' : 'Working') : connectionText }}
-      </span>
-      <button v-if="!docked" type="button" class="studio-chrome-icon" :aria-label="zh ? '收起 Agent' : 'Collapse Agent'" @click="emit('close')">
-        <X :size="16" aria-hidden="true" />
-      </button>
-    </header>
+  <aside class="studio-assistant" :data-phone="props.phone" :aria-labelledby="headingId">
+    <div
+      v-if="historyOpen"
+      class="studio-agent-resizer"
+      role="separator"
+      tabindex="0"
+      aria-orientation="horizontal"
+      :aria-label="zh ? '调整对话区域高度' : 'Resize Agent conversation'"
+      :title="zh ? '拖动调整对话区域高度' : 'Drag to resize the conversation'"
+      :aria-controls="`${headingId}-history`"
+      :aria-valuenow="historyHeight"
+      :aria-valuemin="80"
+      :aria-valuemax="480"
+      @pointerdown="startHistoryResize"
+      @pointermove="resizeHistory"
+      @lostpointercapture="resizeStart = undefined"
+      @keydown="resizeHistoryWithKeyboard"
+    />
+    <h2 :id="headingId" class="sr-only">
+      Agent
+    </h2>
 
-    <div v-show="!docked || historyOpen" ref="thread" class="studio-agent-thread" role="log" :aria-label="zh ? 'Agent 对话记录' : 'Agent conversation'" aria-live="polite">
+    <div v-show="historyOpen" :id="`${headingId}-history`" ref="thread" class="studio-agent-thread" role="log" :aria-label="zh ? 'Agent 对话记录' : 'Agent conversation'" aria-live="polite" :style="{ height: `${historyHeight}px` }">
       <div v-if="!turns.length" class="studio-agent-empty">
         <h3>{{ zh ? '想设计什么？' : 'What are we designing?' }}</h3>
         <p>{{ zh ? '描述页面、布局或交互。选中组件后，可继续调整细节。' : 'Describe a page, a layout or an interaction. Select a component to work on the details.' }}</p>
@@ -442,17 +446,9 @@ onBeforeUnmount(() => activeRequest?.abort())
       </article>
     </div>
 
-    <footer v-show="!props.compact" class="studio-agent-footer">
+    <footer class="studio-agent-footer">
       <p v-if="error || frameError" class="studio-agent-error" role="alert">
         {{ error || frameError }}
-      </p>
-      <p v-if="!connecting && !status?.configured" class="studio-agent-helper">
-        {{ props.dock === 'phone'
-          ? (zh ? '连接本地模型后可发送。' : 'Connect a local model to send.')
-          : (zh ? '从配置了模型的本地工作区打开此页面，即可发送。' : 'Open this page from a local workspace with a configured model to send messages.') }}
-        <button type="button" class="studio-agent-text-action" @click="connect">
-          {{ zh ? '重新连接' : 'Reconnect' }}
-        </button>
       </p>
       <section v-if="proposal" class="studio-agent-proposal" :aria-label="zh ? '待确认修改' : 'Pending proposal'">
         <div v-if="draft?.removed.length" class="studio-assistant__removals">
@@ -487,63 +483,71 @@ onBeforeUnmount(() => activeRequest?.abort())
           type="textarea"
           :aria-label="zh ? '告诉 Agent 要修改什么' : 'Message Agent'"
           :placeholder="zh ? '继续告诉 Agent 你想怎么改…' : 'Tell Agent what to change…'"
-          :rows="props.dock === 'phone' && !historyOpen ? 1 : 2"
+          :autosize="{ minRows: props.compact ? 1 : 2, maxRows: props.compact ? 3 : 5 }"
           maxlength="8000"
-          resize="vertical"
-          @focus="emit('composerFocus')"
+          resize="none"
           @keydown="onComposerKeydown"
         />
         <div class="studio-agent-composer__controls">
-          <ElSelect v-if="targetNames.length" v-model="scope" class="studio-agent-scope" size="small" :aria-label="zh ? '附加上下文' : 'Attached context'">
-            <ElOption value="selection" :label="(zh ? '选中 · ' : 'Selection · ') + targetNames.join(', ')" />
-            <ElOption value="page" :label="(zh ? '页面 · ' : 'Page · ') + currentPageName" />
-          </ElSelect>
-          <span v-else class="studio-agent-context" :title="currentPageName">{{ currentPageName }}</span>
-          <button v-if="generating" type="button" class="studio-agent-send" :aria-label="zh ? '停止' : 'Stop'" :title="zh ? '停止' : 'Stop'" @click="activeRequest?.abort()">
-            <Square :size="15" aria-hidden="true" />
-          </button>
-          <ControlHint v-else :reason="sendReason">
-            <button type="submit" class="studio-agent-send" :disabled="Boolean(sendReason)" :aria-label="zh ? '发送' : 'Send'" :title="zh ? '发送' : 'Send'">
-              <Send :size="15" aria-hidden="true" />
-            </button>
-          </ControlHint>
+          <div class="studio-agent-composer__context">
+            <WorkbenchCommandHint detached :label="zh ? '附加上下文' : 'Attached context'">
+              <ElDropdown trigger="click" placement="top-start" append-to="#workbench-overlays" @command="scope = $event">
+                <button type="button" class="studio-agent-tool studio-agent-context-trigger" :aria-label="zh ? '附加上下文' : 'Attached context'">
+                  <Plus :size="17" aria-hidden="true" />
+                  <span>{{ contextLabel }}</span>
+                </button>
+                <template #dropdown>
+                  <ElDropdownMenu>
+                    <ElDropdownItem command="page">
+                      <File :size="15" aria-hidden="true" />
+                      {{ zh ? '当前页面' : 'Current page' }}
+                      <Check v-if="scope === 'page' || !targetNames.length" :size="14" aria-hidden="true" />
+                    </ElDropdownItem>
+                    <ElDropdownItem v-if="targetNames.length" command="selection">
+                      <Scan :size="15" aria-hidden="true" />
+                      {{ zh ? '选中组件' : 'Selected components' }}
+                      <Check v-if="scope === 'selection'" :size="14" aria-hidden="true" />
+                    </ElDropdownItem>
+                  </ElDropdownMenu>
+                </template>
+              </ElDropdown>
+            </WorkbenchCommandHint>
+            <WorkbenchCommandHint :label="zh ? '会话与进度' : 'Conversation and progress'">
+              <button type="button" class="studio-agent-tool studio-agent-history" :aria-expanded="historyOpen" :aria-controls="`${headingId}-history`" :aria-label="zh ? '会话与进度' : 'Conversation and progress'" @click="historyOpen = !historyOpen">
+                <ChevronDown v-if="historyOpen" :size="17" aria-hidden="true" />
+                <History v-else :size="17" aria-hidden="true" />
+              </button>
+            </WorkbenchCommandHint>
+          </div>
+          <div class="studio-agent-composer__submit">
+            <WorkbenchCommandHint v-if="!connecting && !status?.configured" :label="zh ? '重新连接本地工作区' : 'Reconnect to the local workspace'">
+              <button type="button" class="studio-agent-tool studio-agent-status" :aria-label="zh ? '重新连接' : 'Reconnect'" @click="connect">
+                <RefreshCw :size="14" aria-hidden="true" />
+                <span role="status">{{ connectionText }}</span>
+              </button>
+            </WorkbenchCommandHint>
+            <span v-else class="studio-agent-status" role="status" :title="connectionText">
+              <LoaderCircle v-if="generating || connecting" :size="15" aria-hidden="true" class="studio-agent-spinner" />
+              <span>{{ generating ? (zh ? '执行中' : 'Working') : connectionText }}</span>
+            </span>
+            <WorkbenchCommandHint v-if="generating" :label="zh ? '停止' : 'Stop'">
+              <button type="button" class="studio-agent-send" :aria-label="zh ? '停止' : 'Stop'" @click="activeRequest?.abort()">
+                <Square :size="14" aria-hidden="true" />
+              </button>
+            </WorkbenchCommandHint>
+            <ControlHint v-else :reason="sendReason">
+              <button type="submit" class="studio-agent-send" :disabled="Boolean(sendReason)" :aria-label="zh ? '发送' : 'Send'" :title="zh ? '发送' : 'Send'">
+                <ArrowUp :size="20" aria-hidden="true" />
+              </button>
+            </ControlHint>
+          </div>
         </div>
       </form>
     </footer>
   </aside>
 
   <Teleport v-if="props.reviewTarget && frames.length" :to="props.reviewTarget">
-    <section v-show="reviewOpen" class="studio-assistant-review" :data-open="reviewOpen" :aria-label="zh ? 'AI 修改预览' : 'Proposal comparison'" @keydown.esc.stop="closeReview">
-      <header class="studio-assistant-review__heading">
-        <h2>{{ zh ? '前后对照' : 'Before and after' }}</h2>
-        <label class="studio-assistant__device">
-          <span>{{ zh ? '对照尺寸' : 'Comparison viewport' }}</span>
-          <ElSelect v-model="device" :aria-label="zh ? '对照尺寸' : 'Comparison viewport'">
-            <ElOption value="desktop" :label="zh ? '桌面' : 'Desktop'" />
-            <ElOption value="mobile" :label="zh ? '手机 · 390 px' : 'Phone · 390 px'" />
-          </ElSelect>
-        </label>
-        <ElButton native-type="button" @click="closeReview">
-          <ArrowLeft :size="15" aria-hidden="true" /> {{ zh ? '返回 Agent' : 'Back to Agent' }}
-        </ElButton>
-      </header>
-      <div class="studio-assistant__compare" :class="{ 'is-phone': device === 'mobile' }">
-        <section v-for="(frame, index) in frames" :key="frame.revision">
-          <h3>{{ index === 0 ? (zh ? '当前设计' : 'Current design') : (zh ? '提议结果' : 'Proposed design') }}</h3>
-          <PreviewRuntimeHostFrame
-            :adapter="frame.preset"
-            :breakpoint="device"
-            :compilation="frame.compilation"
-            :locale="zh ? 'zh-CN' : 'en-US'"
-            :revision="frame.revision"
-            :session="frame.session"
-            :session-id="frame.sessionId"
-            :title="index === 0 ? (zh ? '修改前预览' : 'Before preview') : (zh ? '修改后预览' : 'After preview')"
-            @error="frameError = $event.message"
-          />
-        </section>
-      </div>
-    </section>
+    <StudioProposalReview v-model:viewport="reviewViewport" :frames="frames" :open="reviewOpen" :locale="zh ? 'zh-CN' : 'en-US'" @close="closeReview" @error="frameError = $event" />
   </Teleport>
 </template>
 
@@ -551,46 +555,40 @@ onBeforeUnmount(() => activeRequest?.abort())
 @reference "../../styles/tailwind.css";
 
 .studio-assistant {
+  position: relative;
   display: grid;
-  height: 100%;
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, auto) auto;
   background: var(--wb-surface);
 }
 
-.studio-assistant.is-docked {
-  grid-template-rows: auto minmax(0, auto) auto;
+.studio-agent-resizer {
+  position: absolute;
+  z-index: 1;
+  inset: -7px 0 auto;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
 }
 
-.studio-assistant :is(h2, h3, p),
-.studio-assistant-review :is(h2, h3) {
+.studio-agent-resizer::after {
+  width: 32px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--wb-control-border);
+  content: '';
+}
+
+.studio-agent-resizer:is(:hover, :focus-visible)::after {
+  background: var(--wb-accent);
+}
+
+.studio-assistant :is(h2, h3, p) {
   @apply m-0;
 }
 
-.studio-assistant__heading,
-.studio-assistant-review__heading {
-  display: flex;
-  min-width: 0;
-  min-height: 43px;
-  @apply gap-2 py-0 px-3;
-  align-items: center;
-  border-bottom: 1px solid var(--wb-separator);
-  background: var(--wb-surface);
-}
-
-.studio-assistant__mark {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  place-items: center;
-  border-radius: 5px;
-  color: var(--wb-accent-text);
-  background: var(--wb-accent-soft);
-}
-
-.studio-assistant__heading h2,
-.studio-assistant-review__heading h2,
 .studio-agent-empty h3 {
   color: var(--wb-text-strong);
   font-size: 13px;
@@ -598,15 +596,27 @@ onBeforeUnmount(() => activeRequest?.abort())
 }
 
 .studio-agent-status {
-  @apply ms-auto;
-  overflow: hidden;
+  display: flex;
+  min-width: 0;
+  @apply gap-1;
+  align-items: center;
   color: var(--wb-muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.studio-agent-status[data-connected='true'] { color: var(--wb-positive); }
+.studio-agent-status span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-agent-status svg { flex: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-agent-spinner { animation: studio-agent-spinner 1s linear infinite; }
+}
+
+@keyframes studio-agent-spinner { to { transform: rotate(360deg); } }
 
 .studio-agent-thread {
   min-height: 0;
@@ -615,23 +625,19 @@ onBeforeUnmount(() => activeRequest?.abort())
   overscroll-behavior: contain;
 }
 
-.studio-assistant.is-docked .studio-agent-thread {
-  width: min(100%, 820px);
-  max-height: 28dvh;
+.studio-assistant .studio-agent-thread {
+  width: min(100%, 980px);
+  max-height: min(480px, 47dvh, calc(var(--wb-visible-height, 100dvh) * .44));
   @apply mx-auto;
 }
 
-.studio-assistant[data-dock='phone'] .studio-agent-thread {
-  max-height: min(46dvh, calc(var(--wb-visible-height, 100dvh) * .44));
+.studio-assistant[data-phone='true'] .studio-agent-tool,
+.studio-assistant[data-phone='true'] .studio-agent-send {
+  min-height: 40px;
 }
 
-.studio-assistant[data-dock='phone'] .studio-agent-history,
-.studio-assistant[data-dock='phone'] .studio-agent-send {
-  min-height: 44px;
-}
-
-.studio-assistant[data-dock='phone'] .studio-agent-send {
-  width: 44px;
+.studio-assistant[data-phone='true'] .studio-agent-send {
+  width: 40px;
 }
 
 .studio-agent-empty {
@@ -696,17 +702,16 @@ onBeforeUnmount(() => activeRequest?.abort())
   border-top: 1px solid var(--wb-separator);
 }
 
-.studio-assistant.is-docked .studio-agent-footer {
-  width: min(100%, 820px);
+.studio-assistant .studio-agent-footer {
+  width: min(100%, 980px);
   @apply mx-auto;
   border: 0;
 }
 
 @media (max-width: 480px) {
-  .studio-assistant.is-docked .studio-agent-footer { @apply p-2; }
+  .studio-assistant .studio-agent-footer { @apply p-2; }
 }
 
-.studio-agent-helper,
 .studio-agent-error {
   color: var(--wb-muted);
   font-size: 12px;
@@ -715,7 +720,6 @@ onBeforeUnmount(() => activeRequest?.abort())
 
 .studio-agent-error { color: var(--wb-danger); }
 
-.studio-agent-history,
 .studio-agent-text-action {
   display: inline-flex;
   width: fit-content;
@@ -729,18 +733,22 @@ onBeforeUnmount(() => activeRequest?.abort())
   cursor: pointer;
 }
 
-.studio-agent-history[aria-expanded='true'] svg { transform: rotate(180deg); }
 .studio-agent-text-action:disabled { color: var(--wb-disabled); cursor: default; }
 
 .studio-agent-composer {
   display: grid;
-  @apply gap-1 p-2;
-  border: 1px solid var(--wb-control-border);
-  border-radius: 8px;
+  @apply gap-2 py-2 px-3;
+  border: 1px solid var(--wb-separator);
+  border-radius: 16px;
   background: var(--wb-surface-raised);
 }
 
 .studio-agent-composer:focus-within { border-color: var(--wb-accent); }
+
+@media (height <= 480px) {
+  .studio-assistant .studio-agent-footer { @apply py-1; }
+  .studio-agent-composer { @apply gap-1 py-1; }
+}
 
 .studio-agent-composer :deep(.el-textarea__inner) {
   min-width: 0;
@@ -753,7 +761,7 @@ onBeforeUnmount(() => activeRequest?.abort())
   background: transparent;
   box-shadow: none;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -761,8 +769,7 @@ onBeforeUnmount(() => activeRequest?.abort())
 .studio-agent-composer :deep(.el-textarea__inner::placeholder) { color: var(--wb-muted); }
 
 .studio-agent-composer__controls,
-.studio-agent-proposal__actions,
-.studio-assistant__device {
+.studio-agent-proposal__actions {
   display: flex;
   min-width: 0;
   @apply gap-2;
@@ -770,30 +777,58 @@ onBeforeUnmount(() => activeRequest?.abort())
   justify-content: space-between;
 }
 
-.studio-agent-scope { width: min(100%, 230px); min-width: 0; }
-
-.studio-agent-context {
-  overflow: hidden;
-  @apply py-1 px-2;
-  color: var(--wb-muted);
-  background: var(--wb-control-bg);
-  border-radius: 4px;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.studio-agent-composer__context,
+.studio-agent-composer__submit {
+  display: flex;
+  min-width: 0;
+  @apply gap-1;
+  align-items: center;
 }
+
+.studio-agent-composer__submit { flex-shrink: 0; }
+.studio-agent-composer__context :deep(.el-dropdown) { min-width: 0; }
+
+.studio-agent-tool {
+  display: flex;
+  min-width: 32px;
+  height: 32px;
+  @apply gap-1 px-2;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  color: var(--wb-muted);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.studio-agent-tool:hover,
+.studio-agent-tool[aria-expanded='true'] {
+  color: var(--wb-text-strong);
+  background: var(--wb-hover);
+}
+
+.studio-agent-context-trigger { max-width: min(28vw, 235px); }
+.studio-agent-context-trigger svg { flex: none; }
+.studio-agent-context-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .studio-agent-send {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex: none;
   place-items: center;
   border: 0;
-  border-radius: 5px;
-  color: var(--wb-action-text);
-  background: var(--wb-action-bg);
+  border-radius: 50%;
+  color: var(--wb-surface);
+  background: var(--wb-text-strong);
   cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .studio-agent-status { max-width: 21vw; }
+  .studio-agent-composer :deep(.el-textarea__inner) { font-size: 16px; }
 }
 
 .studio-agent-send:disabled {
@@ -819,71 +854,4 @@ onBeforeUnmount(() => activeRequest?.abort())
 }
 
 .studio-assistant__removals ul { @apply my-2 ps-4; }
-
-.studio-assistant-review {
-
-  display: grid;
-  height: 100%;
-  min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
-  color: var(--wb-text);
-  background: var(--wb-workspace-bg);
-}
-
-.studio-assistant-review__heading {
-  flex-wrap: wrap;
-  @apply py-2;
-}
-
-.studio-assistant__device {
-  @apply ms-auto;
-  color: var(--wb-muted);
-  font-size: 12px;
-}
-
-.studio-assistant__device .el-select {
-  width: 112px;
-}
-
-.studio-assistant__compare {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(248px, 1fr));
-  @apply gap-3;
-  @apply p-4;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.studio-assistant__compare.is-phone {
-  grid-template-columns: repeat(2, 390px);
-  justify-content: safe center;
-}
-
-.studio-assistant__compare section {
-  display: grid;
-  min-width: 0;
-  grid-template-rows: auto minmax(350px, 1fr);
-  @apply gap-2;
-}
-
-.studio-assistant__compare h3 {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.studio-assistant__compare iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 350px;
-  border: 1px solid var(--wb-control-border);
-  background: #fff;
-}
-
-@media (max-width: 480px) {
-  .studio-assistant__compare:not(.is-phone) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(400px, 1fr);
-  }
-}
 </style>

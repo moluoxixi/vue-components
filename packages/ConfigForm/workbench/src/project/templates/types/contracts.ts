@@ -39,6 +39,7 @@ export interface ProjectTemplateManifest {
 export interface ProjectTemplateSeed {
   manifest: ProjectTemplateManifest
   surface: ProjectSurface
+  relatedSurfaces?: ProjectSurface[]
 }
 
 /** Providers return data only. Catalog parsing owns the unknown -> typed boundary. */

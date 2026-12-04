@@ -350,6 +350,7 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     observeRuntimeElement,
     resetCamera,
     scheduleCanvasCameraMeasure,
+    setCameraScale,
     spacePressed,
     unobserveRuntimeElement,
     updateCameraPan,

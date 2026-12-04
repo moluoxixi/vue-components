@@ -1,65 +1,19 @@
-.workbench-app,
-.workbench-overlays {
-  font-family: 'IBM Plex Sans', 'Noto Sans SC', 'Segoe UI Variable', 'Microsoft YaHei', sans-serif;
-  --config-form-designer-font-family: 'IBM Plex Sans', 'Noto Sans SC', 'Segoe UI Variable', 'Microsoft YaHei', sans-serif;
+.workbench-app {
+  --config-form-designer-font-family: var(--wb-font-ui);
 }
-.studio-command-trigger,
 .studio-issues-dock kbd,
-.studio-command-dialog kbd,
-.mx-config-form-designer__selection-spine code {
-  font-family: 'JetBrains Mono', Consolas, monospace;
-}
-.brand-lockup__mark {
-  border-radius: 4px;
-  background: var(--wb-action-bg);
-  color: white;
-}
-.brand-lockup__studio {
-  font-size: 10px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-.is-studio-project .mx-config-form-designer__canvas-viewport {
-  background-image: radial-gradient(color-mix(in srgb, var(--wb-muted) 22%, transparent) 0.7px, transparent 0.7px);
-  background-size: 16px 16px;
-}
-.is-studio-project .mx-config-form-designer__canvas-sheet {
-  border-radius: 4px;
+.studio-command-dialog kbd {
+  font-family: var(--wb-font-code);
 }
 .is-studio-project .mx-config-form-designer__canvas-empty {
   color: var(--wb-muted);
   font-size: 13px;
 }
-.workbench-topbar .studio-command-trigger {
-  display: inline-flex;
-  flex-direction: row;
-  flex: 0 0 auto;
-  width: auto;
-  align-items: center;
-  @apply gap-2 py-1 px-2;
-  border: 1px solid var(--wb-separator);
-  border-radius: 5px;
-  color: var(--wb-muted);
-  background: var(--wb-elevated);
-  cursor: pointer;
-}
-.studio-command-trigger kbd {
-  font-size: 10px;
-  white-space: nowrap;
-}
 
 .studio-compact-canvas-actions { display: none; }
 .studio-material-touch-grip { display: none; }
 
-.embedded-designer[data-workspace-mode='narrow'] .mx-config-form-designer__workspace-panel.is-palette:has(.designer-theme-panel, .designer-pages-panel):not([hidden]),
-.embedded-designer[data-workspace-mode='narrow'] .mx-config-form-designer__workspace-panel.is-properties:not([hidden]) {
-  block-size: min(85%, 38rem);
-}
-
 @media (any-pointer: coarse) {
-  .embedded-designer .studio-material-row {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
   .embedded-designer .studio-material-row .mx-config-form-designer__palette-command {
     min-height: 44px;
     touch-action: pan-y;
@@ -75,9 +29,8 @@
 }
 
 @media (width < 768px) {
-  .studio-selection-command, .studio-compare-command, .studio-inspector-command { display: none !important; }
+  .embedded-designer .studio-selection-command { display: none; }
   .studio-compact-canvas-actions { display: inline-flex; }
-  .embedded-designer .mx-config-form-designer__selection-spine { display: none; }
   .embedded-designer .mx-config-form-designer__toolbar-controls { width: 100%; justify-content: flex-end; }
   .embedded-designer .mx-config-form-designer__segmented { flex: none; }
   .workbench-app .mx-config-form-designer[data-workspace-mode='narrow'] .mx-config-form-designer__toolbar-actions {
@@ -90,7 +43,6 @@
   .embedded-designer .mx-config-form-designer__toolbar-actions > button { flex: none; }
 }
 @media (width < 768px) and (pointer: coarse) {
-  .workbench-app .embedded-designer { --studio-canvas-toolbar-height: 52px; }
   .embedded-designer .mx-config-form-designer__toolbar-actions .mx-config-form-designer__icon-button,
   .embedded-designer .mx-config-form-designer__toolbar-actions .mx-config-form-designer__segmented button {
     width: 44px;
@@ -100,18 +52,10 @@
 }
 
 @media (pointer: coarse) and (width >= 768px) {
-  .embedded-designer .mx-config-form-designer__sidebar-actions .mx-config-form-designer__icon-button,
   .embedded-designer .mx-config-form-designer__toolbar-actions .mx-config-form-designer__icon-button {
     min-width: 40px;
     min-height: 40px;
   }
-}
-
-@media (max-width: 480px) {
-  .workbench-topbar .studio-command-trigger { display: none; }
-}
-.editor-pane {
-  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .workbench-app .embedded-designer {
@@ -143,12 +87,9 @@
 }
 
 .embedded-designer .mx-config-form-designer__toolbar {
+  justify-content: center;
   background: var(--wb-surface);
   box-shadow: none;
-}
-
-.embedded-designer .mx-config-form-designer__selection-spine code {
-  display: none;
 }
 
 .embedded-designer .mx-config-form-designer__canvas-viewport,
@@ -211,18 +152,6 @@
   border-color: var(--wb-accent);
 }
 
-.preview-viewport-readout {
-  @apply ps-2;
-  border-inline-start: 1px solid var(--wb-separator);
-  color: var(--wb-muted);
-  font: 11px ui-monospace, monospace;
-  white-space: nowrap;
-}
-
-@media (max-width: 480px) {
-  .preview-viewport-readout { display: none; }
-}
-
 .embedded-designer .mx-config-form-designer__property-group-count {
   display: none;
 }
@@ -236,11 +165,11 @@
 }
 
 .studio-canvas-start > svg {
-  color: #216459;
+  color: var(--wb-accent);
 }
 
 .studio-canvas-start strong {
-  color: #1c2a32;
+  color: var(--wb-canvas-ink);
   font-size: 21px;
   font-weight: 650;
 }
@@ -257,16 +186,16 @@
   align-items: center;
   @apply gap-2;
   @apply py-0 px-3;
-  border: 1px solid #b9ccc7;
-  border-radius: 5px;
-  color: #17574c;
-  background: #eef6f3;
+  border: 1px solid var(--wb-accent-line);
+  border-radius: var(--studio-control-radius);
+  color: var(--wb-accent-text);
+  background: var(--wb-accent-soft);
   font-weight: 600;
   pointer-events: auto;
   cursor: pointer;
 }
 
-.studio-canvas-start button:hover { background: #e1f0ec; }
+.studio-canvas-start button:hover { background: color-mix(in srgb, var(--wb-accent) 16%, var(--wb-accent-soft)); }
 
 .embedded-designer .mx-config-form-designer__workspace-panel.is-canvas {
   position: relative;
@@ -309,11 +238,7 @@
 @media (prefers-reduced-motion: reduce) {
   .workbench-app .embedded-designer { --studio-feedback-duration: 0ms; }
 }
-.workbench-app .embedded-designer.mx-config-form-designer {
-  grid-template-rows: var(--studio-canvas-toolbar-height, 44px) minmax(0, 1fr);
-}
-
-.workbench-app .embedded-designer.mx-config-form-designer:is([data-preview-mode='full'], [data-preview-mode='inline'][data-workspace-mode='narrow']) {
+.workbench-app .embedded-designer.mx-config-form-designer[data-overlay-panels='true'] {
   grid-template-rows: minmax(0, 1fr);
 }
 .workbench-app .embedded-designer .mx-config-form-designer__status {
@@ -830,7 +755,6 @@ button.studio-issue-main:hover {
     border-top: 1px solid var(--wb-separator);
     border-left: 0;
   }
-  .studio-command-trigger kbd,
   .studio-issues-hint {
     display: none;
   }
@@ -854,9 +778,6 @@ button.studio-issue-main:hover {
   }
   .studio-command-search input {
     font-size: 14px;
-  }
-  .studio-command-trigger {
-    @apply p-1;
   }
   .studio-command-dialog {
     @apply mt-4;

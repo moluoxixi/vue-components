@@ -2,8 +2,8 @@ import type { ModelJsonObject, ProjectDocument, ProjectOperation, SurfaceNode } 
 import type { StudioEditProposal, StudioProposalEvent } from '@moluoxixi/config-form-studio/client'
 import type { LanguageModel } from 'ai'
 import { randomUUID } from 'node:crypto'
-import { applyProjectTransaction, createComponentContractRegistry, parseProjectDocument } from '@moluoxixi/config-form-model'
-import { createStudioNode, createStudioProject, enabledStudioLibraries, getStudioCatalog, isStudioPresetId, studioComponentLibrary } from '@moluoxixi/config-form-studio'
+import { applyProjectTransaction, parseProjectDocument } from '@moluoxixi/config-form-model'
+import { createStudioNode, createStudioProject, enabledStudioLibraries, getStudioCatalog, getStudioComponentRegistry, isStudioPresetId, studioComponentLibrary } from '@moluoxixi/config-form-studio'
 import { generateText, isStepCount, tool } from 'ai'
 import { z } from 'zod'
 import { PreviewSessionError } from './preview-sessions'
@@ -110,7 +110,7 @@ export async function proposeStudioEdit(
     throw new PreviewSessionError('AI_TARGET_INVALID', '页面或所选图层已变化。请重新选择。')
 
   const catalog = getStudioCatalog(preset)
-  const registry = createComponentContractRegistry(catalog.materials.map(material => material.contract), { adapter: preset, version: '1' })
+  const registry = getStudioComponentRegistry(preset)
   const enabled = enabledStudioLibraries(original.settings)
   const nodesById = surface.graph.nodesById
   const usedKeys = new Set(Object.values(nodesById).map(node => node.component))

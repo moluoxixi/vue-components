@@ -62,9 +62,7 @@
     "@moluoxixi/config-form-core": "workspace:*"
   },
   "devDependencies": {
-    "@moluoxixi/config-form-compiler": "workspace:*",
     "@moluoxixi/config-form-headless": "workspace:*",
-    "@moluoxixi/config-form-model": "workspace:*",
     "@vitejs/plugin-vue": "catalog:dev",
     "@vitest/coverage-v8": "catalog:dev",
     "@vue/language-core": "catalog:dev",

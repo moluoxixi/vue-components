@@ -3,8 +3,8 @@ import type { StudioPresetId } from '@moluoxixi/config-form-studio'
 import type { LivePreviewSession, WorkspaceChange } from '@moluoxixi/config-form-studio/client'
 import type { ModelMessage } from 'ai'
 import { randomUUID } from 'node:crypto'
-import { applyProjectTransaction, createComponentContractRegistry } from '@moluoxixi/config-form-model'
-import { createStudioProject, getStudioCatalog, getStudioPreset, isStudioPresetId } from '@moluoxixi/config-form-studio'
+import { applyProjectTransaction } from '@moluoxixi/config-form-model'
+import { createStudioProject, getStudioComponentRegistry, isStudioPresetId } from '@moluoxixi/config-form-studio'
 
 export class PreviewSessionError extends Error {
   constructor(readonly code: string, message: string, readonly status = 400) { super(message) }
@@ -76,8 +76,10 @@ export function createPreviewSessions(repository: ProjectRepository, publish: (c
       throw new PreviewSessionError('PREVIEW_OPERATIONS_INVALID', '每次提交 1–100 项修改，并提供 commandId 和简短说明。')
     if (entry.receipts.size >= 1000)
       throw new PreviewSessionError('PREVIEW_LIMIT', '本会话已达到修改上限，请保存后创建新会话。')
-    const preset = entry.state.document.registryLock.adapter as StudioPresetId
-    const registry = createComponentContractRegistry(getStudioCatalog(preset).materials.map(material => material.contract), { adapter: getStudioPreset(preset).registry.adapter, version: getStudioPreset(preset).registry.adapterVersion })
+    const preset = entry.state.document.registryLock.adapter
+    if (!isStudioPresetId(preset))
+      throw new PreviewSessionError('PREVIEW_PRESET_INVALID', '当前会话的组件库不受支持。')
+    const registry = getStudioComponentRegistry(preset)
     const result = applyProjectTransaction(entry.state.document, { id: input.commandId, label: input.label, operations: input.operations }, { registry })
     if (!result.success)
       throw new PreviewSessionError('PREVIEW_INVALID', JSON.stringify(result.diagnostics))

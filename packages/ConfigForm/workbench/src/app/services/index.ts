@@ -1,4 +1,5 @@
 export * from './appearance-preference'
+export { readAssistantEvents } from './assistant-stream'
 export * from './controller'
 export { evaluateStudioExpression } from './expression-preview'
 export * from './revision-preview'

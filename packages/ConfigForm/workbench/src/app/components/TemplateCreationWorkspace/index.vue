@@ -370,9 +370,9 @@ async function loadCatalog(): Promise<void> {
     const result = await catalogService.load()
     if (disposed || request !== catalogRequest)
       return
-    const candidates = result.templates.filter(template => props.target === 'project'
+    const candidates = result.templates.filter(template => !template.relatedSurfaces?.length && (props.target === 'project'
       ? template.surface.kind === 'page'
-      : template.manifest.adapter === controller.currentProject.value?.registryLock.adapter)
+      : template.manifest.adapter === controller.currentProject.value?.registryLock.adapter))
     const adapters = await Promise.all([...new Set(candidates.map(template => template.manifest.adapter))]
       .map(async id => [id, await loadWorkbenchAdapter(id)] as const))
     if (disposed || request !== catalogRequest)

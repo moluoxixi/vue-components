@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import AxeBuilder from '@axe-core/playwright'
 import { PROJECT_DOCUMENT_VERSION, SURFACE_GRAPH_VERSION } from '@moluoxixi/config-form-model'
 import { expect, test } from '@playwright/test'
-import { createProject, openPageImport, readDownloadText, setAppearance } from './helpers'
+import { createProject, openPageImport, openWorkspaceResource, readDownloadText, returnToProjects, runWorkspaceAction, setAppearance } from './helpers'
 
 async function expectNoHorizontalOverflow(page: import('@playwright/test').Page): Promise<void> {
   const width = await page.evaluate(() => ({
@@ -13,7 +13,7 @@ async function expectNoHorizontalOverflow(page: import('@playwright/test').Page)
 }
 
 async function exportJson(page: import('@playwright/test').Page, scope: 'project' | 'surface'): Promise<string> {
-  await page.getByRole('button', { name: 'Handoff', exact: true }).click()
+  await runWorkspaceAction(page, 'Handoff')
   const sourcePane = page.locator('.source-pane')
   await expect(sourcePane).toBeVisible()
   await sourcePane.getByRole('button', { name: 'Download options', exact: true }).click()
@@ -30,7 +30,7 @@ async function exportJson(page: import('@playwright/test').Page, scope: 'project
 
 async function openProjectCreation(page: import('@playwright/test').Page): Promise<void> {
   // Import is a project-management action: page management only creates pages.
-  await page.getByRole('button', { name: 'Back to projects', exact: true }).click()
+  await returnToProjects(page)
   await expect(page.getByRole('region', { name: 'Projects', exact: true })).toBeVisible()
   await page.locator('[data-create-trigger="project-manager-import"]').click()
   await expect(page.locator('.template-creation-workspace')).toBeVisible()
@@ -67,7 +67,7 @@ test.beforeEach(async ({ page }) => {
 test('round-trips an Element Plus Project JSON export through paste and isolated preview', async ({ page }) => {
   await createProject(page, 'element')
   await setAppearance(page, 'dark', 'ink')
-  await expect(page.locator('.workbench-topbar .revision-state')).toContainText(/v\d+ · /)
+  await expect(page.locator('.workbench-topbar .revision-state')).toHaveAttribute('data-repository-revision', /^\d+$/)
   const source = await exportJson(page, 'project')
   const exportedProject = JSON.parse(source)
   expect(exportedProject).toMatchObject({
@@ -100,7 +100,7 @@ test('round-trips an Element Plus Project JSON export through paste and isolated
   await expect(page.locator('.page-manager')).toBeVisible()
   await page.locator('.page-manager__link').first().click()
   await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Components', exact: true }).click()
+  await openWorkspaceResource(page, 'Components')
   await expect(page.locator('[data-material-key="element.input"]')).toBeEnabled()
 })
 

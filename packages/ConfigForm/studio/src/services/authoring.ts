@@ -3,7 +3,7 @@ import type { GenerateProjectSourceInput } from '@moluoxixi/config-form-source/g
 import type { StudioPresetId } from '../types'
 import { assertProjectDocument, PROJECT_DOCUMENT_VERSION, PROJECT_THEME_VERSION, SURFACE_GRAPH_VERSION } from '@moluoxixi/config-form-model'
 import { generateProjectSource as generate } from '@moluoxixi/config-form-source/generator'
-import { getStudioCatalog, getStudioPreset } from './presets'
+import { getStudioCatalog, getStudioComponentRegistry, getStudioPreset } from './presets'
 
 export function generateProjectSource(input: Omit<GenerateProjectSourceInput, 'preset'> & { preset: StudioPresetId | GenerateProjectSourceInput['preset'] }) {
   return generate({ ...input, preset: typeof input.preset === 'string' ? getStudioPreset(input.preset) : input.preset })
@@ -18,9 +18,7 @@ export function createStudioProject(input: {
 }): ProjectDocument {
   if (input.templateId && input.surfaces)
     throw new TypeError('Choose templateId or surfaces when creating a project.')
-  const catalog = getStudioCatalog(input.preset)
-  const preset = getStudioPreset(input.preset)
-  const template = input.templateId ? catalog.templates.find(template => template.id === input.templateId) : undefined
+  const template = input.templateId ? getStudioCatalog(input.preset).templates.find(template => template.id === input.templateId) : undefined
   if (input.templateId && !template)
     throw new TypeError(`Template is not available for ${input.preset}: ${input.templateId}`)
   const surfaces = input.surfaces ?? (template
@@ -52,12 +50,7 @@ export function createStudioProject(input: {
     resources: {},
     theme: { version: PROJECT_THEME_VERSION },
     settings: {},
-    registryLock: {
-      adapter: input.preset,
-      version: preset.registry.adapterVersion,
-      fingerprint: preset.registry.fingerprint,
-      components: Object.fromEntries(preset.registry.components.map(contract => [contract.key, { contractVersion: contract.contractVersion, fingerprint: contract.fingerprint }])),
-    },
+    registryLock: getStudioComponentRegistry(input.preset).lock,
   })
 }
 /** Get a ready-to-insert node subtree without guessing material defaults or slots. */

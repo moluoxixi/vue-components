@@ -300,6 +300,7 @@
 
 @media (max-height: 520px) {
   .project-theme-description { display: none; }
-  .project-theme-tabs > .el-tabs__header { @apply mt-4; }
-  .project-theme-actions { @apply py-2; }
+  .project-theme-tabs > .el-tabs__header { @apply mt-1; }
+  .project-theme-tabs > .el-tabs__content { @apply py-2; }
+  .project-theme-actions { @apply py-1; }
 }

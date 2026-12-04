@@ -1,6 +1,7 @@
 @reference "../../../../../../../styles/tailwind.css";
 
 .template-editor {
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 .template-editor:has(> .el-alert) {
@@ -53,7 +54,7 @@
   display: none;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .template-editor {
     grid-template-rows: auto auto minmax(0, 1fr);
   }

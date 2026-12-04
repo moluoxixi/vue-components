@@ -1,13 +1,12 @@
 import type { ModelJsonObject, ProjectOperation } from '@moluoxixi/config-form-model'
-import type { StudioPresetId } from '@moluoxixi/config-form-studio'
-import type { AssistantStatus } from '@moluoxixi/config-form-studio/client'
+import type { AssistantChatEvent, AssistantStatus } from '@moluoxixi/config-form-studio/client'
 import type { LanguageModel } from 'ai'
 import type { PreviewSessions, WorkspaceAssistantOptions } from '../types'
 import { randomUUID } from 'node:crypto'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogle } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
-import { createStudioNode, getStudioCatalog } from '@moluoxixi/config-form-studio'
+import { createStudioNode, getStudioCatalog, isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { isStepCount, streamText, tool } from 'ai'
 import { z } from 'zod'
 import { PreviewSessionError } from './preview-sessions'
@@ -42,10 +41,13 @@ export function assistantModelFromEnvironment(env: Record<string, string | undef
 export function createWorkspaceAssistant(sessions: PreviewSessions, options: WorkspaceAssistantOptions = {}) {
   const model = options.model
   const status: AssistantStatus = { configured: Boolean(model), ...(model ? { provider: model.provider, model: model.modelId } : {}) }
-  async function chat(input: { sessionId: string, message: string, expectedSessionRevision: number }, send: (event: unknown) => void, signal: AbortSignal): Promise<void> {
+  async function chat(input: { sessionId: string, message: string, expectedSessionRevision: number }, send: (event: AssistantChatEvent) => void, signal: AbortSignal): Promise<void> {
     if (!model)
       throw new PreviewSessionError('AI_NOT_CONFIGURED', '本地服务尚未配置 AI。配置服务商、模型和密钥并重启后即可对话；MCP 实时预览仍可使用。')
     const entry = sessions.get(input.sessionId)
+    const preset = entry.state.document.registryLock.adapter
+    if (!isStudioPresetId(preset))
+      throw new PreviewSessionError('PREVIEW_PRESET_INVALID', '当前会话的组件库不受支持。')
     if (entry.state.busy || entry.saving)
       throw new PreviewSessionError('PREVIEW_BUSY', '请等待当前生成结束，或先停止生成。', 409)
     if (entry.state.revision !== input.expectedSessionRevision)
@@ -67,7 +69,6 @@ export function createWorkspaceAssistant(sessions: PreviewSessions, options: Wor
     entry.state.messages.push(userMessage, answer)
     sessions.changed(entry)
     send({ type: 'started', messageId: answer.id })
-    const preset = entry.state.document.registryLock.adapter as StudioPresetId
     const catalog = getStudioCatalog(preset)
     const tools = {
       get_project: tool({ description: 'Read the current preview document and revision. Use before modifying existing fields.', inputSchema: z.object({}), execute: () => ({ document: entry.state.document, revision: entry.state.revision }) }),

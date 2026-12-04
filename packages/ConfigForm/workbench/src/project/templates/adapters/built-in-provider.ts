@@ -1,5 +1,6 @@
-import type { ProjectSurface } from '@moluoxixi/config-form-model'
+import type { ProjectPageSurface, ProjectSurface, SurfaceGraph } from '@moluoxixi/config-form-model'
 import type { BuiltInSeedDefinition, ProjectTemplateSeed, TemplateCatalogProvider } from '../types'
+import { createStudioNode } from '@moluoxixi/config-form-studio'
 import { createBlankGraph, createProfileGraph, createTaskGraph } from './create-seed-graph'
 
 function deepFreeze<T>(value: T): Readonly<T> {
@@ -74,7 +75,59 @@ function createSeed(definition: BuiltInSeedDefinition): ProjectTemplateSeed {
   }
 }
 
+function createOnboardingSeed(): ProjectTemplateSeed {
+  const pages = [
+    { id: 'welcome', route: '/', name: 'Welcome', text: 'Set up your workspace and choose how you want to get started.', action: 'Continue', target: 'next-steps' },
+    { id: 'next-steps', route: '/next-steps', name: 'Next steps', text: 'Your workspace is ready. Return to the welcome page to revisit your choices.', action: 'Back to welcome', target: 'welcome' },
+  ].map((page): ProjectPageSurface => {
+    const buttonId = `${page.id}-continue`
+    const components = [
+      createStudioNode({ preset: 'studio', component: 'native.title', id: `${page.id}-heading`, props: { text: page.name } }),
+      createStudioNode({ preset: 'studio', component: 'native.text', id: `${page.id}-description`, props: { text: page.text } }),
+      createStudioNode({ preset: 'studio', component: 'native.button', id: buttonId, props: { text: page.action } }),
+    ]
+    const graph: SurfaceGraph = {
+      ...createBlankGraph(),
+      root: components.flatMap(component => component.root),
+      nodesById: Object.assign({}, ...components.map(component => component.nodesById)),
+    }
+    return {
+      id: page.id,
+      kind: 'page',
+      name: page.name,
+      route: page.route,
+      graph,
+      parameters: [],
+      outputs: [],
+      interactions: [{
+        id: `${page.id}-navigate`,
+        kind: 'primaryUiAction',
+        nodeId: buttonId,
+        trigger: 'activate',
+        action: { kind: 'navigate', targetSurfaceId: page.target, parameters: [] },
+      }],
+    }
+  })
+  return {
+    manifest: {
+      id: 'studio-onboarding',
+      version: 1,
+      displayName: 'Workspace onboarding',
+      description: 'A two-page welcome flow with working navigation.',
+      adapter: 'studio',
+      category: 'starter',
+      order: 5,
+      tags: ['onboarding', 'multi-page', 'navigation'],
+      registry: { adapter: 'studio', components: ['native.title', 'native.text', 'native.button'].map(key => ({ key })) },
+      preview: { surfaceId: pages[0]!.id, preferredViewport: 'desktop' },
+    },
+    surface: pages[0]!,
+    relatedSurfaces: pages.slice(1),
+  }
+}
+
 const BUILT_IN_TEMPLATE_SEEDS = deepFreeze([
+  createOnboardingSeed(),
   createSeed({
     adapter: 'element-plus',
     category: 'blank',

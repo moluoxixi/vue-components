@@ -199,10 +199,11 @@
 
 .source-workspace__guidance {
   display: flex;
-  flex: none;
+  flex: 1 0 100%;
+  order: 2;
   align-items: center;
-  @apply gap-4 pt-4 pr-4 pb-0 pl-4 mb-4;
-  background: var(--wb-bg);
+  justify-content: space-between;
+  @apply gap-2;
   color: var(--wb-muted);
   font-size: 12px;
   line-height: 1.6;
@@ -212,6 +213,7 @@
   display: inline-flex;
   color: var(--wb-muted);
 }
+.source-workspace__guidance .el-button > span { @apply gap-1; }
 .source-workspace__guidance p { @apply m-0; }
 .source-workspace__guidance p + p { @apply mt-1; }
 .source-workspace__guidance > .control-hint { flex: none; }
@@ -325,7 +327,8 @@
 }
 
 @container source-workspace (max-width: 43.75rem) {
-  .source-workspace__guidance { justify-content: space-between; @apply pt-4 pr-3 pb-0 pl-3 gap-2; }
+  .source-workspace__guidance { @apply gap-1; }
+  .source-workspace__guidance .el-button { font-size: 12px; @apply px-2; }
   .source-workspace__guidance .source-workspace__guide-copy { display: none; }
   .source-workspace__guide-trigger { display: inline-flex; }
   .source-workspace__heading {
@@ -415,10 +418,13 @@
 
 @container source-workspace (max-width: 22.5rem) {
   .source-workspace__mark { display: none; }
+  .source-workspace__download-label { display: none; }
+  .source-workspace__download-project.el-button svg { display: initial; }
+  .source-workspace__toolbar { flex-wrap: nowrap; }
+  .source-workspace .el-segmented .el-segmented__item { @apply px-1; }
 }
 
 @media (max-height: 520px) {
-  .source-workspace__guidance { justify-content: space-between; }
   .source-workspace__guide-copy,
   .source-workspace__mark,
   .source-workspace__project,
@@ -434,6 +440,9 @@
 
   @container source-workspace (min-width: 48rem) {
     .source-workspace__toolbar { @apply order-none basis-auto; }
+    .source-workspace__guidance { @apply order-none flex-none gap-1; }
+    .source-workspace__guidance .el-button { @apply p-2; }
+    .source-workspace__guide-label { display: none; }
   }
 }
 

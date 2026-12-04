@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ProjectManager } from '../../../features/projects'
 import { ProjectCreationWorkspace, TemplateCreationWorkspace } from '../../components'
 import { useCreationReturnFocus, useWorkbenchController, useWorkbenchUiStore } from '../../composables'
-import { pageDesignPath, projectCreatePath, projectPagesPath } from '../../navigation'
+import { pageDesignPath, projectCreatePath, projectPagesPath, templatesPath } from '../../navigation'
 import ManagementShell from './ManagementShell.vue'
 
 const controller = useWorkbenchController()
@@ -60,12 +60,12 @@ function closeProjectCreation(done: () => void): void {
   done()
 }
 
-/** Entering a project starts at its page management screen. */
-function openCurrentProject(): void {
+function openCurrentProject(target?: 'pages'): void {
   const projectId = controller.currentProject.value?.id
   if (!projectId)
     return
-  void router.push(projectPagesPath(projectId))
+  const surfaceId = controller.currentSurfaceId.value
+  void router.push(surfaceId && target !== 'pages' ? pageDesignPath(projectId, surfaceId) : projectPagesPath(projectId))
 }
 </script>
 
@@ -77,9 +77,11 @@ function openCurrentProject(): void {
     <ProjectManager
       :controller="controller"
       :ui="ui"
+      :read-project-home="controller.readProjectHome"
       @create="createProject"
       @quick-create="createForm"
       @assistant="router.push('/assistant/new')"
+      @browse-templates="router.push(templatesPath())"
       @open="openCurrentProject"
     />
     <ElDialog

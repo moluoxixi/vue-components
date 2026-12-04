@@ -1,7 +1,7 @@
 import { compileCanonicalProject } from '@moluoxixi/config-form-compiler'
-import { applyProjectTransaction, createComponentContractRegistry, createProjectSnapshot } from '@moluoxixi/config-form-model'
+import { applyProjectTransaction, createProjectSnapshot } from '@moluoxixi/config-form-model'
 import { describe, expect, it } from 'vitest'
-import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioPreset } from '..'
+import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioComponentRegistry, getStudioPreset } from '..'
 
 describe('portable Studio SDK', () => {
   it.each(['element-plus', 'antd-vue'] as const)('creates, edits, compiles and generates without a browser for %s', async (preset) => {
@@ -11,7 +11,7 @@ describe('portable Studio SDK', () => {
     const prefix = preset === 'element-plus' ? 'element' : 'antd'
     const grid = createStudioNode({ preset, component: `${prefix}.grid`, id: 'layout' })
     const field = createStudioNode({ preset, component: `${prefix}.input`, id: 'name', field: 'name', label: '姓名', props: { placeholder: '输入姓名' } })
-    const registry = createComponentContractRegistry(getStudioCatalog(preset).materials.map(material => material.contract), { adapter: preset, version: '1' })
+    const registry = getStudioComponentRegistry(preset)
     const edited = applyProjectTransaction(project, { id: 'fields', label: 'Add name', operations: [
       { type: 'node.insert', surfaceId: 'home', subgraph: grid, target: { parentId: null } },
       { type: 'node.insert', surfaceId: 'home', subgraph: field, target: { parentId: 'layout', slot: 'default' } },
@@ -27,6 +27,16 @@ describe('portable Studio SDK', () => {
       expect(page?.kind === 'text' && page.content).toContain('姓名')
       expect(source.data.files.find(file => file.path === 'package.json')).not.toEqual(expect.objectContaining({ content: expect.stringContaining('@moluoxixi/config-form') }))
     }
+  })
+
+  it('reuses the transaction registry without exposing mutable material definitions', () => {
+    const registry = getStudioComponentRegistry('studio')
+    const catalog = getStudioCatalog('studio')
+    catalog.materials.length = 0
+    expect(registry.get('native.button')).toBeDefined()
+    expect(getStudioComponentRegistry('studio')).toBe(registry)
+    expect(createStudioProject({ id: 'project', name: 'Project', preset: 'studio' }).registryLock).toEqual(registry.lock)
+    expect(getStudioPreset('studio').registry.fingerprint).toBe(registry.lock.fingerprint)
   })
   it.each(['element-plus', 'antd-vue'] as const)('can generate every built-in template with preset %s', async (preset) => {
     for (const template of getStudioCatalog(preset).templates) {

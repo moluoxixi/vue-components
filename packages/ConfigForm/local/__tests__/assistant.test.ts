@@ -1,6 +1,6 @@
-import type { LivePreviewSession, StudioEditProposal } from '@moluoxixi/config-form-studio/client'
+import type { LivePreviewSession, StudioProposalEvent } from '@moluoxixi/config-form-studio/client'
 import { createStudioNode, createStudioProject } from '@moluoxixi/config-form-studio'
-import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, workspaceRequest } from '@moluoxixi/config-form-studio/client'
+import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, WORKSPACE_STREAM_TYPE, workspaceRequest } from '@moluoxixi/config-form-studio/client'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +16,22 @@ async function workspace(model?: MockLanguageModelV3) {
   const service = await startLocalWorkspace({ directory: await temporaryWorkspace(), port: 0, assistant: { model } })
   cleanup(() => service.close())
   return { ...service, call: <T = LivePreviewSession>(path: string, input: unknown = {}) => workspaceRequest<T>(`${service.url}${WORKSPACE_API_PATH}${path}`, input) }
+}
+
+async function propose(url: string, input: unknown) {
+  const response = await fetch(`${url}${WORKSPACE_API_PATH}/ai/propose`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', [WORKSPACE_REQUEST_HEADER]: '1' },
+    body: JSON.stringify(input),
+  })
+  expect(response.ok).toBe(true)
+  expect(response.headers.get('content-type')).toContain(WORKSPACE_STREAM_TYPE)
+  const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line) as StudioProposalEvent)
+  expect(events[0]).toMatchObject({ type: 'progress', stage: 'context' })
+  const last = events.at(-1)
+  if (last?.type !== 'proposal')
+    throw new Error(`Expected a complete proposal, received ${JSON.stringify(events)}.`)
+  return last.data
 }
 
 describe('conversation and live preview', () => {
@@ -46,7 +62,7 @@ describe('conversation and live preview', () => {
     })
     const app = await workspace(model)
     await app.repository.create({ document, embeddedContents: [] })
-    const result = await app.call<StudioEditProposal>('/ai/propose', { document, surfaceId: 'home', selectedIds: ['send'], message: 'Remove the selected button.' })
+    const result = await propose(app.url, { document, surfaceId: 'home', selectedIds: ['send'], message: 'Remove the selected button.' })
     expect(model.doGenerateCalls[0]!.prompt.find(message => message.role === 'system')?.content).toContain('"selectedIds":["send"]')
     expect(result.operations).toEqual([{ type: 'node.remove', surfaceId: 'home', nodeId: 'send' }])
     expect(result.removed).toEqual(['Send request'])
@@ -88,7 +104,7 @@ describe('conversation and live preview', () => {
       ],
     })
     const app = await workspace(model)
-    const result = await app.call<StudioEditProposal>('/ai/propose', { document, surfaceId: 'home', selectedIds: [], message: 'Add the page title.' })
+    const result = await propose(app.url, { document, surfaceId: 'home', selectedIds: [], message: 'Add the page title.' })
     expect(result.operations[0]).toMatchObject({
       type: 'node.insert',
       surfaceId: 'home',

@@ -1,0 +1,60 @@
+@reference "../../../../../styles/tailwind.css";
+
+.library-preview-dialog .el-dialog__body {
+  display: grid;
+  min-width: 0;
+  @apply gap-4;
+}
+
+.library-preview__details {
+  display: flex;
+  min-width: 0;
+  @apply gap-3;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.library-preview__details p {
+  @apply m-0;
+  color: var(--wb-muted);
+  font-size: 13px;
+}
+
+.library-preview__tools {
+  display: flex;
+  min-width: 0;
+  @apply gap-2;
+  align-items: center;
+}
+
+.library-preview__tools .el-select { width: clamp(124px, 28vw, 200px); }
+
+.library-preview__viewport {
+  min-width: 0;
+  height: clamp(170px, 54dvh, 510px);
+  overflow: hidden;
+  border: 1px solid var(--wb-separator);
+  border-radius: 8px;
+}
+
+.library-preview__loading {
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+  color: var(--wb-muted);
+}
+
+.library-preview-dialog .el-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  @apply gap-2;
+  justify-content: flex-end;
+}
+
+.library-preview-dialog .el-dialog__footer .el-button { @apply m-0; }
+
+@media (width < 720px) {
+  .library-preview__details { flex-wrap: wrap; }
+  .library-preview__tools { flex-wrap: wrap; }
+  .library-preview__viewport { height: clamp(160px, 43dvh, 430px); }
+}

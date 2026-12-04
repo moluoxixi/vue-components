@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { StudioPresetId } from '@moluoxixi/config-form-studio'
-import type { AssistantStatus, LivePreviewSession } from '@moluoxixi/config-form-studio/client'
+import type { AssistantChatEvent, AssistantStatus, LivePreviewSession } from '@moluoxixi/config-form-studio/client'
 import type { RevisionPreviewCapture } from '../../../types/revision-preview'
 import { ArrowLeft, Check, MessageSquare, Monitor, Send, Smartphone, Square, Undo2, X } from '@lucide/vue'
 import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, workspaceRequest } from '@moluoxixi/config-form-studio/client'
@@ -12,7 +12,7 @@ import { createWorkbenchPreviewSession } from '../../../../session'
 import { PreviewRuntimeHostFrame } from '../../../components'
 import { useWorkbenchUiStore } from '../../../composables'
 import { pageDesignPath } from '../../../navigation'
-import { discoverWorkspaceUrl, openWorkbenchProjectRepository, prepareRevisionPreview } from '../../../services'
+import { discoverWorkspaceUrl, loadPreviewResourceUrls, openWorkbenchProjectRepository, prepareRevisionPreview, readAssistantEvents } from '../../../services'
 import ManagementShell from '../ManagementShell.vue'
 
 const route = useRoute()
@@ -68,33 +68,26 @@ function request<T>(path: string, input: unknown): Promise<T> {
 async function accept(next: LivePreviewSession): Promise<void> {
   if (disposed || ending || next.id !== String(route.params.sessionId))
     return
+  if (state.value?.id === next.id && next.revision < state.value.revision)
+    return
   state.value = next
   const captureId = `${next.id}:${next.revision}`
   if (loadedCapture === captureId)
     return
   const resources = Object.values(next.document.resources).filter(resource => resource.kind === 'embedded')
   const signature = JSON.stringify([next.document.id, resources])
+  let urls = resourceUrls
   if (next.savedRevision !== undefined && resourceSignature !== signature) {
     const repository = await openWorkbenchProjectRepository()
     try {
-      const entries = await Promise.all(resources.map(async (resource) => {
-        if (resource.kind !== 'embedded')
-          return ['', '']
-        const bytes = await repository.readEmbedded({ projectId: next.document.id, resourceId: resource.id, contentHash: resource.contentHash })
-        if (!bytes)
-          throw new Error(`图片已不可用：${resource.name}`)
-        let binary = ''
-        for (let offset = 0; offset < bytes.length; offset += 0x8000)
-          binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
-        return [resource.id, `data:${resource.mediaType};base64,${btoa(binary)}`]
-      }))
-      resourceUrls = Object.fromEntries(entries)
-      resourceSignature = signature
+      urls = await loadPreviewResourceUrls(next.document.id, resources, request => repository.readEmbedded(request))
     }
     finally { repository.close() }
   }
   if (disposed || next.id !== state.value?.id || next.revision !== state.value.revision)
     return
+  resourceUrls = urls
+  resourceSignature = signature
   const nextCapture = prepareRevisionPreview({ document: next.document, repositoryRevision: next.revision, surfaceId: next.surfaceId, resourceUrls })
   capture.value = { ...nextCapture, sessionId: `live:${captureId}`, revision: `live:${captureId}` }
   preview.accept(capture.value)
@@ -148,7 +141,9 @@ async function send(): Promise<void> {
   try {
     if (!state.value)
       await createSession()
-    const current = state.value!
+    const current = state.value
+    if (!current)
+      throw new Error('无法打开 Agent 会话，请重试。')
     text.value = ''
     const response = await fetch(`${workspace.value}${WORKSPACE_API_PATH}/ai/chat`, {
       method: 'POST',
@@ -160,38 +155,27 @@ async function send(): Promise<void> {
       const failure = await response.json()
       throw new Error(failure.error?.message || '无法发送消息，请重试。')
     }
-    const reader = response.body!.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
+    if (!response.body)
+      throw new Error('本地服务没有返回对话内容，请重试。')
     let answerId = ''
     let answerText = ''
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.done)
-        break
-      buffer += decoder.decode(chunk.value, { stream: true })
-      let newline = buffer.indexOf('\n')
-      while (newline >= 0) {
-        const event = JSON.parse(buffer.slice(0, newline))
-        buffer = buffer.slice(newline + 1)
-        newline = buffer.indexOf('\n')
-        if (event.type === 'started') {
-          answerId = event.messageId
-          await refresh()
-        }
-        if (event.type === 'preview')
-          await refresh()
-        if (event.type === 'text' && state.value) {
-          answerText += event.text
-          const messages = state.value.messages.map(item => item.id === answerId ? { ...item, text: item.text.length > answerText.length ? item.text : answerText } : item)
-          state.value = { ...state.value, messages }
-        }
-        if (event.type === 'error')
-          error.value = event.message
-        await nextTick()
-        if (messagesElement.value)
-          messagesElement.value.scrollTop = messagesElement.value.scrollHeight
+    for await (const event of readAssistantEvents<AssistantChatEvent>(response.body)) {
+      if (event.type === 'started') {
+        answerId = event.messageId
+        await refresh()
       }
+      if (event.type === 'preview')
+        await refresh()
+      if (event.type === 'text' && state.value) {
+        answerText += event.text
+        const messages = state.value.messages.map(item => item.id === answerId && answerText.length > item.text.length ? { ...item, text: answerText } : item)
+        state.value = { ...state.value, messages }
+      }
+      if (event.type === 'error')
+        error.value = event.message
+      await nextTick()
+      if (messagesElement.value)
+        messagesElement.value.scrollTop = messagesElement.value.scrollHeight
     }
   }
   catch (reason) {

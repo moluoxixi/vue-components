@@ -482,6 +482,10 @@ export function createWorkbenchController(
     localeOptions,
     previewState,
     readEmbeddedResource,
+    async readProjectHome(projectId) {
+      const document = (await repository.value?.get(projectId))?.document
+      return document?.surfacesById[document.homeSurfaceId]
+    },
     prepareJsonImport: creationCommands.prepareJsonImport,
     exportProject: creationCommands.exportProject,
     exportProjectSource,

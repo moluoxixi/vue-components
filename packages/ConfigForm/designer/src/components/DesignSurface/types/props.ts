@@ -16,7 +16,7 @@ import type { DesignerCommandControl, DesignerHistoryControl } from './domain'
 
 export interface DesignSurfaceProps {
   compactPanels?: boolean
-  panelLayout?: { reversed: boolean, companionLabel: string }
+  panelLayout?: { reversed: boolean, companionLabel: string, externalControls?: boolean, overlay?: boolean }
   previewMode?: 'inline' | 'full'
   showInspector?: boolean
   frameWidths?: Readonly<Record<ConfigFormBreakpoint, number>>

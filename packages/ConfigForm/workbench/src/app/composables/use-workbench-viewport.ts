@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 export function useWorkbenchViewport() {
   const phone = ref(typeof window !== 'undefined' && window.innerWidth < 768)
+  const compactComposer = ref(phone.value)
   const height = ref<number>()
   const top = ref(0)
   const keyboardOpen = ref(false)
@@ -12,6 +13,7 @@ export function useWorkbenchViewport() {
     const width = window.innerWidth
     const viewport = window.visualViewport
     phone.value = width < 768
+    compactComposer.value = phone.value || window.innerHeight <= 480
     if (!phone.value || (viewport && viewport.scale > 1.01)) {
       height.value = undefined
       top.value = 0
@@ -43,5 +45,5 @@ export function useWorkbenchViewport() {
   const viewportStyle = computed(() => height.value
     ? { '--wb-visible-height': `${height.value}px`, '--wb-visual-top': `${top.value}px` }
     : {})
-  return { phone, keyboardOpen, viewportStyle }
+  return { phone, compactComposer, keyboardOpen, viewportStyle }
 }

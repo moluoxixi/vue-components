@@ -32,7 +32,7 @@ describe('portable Studio catalogs', () => {
           resolution: resolved.value,
         }
       }),
-      templates: templates.filter(template => template.manifest.adapter === preset).map(template => ({ id: template.manifest.id, name: template.manifest.displayName, description: template.manifest.description, preset, tags: template.manifest.tags, surface: template.surface })),
+      templates: templates.filter(template => !template.relatedSurfaces?.length && template.manifest.adapter === preset).map(template => ({ id: template.manifest.id, name: template.manifest.displayName, description: template.manifest.description, preset, tags: template.manifest.tags, surface: template.surface })),
     }
     const path = resolve(import.meta.dirname, '../../../../studio/src/constants', `${preset}.json`)
     const json = `${JSON.stringify(catalog, null, 2)}\n`

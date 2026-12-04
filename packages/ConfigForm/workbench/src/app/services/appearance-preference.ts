@@ -28,14 +28,14 @@ export function parseWorkbenchAppearancePreference(value: unknown): WorkbenchApp
     return undefined
   if (value.version !== WORKBENCH_APPEARANCE_VERSION)
     return undefined
-  if (!WORKBENCH_THEME_PREFERENCES.includes(value.themePreference as never))
-    return undefined
-  if (!WORKBENCH_PALETTE_FAMILIES.includes(value.paletteFamily as never))
+  const themePreference = WORKBENCH_THEME_PREFERENCES.find(option => option === value.themePreference)
+  const paletteFamily = WORKBENCH_PALETTE_FAMILIES.find(option => option === value.paletteFamily)
+  if (!themePreference || !paletteFamily)
     return undefined
   return {
     version: WORKBENCH_APPEARANCE_VERSION,
-    themePreference: value.themePreference as WorkbenchAppearancePreference['themePreference'],
-    paletteFamily: value.paletteFamily as WorkbenchAppearancePreference['paletteFamily'],
+    themePreference,
+    paletteFamily,
   }
 }
 

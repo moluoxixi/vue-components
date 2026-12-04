@@ -25,6 +25,13 @@ export interface AssistantStatus {
   model?: string
 }
 
+export type AssistantChatEvent
+  = { type: 'started', messageId: string }
+    | { type: 'preview', revision: number }
+    | { type: 'text', text: string }
+    | { type: 'done' | 'stopped', message?: string }
+    | { type: 'error', message: string }
+
 export interface StudioEditProposal {
   document: ProjectDocument
   operations: ProjectOperation[]

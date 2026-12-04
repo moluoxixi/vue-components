@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DesignerSelectionMode } from '@moluoxixi/config-form-designer'
 import type { StudioLibraryId } from '@moluoxixi/config-form-studio'
-import type { StudioLayerAction, StudioLeftPanelEmits, StudioLeftPanelProps, StudioLeftView } from '../../../studio'
+import type { StudioLayerAction, StudioLeftPanelEmits, StudioLeftPanelProps } from '../../../studio'
 import {
   Blocks,
   Check,
@@ -18,7 +18,6 @@ import {
   Layers3,
   LibraryBig,
   MoreHorizontal,
-  Paintbrush,
   PanelRight,
   PanelsTopLeft,
   Plus,
@@ -40,7 +39,6 @@ const props = defineProps<StudioLeftPanelProps>()
 
 const emit = defineEmits<StudioLeftPanelEmits>()
 
-const internalActiveView = ref<StudioLeftView>('components')
 const materialQuery = ref('')
 const materialFilter = ref<'all' | 'recent' | 'favorite'>('all')
 const layerQuery = ref('')
@@ -48,7 +46,6 @@ const collapsedLayers = ref(new Set<string>())
 const { recent, favorites, remember, toggleFavorite } = useMaterialPreferences()
 const surfaceQuery = ref('')
 const dataQuery = ref('')
-const activeView = computed(() => props.activeView ?? internalActiveView.value)
 const layerTree = useTemplateRef<HTMLElement>('layerTree')
 const pageList = useTemplateRef<HTMLElement>('pageList')
 const materialSearch = useTemplateRef<{ focus: () => void, $el: HTMLElement }>('materialSearch')
@@ -117,14 +114,14 @@ watch(enabledLibraries, (ids) => {
   if (libraryScope.value !== 'native' && !ids.includes(libraryScope.value))
     libraryScope.value = 'native'
 })
-const views = computed(() => [
-  { icon: Blocks, id: 'components' as const, label: locale.value.t('designer.view.components', 'Components'), shortLabel: locale.value.t('designer.rail.components', 'Add') },
-  { icon: Layers3, id: 'layers' as const, label: locale.value.t('designer.view.layers', 'Layers'), shortLabel: locale.value.t('designer.rail.layers', 'Layers') },
-  { icon: Files, id: 'pages' as const, label: locale.value.t('designer.view.pages', 'Surfaces'), shortLabel: locale.value.t('designer.rail.pages', 'Pages') },
-  { icon: Database, id: 'data' as const, label: locale.value.t('designer.view.data', 'Data'), shortLabel: locale.value.t('designer.view.data', 'Data') },
-  { icon: Paintbrush, id: 'theme' as const, label: locale.value.t('designer.view.theme', 'Theme'), shortLabel: locale.value.t('designer.rail.theme', 'Theme') },
-  { icon: History, id: 'history' as const, label: locale.value.t('designer.view.history', 'History'), shortLabel: locale.value.t('designer.rail.history', 'History') },
-])
+const viewLabels = computed(() => ({
+  components: locale.value.t('designer.view.components', 'Components'),
+  layers: locale.value.t('designer.view.layers', 'Layers'),
+  pages: locale.value.t('designer.view.pages', 'Surfaces'),
+  data: locale.value.t('designer.view.data', 'Data'),
+  theme: locale.value.t('designer.view.theme', 'Theme'),
+  history: locale.value.t('designer.view.history', 'History'),
+}))
 const historyPositions = computed(() => {
   if (!props.history)
     return []
@@ -139,7 +136,7 @@ const historyPositions = computed(() => {
       current: props.history?.position === index + 1,
       label: entry.label,
       position: index + 1,
-      timestamp: entry.timestamp as number | undefined,
+      timestamp: entry.timestamp,
     })),
   ].reverse()
 })
@@ -201,7 +198,7 @@ function recoverLayers(): void {
     void nextTick(() => layerSearch.value?.focus())
   }
   else {
-    selectView('components')
+    emit('update:activeView', 'components')
   }
 }
 const materialCategories = computed(() => [
@@ -314,7 +311,7 @@ watch(
       }
     }
     collapsedLayers.value = next
-    if (ids.length === 1 && activeView.value === 'layers') {
+    if (ids.length === 1 && props.activeView === 'layers') {
       void nextTick(() => Array.from(layerTree.value?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])
         .find(row => row.dataset.layerId === ids[0])
         ?.scrollIntoView({ block: 'nearest' }))
@@ -341,14 +338,8 @@ function historyTime(timestamp?: number): string {
   }).format(new Date(timestamp))
 }
 
-function selectView(view: StudioLeftView): void {
-  internalActiveView.value = view
-  emit('update:activeView', view)
-}
-
 defineExpose({
   focusMaterials() {
-    selectView('components')
     materialFilter.value = 'all'
     void nextTick(() => materialSearch.value?.focus())
   },
@@ -379,12 +370,6 @@ function openLayerContextMenu(event: MouseEvent, nodeId: string): void {
     emit('selectLayer', nodeId, 'replace')
   trigger.focus()
   trigger.click()
-}
-
-function selectViewName(view: string | number): void {
-  const value = String(view) as StudioLeftView
-  if (views.value.some(item => item.id === value))
-    selectView(value)
 }
 
 function runLayerAction(action: StudioLayerAction, nodeId: string): void {
@@ -560,14 +545,14 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
 </script>
 
 <template>
-  <div class="designer-left-panel" :class="{ 'uses-external-navigation': props.externalNavigation }">
+  <div class="designer-left-panel">
     <header class="designer-left-heading">
-      <strong>{{ views.find((view) => view.id === activeView)?.label }}</strong>
-      <span v-if="activeView === 'components'">{{ filteredMaterials.length }}</span>
-      <span v-else-if="activeView === 'layers'">{{ visibleLayers.length }}</span>
-      <span v-else-if="activeView === 'pages'">{{ props.project.surfaceOrder.length }}</span>
-      <span v-else-if="activeView === 'data'">{{ props.project.datasetOrder.length + Object.keys(props.project.resources).length }}</span>
-      <ControlHint v-if="activeView === 'pages'" class="studio-pages-add" :reason="props.readonly ? locale.t('action.busyUnavailable', 'Wait for the current operation to finish') : undefined">
+      <strong>{{ viewLabels[props.activeView] }}</strong>
+      <span v-if="props.activeView === 'components'">{{ filteredMaterials.length }}</span>
+      <span v-else-if="props.activeView === 'layers'">{{ visibleLayers.length }}</span>
+      <span v-else-if="props.activeView === 'pages'">{{ props.project.surfaceOrder.length }}</span>
+      <span v-else-if="props.activeView === 'data'">{{ props.project.datasetOrder.length + Object.keys(props.project.resources).length }}</span>
+      <ControlHint v-if="props.activeView === 'pages'" class="studio-pages-add" :reason="pageActionReason">
         <button
           type="button"
           class="studio-chrome-icon"
@@ -579,7 +564,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
           <Plus :size="17" aria-hidden="true" />
         </button>
       </ControlHint>
-      <ElDropdown v-if="activeView === 'pages' && activeSurface" trigger="click" @command="handlePageAction">
+      <ElDropdown v-if="props.activeView === 'pages' && activeSurface" trigger="click" @command="handlePageAction">
         <button type="button" class="studio-chrome-icon" :aria-label="locale.t('pageManager.actions', 'Page actions')">
           <MoreHorizontal :size="17" aria-hidden="true" />
         </button>
@@ -598,19 +583,9 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
           </ElDropdownMenu>
         </template>
       </ElDropdown>
+      <slot name="header-actions" />
     </header>
-    <ElTabs v-if="!props.externalNavigation" class="designer-left-tabs" tab-position="left" :model-value="activeView" @tab-change="selectViewName">
-      <ElTabPane v-for="view in views" :key="view.id" :name="view.id">
-        <template #label>
-          <span :data-designer-left-tab="view.id" :aria-label="view.label" :title="view.label">
-            <component :is="view.icon" :size="18" aria-hidden="true" />
-            <small aria-hidden="true">{{ view.shortLabel }}</small>
-          </span>
-        </template>
-      </ElTabPane>
-    </ElTabs>
-
-    <div v-if="activeView === 'components'" class="designer-components-panel" :class="{ 'has-library-switcher': studioProject }">
+    <div v-if="props.activeView === 'components'" class="designer-components-panel" :class="{ 'has-library-switcher': studioProject }">
       <ElInput
         ref="materialSearch"
         v-model="materialQuery"
@@ -728,7 +703,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
       </p>
     </div>
 
-    <ElScrollbar v-else-if="activeView === 'layers'" class="designer-layers-scrollbar">
+    <ElScrollbar v-else-if="props.activeView === 'layers'" class="designer-layers-scrollbar">
       <ElInput
         ref="layerSearch"
         v-model="layerQuery"
@@ -841,7 +816,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
       </div>
     </ElScrollbar>
 
-    <div v-else-if="activeView === 'pages'" class="designer-pages-panel">
+    <div v-else-if="props.activeView === 'pages'" class="designer-pages-panel">
       <ElInput
         v-model="surfaceQuery"
         class="designer-asset-search"
@@ -898,7 +873,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
       </ElButton>
     </div>
 
-    <div v-else-if="activeView === 'data'" class="designer-pages-panel designer-data-panel">
+    <div v-else-if="props.activeView === 'data'" class="designer-pages-panel designer-data-panel">
       <ElInput
         v-model="dataQuery"
         class="designer-asset-search"
@@ -966,7 +941,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
       </div>
     </div>
 
-    <div v-else-if="activeView === 'theme'" class="designer-theme-panel">
+    <div v-else-if="props.activeView === 'theme'" class="designer-theme-panel">
       <slot name="theme" />
     </div>
 
@@ -983,22 +958,24 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
       <ElScrollbar v-if="historyPositions.length > 0">
         <ol class="designer-history-list" :aria-label="locale.t('history.timeline', 'Operation history')">
           <li v-for="item in historyPositions" :key="item.position" :class="{ 'is-current': item.current }">
-            <ElButton
-              text
-              native-type="button"
-              :aria-current="item.current ? 'step' : undefined"
-              :disabled="item.current || props.readonly"
-              @click="emit('jumpHistory', item.position)"
-            >
-              <span class="designer-history-marker">
-                <Check v-if="item.current" :size="12" aria-hidden="true" />
-                <RotateCcw v-else :size="12" aria-hidden="true" />
-              </span>
-              <span class="designer-history-copy">
-                <strong>{{ item.label }}</strong>
-                <small v-if="item.timestamp">{{ historyTime(item.timestamp) }}</small>
-              </span>
-            </ElButton>
+            <ControlHint class="designer-history-item" :reason="item.current ? locale.t('history.current', 'This is the current design state.') : pageActionReason">
+              <ElButton
+                text
+                native-type="button"
+                :aria-current="item.current ? 'step' : undefined"
+                :disabled="item.current || props.readonly"
+                @click="emit('jumpHistory', item.position)"
+              >
+                <span class="designer-history-marker">
+                  <Check v-if="item.current" :size="12" aria-hidden="true" />
+                  <RotateCcw v-else :size="12" aria-hidden="true" />
+                </span>
+                <span class="designer-history-copy">
+                  <strong>{{ item.label }}</strong>
+                  <small v-if="item.timestamp !== undefined">{{ historyTime(item.timestamp) }}</small>
+                </span>
+              </ElButton>
+            </ControlHint>
           </li>
         </ol>
       </ElScrollbar>

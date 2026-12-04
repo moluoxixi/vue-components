@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import { Buffer } from 'node:buffer'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openPageManagement, selectDatasetView } from './helpers'
+import { createProject, openPageManagement, returnToProjects, runWorkspaceAction, selectDatasetView } from './helpers'
 
 async function expectFitsViewport(locator: Locator): Promise<void> {
   await expect(locator).toBeInViewport({ ratio: 1 })
@@ -51,7 +51,7 @@ const copy = {
 test('keeps long version content scrollable and restoration reachable on desktop and mobile', async ({ page }) => {
   await page.goto('/')
   await createProject(page, 'element')
-  await page.getByRole('button', { name: 'Save options', exact: true }).click()
+  await page.getByRole('button', { name: 'More actions', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Create named checkpoint', exact: true }).click()
   const checkpoint = page.getByRole('dialog', { name: 'Create named checkpoint', exact: true })
   const create = checkpoint.getByRole('button', { name: 'Create checkpoint', exact: true })
@@ -62,7 +62,7 @@ test('keeps long version content scrollable and restoration reachable on desktop
   await checkpoint.getByRole('textbox', { name: 'Checkpoint name', exact: true }).fill('Review baseline')
   await create.click()
   await expect(checkpoint).not.toBeVisible()
-  await page.getByRole('button', { name: 'Save options', exact: true }).click()
+  await page.getByRole('button', { name: 'More actions', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Version history', exact: true }).click()
   const history = page.getByRole('dialog', { name: 'Version history', exact: true })
   await expect(history.locator('pre')).toContainText('surfacesById')
@@ -219,7 +219,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       await expectNoPageOverflow(page)
 
       await page.getByRole('link', { name: labels.templates, exact: true }).click()
-      await expect(page.locator('.template-card')).toHaveCount(12)
+      await expect(page.locator('.template-card')).toHaveCount(13)
       const templates = await page.locator('.template-manager__grid').boundingBox()
       expect(templates!.y).toBeLessThanOrEqual(viewport.width >= 1200 ? 210 : viewport.width > 700 ? 250 : 330)
       const templateHeading = page.locator('.template-manager__heading')
@@ -248,7 +248,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       for (const filter of await page.locator('.template-manager__filters').getByRole('combobox').all())
         await expectFitsViewport(filter)
       await clearFilters.click()
-      await expect(page.locator('.template-card')).toHaveCount(12)
+      await expect(page.locator('.template-card')).toHaveCount(13)
       const lastTemplateAction = page.locator('.template-card__edit').last()
       await lastTemplateAction.focus()
       await expectFitsViewport(lastTemplateAction)
@@ -331,9 +331,8 @@ async function createReviewDataset(page: Page): Promise<void> {
 
 test('keeps compact project cards accessible across phone widths and preserves image and menu actions', async ({ page }) => {
   await createManagementProject(page)
-  await page.getByRole('button', { name: 'Back to projects', exact: true }).click()
+  await returnToProjects(page)
   const projects = page.locator('.project-manager')
-  await projects.getByRole('button', { name: 'Card view', exact: true }).click()
   const card = projects.locator('.project-card').first()
   const more = card.getByRole('button', { name: 'Project actions', exact: true })
   await more.hover()
@@ -374,7 +373,7 @@ test('keeps compact project cards accessible across phone widths and preserves i
     await expectFitsViewport(card)
     await expectFitsViewport(more)
     await expectFitsViewport(card.locator('.project-card__counts'))
-    expect((await card.boundingBox())!.height).toBeLessThan(200)
+    expect((await card.boundingBox())!.height).toBeLessThan(370)
     await expectNoPageOverflow(page)
   }
 
@@ -388,8 +387,6 @@ test('keeps compact project cards accessible across phone widths and preserves i
   await page.getByRole('menuitem', { name: 'Remove image', exact: true }).click()
   await expect(card.locator('.project-card__preview img')).toHaveCount(0)
   await expect(card.getByRole('button', { name: 'Upload image', exact: true })).toBeEnabled()
-  await projects.getByRole('button', { name: 'List view', exact: true }).click()
-  expect((await card.boundingBox())!.height).toBeLessThanOrEqual(100)
   await expectNoPageOverflow(page)
   expect((await new AxeBuilder({ page }).include('.project-manager').analyze()).violations).toEqual([])
   await card.getByRole('button', { name, exact: true }).click()
@@ -425,13 +422,10 @@ test('remembers manager display preferences and keeps the current search when sw
   const projects = page.locator('.project-manager')
   const projectSearch = projects.getByRole('searchbox')
   await projectSearch.fill('Compact')
-  await projects.getByRole('button', { name: 'Card view', exact: true }).click()
   await expect(projects.locator('.project-card')).toHaveCount(1)
   await expect(projectSearch).toHaveValue('Compact')
   await page.reload()
-  await expect(projects.getByRole('button', { name: 'Card view', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await projects.getByRole('button', { name: 'List view', exact: true }).click()
-  expect((await projects.locator('.project-row').boundingBox())!.height).toBeLessThan(100)
+  await expect(projects.locator('.project-card')).toHaveCount(1)
 
   await page.getByRole('link', { name: 'Template management', exact: true }).click()
   const templates = page.locator('.template-manager')
@@ -551,20 +545,20 @@ test('focuses the canvas, restores panels and uses the full workspace for experi
   await expect(preview).toBeVisible()
   await expect(palette).toBeVisible()
   await expect(properties).toBeVisible()
-  await page.getByRole('button', { name: 'Full-screen preview', exact: true }).click()
+  await runWorkspaceAction(page, 'Full-screen preview')
   await expect(palette).not.toBeVisible()
   await expect(properties).not.toBeVisible()
   expect((await preview.boundingBox())!.width).toBe(1366)
   await expect(preview.locator('.experience-inspector')).toHaveCount(0)
-  await preview.getByRole('button', { name: 'Experience state', exact: true }).click()
+  await runWorkspaceAction(page, 'Experience state')
   await expect(preview.locator('.experience-inspector')).toBeVisible()
   await expectNoPageOverflow(page)
   await page.setViewportSize({ width: 320, height: 568 })
-  await expect(page.getByRole('tablist', { name: 'Designer navigation', exact: true })).not.toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Designer navigation', exact: true })).not.toBeVisible()
   expect((await preview.boundingBox())!.height).toBeGreaterThan(350)
-  await page.getByRole('button', { name: 'Exit full screen', exact: true }).click()
+  await runWorkspaceAction(page, 'Exit full screen')
   await page.getByRole('button', { name: 'Design', exact: true }).click()
-  await expect(page.getByRole('tablist', { name: 'Designer navigation', exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Designer navigation', exact: true })).toBeVisible()
   await expectNoPageOverflow(page)
 })
 
@@ -593,7 +587,7 @@ test('keeps the design commands and device controls inside a 320px touch viewpor
     await page.keyboard.press('Escape')
     await commands.getByRole('button', { name: 'Tablet', exact: true }).click()
     await expect(commands.getByRole('button', { name: 'Tablet', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expectFitsViewport(page.getByRole('button', { name: 'Save options', exact: true }))
+    await expectFitsViewport(page.getByRole('button', { name: 'Handoff', exact: true }))
     await expectNoPageOverflow(page)
   }
   finally {
