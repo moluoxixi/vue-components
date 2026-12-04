@@ -129,10 +129,10 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
       studioLeftView.value = view
   }
 
-  function togglePreview(): void {
+  function togglePreview(preferred?: PreviewViewport): void {
     if (!previewOpen.value && !previewViewportPinned.value) {
       const width = typeof window === 'undefined' ? 1280 : window.innerWidth
-      previewViewport.value = width <= 960 ? 'mobile' : width <= 1200 ? 'tablet' : 'desktop'
+      previewViewport.value = preferred ?? (width < 768 ? 'mobile' : 'desktop')
     }
     previewOpen.value = !previewOpen.value
   }

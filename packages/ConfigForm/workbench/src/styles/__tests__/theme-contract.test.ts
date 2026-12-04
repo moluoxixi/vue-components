@@ -249,7 +249,7 @@ describe('workbench theme contract', () => {
       '.is-spinning',
     ])
       expect(stylesheet).not.toContain(orphan)
-    expect(studioLeftPanelStylesheet).toContain('@media (max-width: 700px)')
+    expect(studioLeftPanelStylesheet).toContain('@media (pointer: coarse) and (width < 900px)')
     expect(studioLeftPanelStylesheet).toContain('.designer-pages button')
     expect(selectorBlock('.designer-theme-panel', studioLeftPanelStylesheet)).toContain('flex-direction: column;')
     expect(selectorBlock('.designer-theme-panel > *', studioLeftPanelStylesheet)).toContain('flex: 1 1 auto;')

@@ -10,6 +10,7 @@ import type { Component } from 'vue'
 import type { DesignerExpressionEvaluator } from '../../../expression'
 import type { DesignerLocaleOptions } from '../../../locale'
 import type { DesignerRegistry } from '../../../registry'
+import type { ConfigFormBreakpoint } from '../../DesignerCanvas/types'
 import type { DesignerInteractionSurfaceOption } from '../../DesignerPropertyPanel/types'
 import type { DesignerCommandControl, DesignerHistoryControl } from './domain'
 
@@ -18,6 +19,7 @@ export interface DesignSurfaceProps {
   panelLayout?: { reversed: boolean, companionLabel: string }
   previewMode?: 'inline' | 'full'
   showInspector?: boolean
+  frameWidths?: Readonly<Record<ConfigFormBreakpoint, number>>
   commandHint?: Component
   expressionEvaluator?: DesignerExpressionEvaluator
   commandControl: DesignerCommandControl

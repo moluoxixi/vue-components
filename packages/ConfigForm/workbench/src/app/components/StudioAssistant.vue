@@ -36,13 +36,16 @@ const props = defineProps<{
   selectedIds: readonly string[]
   surfaceId: string
   mode: 'edit' | 'preview' | 'fullscreen'
+  dock?: 'phone' | 'preview'
+  compact?: boolean
   breakpoint: PreviewViewport
   apply: (operations: ProjectOperation[], editVersion: number, surfaceId: string) => string | undefined
   undo: () => boolean
 }>()
-const emit = defineEmits<{ close: [], request: [], review: [], draft: [capture: RevisionPreviewCapture | undefined] }>()
+const emit = defineEmits<{ close: [], request: [], review: [], draft: [capture: RevisionPreviewCapture | undefined], composerFocus: [], historyOpen: [] }>()
 const zh = computed(() => props.locale?.locale === 'zh-CN')
 const full = computed(() => props.mode === 'fullscreen')
+const docked = computed(() => Boolean(props.dock))
 const workspace = ref<string>()
 const status = ref<AssistantStatus>()
 const connecting = ref(true)
@@ -67,7 +70,11 @@ let projectId = props.document.id
 function focus(): void {
   input.value?.focus()
 }
-defineExpose({ focus })
+defineExpose({
+  focus,
+  expandHistoryPane: () => historyOpen.value = true,
+  resetHistoryPane: () => historyOpen.value = false,
+})
 provideRuntimeResourceUrls(() => frameDocuments.value, props.readEmbedded, cause => frameError.value = (cause as Error).message)
 
 const targetNames = computed(() => {
@@ -90,7 +97,7 @@ const connectionText = computed(() => {
   if (connecting.value)
     return zh.value ? '连接本地服务中' : 'Connecting'
   if (!workspace.value)
-    return zh.value ? '未连接工作区' : 'Workspace disconnected'
+    return props.dock === 'phone' ? (zh.value ? '未连接' : 'Offline') : (zh.value ? '未连接工作区' : 'Workspace disconnected')
   return status.value?.configured
     ? (status.value.model || (zh.value ? '模型已就绪' : 'Model ready'))
     : (zh.value ? '模型未配置' : 'Model not configured')
@@ -373,8 +380,10 @@ watch(() => props.mode, (mode) => {
     reviewOpen.value = false
 })
 watch(historyOpen, (open) => {
-  if (open)
+  if (open) {
+    emit('historyOpen')
     revealLatest()
+  }
 })
 onMounted(() => {
   restoreHistory()
@@ -385,25 +394,25 @@ onBeforeUnmount(() => activeRequest?.abort())
 </script>
 
 <template>
-  <aside class="studio-assistant" :class="{ 'is-docked': full }" :aria-labelledby="headingId">
+  <aside class="studio-assistant" :class="{ 'is-docked': docked }" :data-dock="props.dock" :aria-labelledby="headingId">
     <header class="studio-assistant__heading">
       <span class="studio-assistant__mark"><Sparkles :size="15" aria-hidden="true" /></span>
       <h2 :id="headingId">
         Agent
       </h2>
-      <button v-if="full" type="button" class="studio-agent-history" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
-        {{ zh ? '会话与进度' : 'Conversation and progress' }}
+      <button v-if="docked" type="button" class="studio-agent-history" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
+        {{ props.dock === 'phone' ? (zh ? '对话' : 'Conversation') : (zh ? '会话与进度' : 'Conversation and progress') }}
         <ChevronDown :size="14" aria-hidden="true" />
       </button>
       <span class="studio-agent-status" :data-connected="Boolean(status?.configured)" role="status" :title="connectionText">
         {{ generating ? (zh ? '执行中' : 'Working') : connectionText }}
       </span>
-      <button v-if="!full" type="button" class="studio-chrome-icon" :aria-label="zh ? '收起 Agent' : 'Collapse Agent'" @click="emit('close')">
+      <button v-if="!docked" type="button" class="studio-chrome-icon" :aria-label="zh ? '收起 Agent' : 'Collapse Agent'" @click="emit('close')">
         <X :size="16" aria-hidden="true" />
       </button>
     </header>
 
-    <div v-show="!full || historyOpen" ref="thread" class="studio-agent-thread" role="log" :aria-label="zh ? 'Agent 对话记录' : 'Agent conversation'" aria-live="polite">
+    <div v-show="!docked || historyOpen" ref="thread" class="studio-agent-thread" role="log" :aria-label="zh ? 'Agent 对话记录' : 'Agent conversation'" aria-live="polite">
       <div v-if="!turns.length" class="studio-agent-empty">
         <h3>{{ zh ? '想设计什么？' : 'What are we designing?' }}</h3>
         <p>{{ zh ? '描述页面、布局或交互。选中组件后，可继续调整细节。' : 'Describe a page, a layout or an interaction. Select a component to work on the details.' }}</p>
@@ -433,12 +442,14 @@ onBeforeUnmount(() => activeRequest?.abort())
       </article>
     </div>
 
-    <footer class="studio-agent-footer">
+    <footer v-show="!props.compact" class="studio-agent-footer">
       <p v-if="error || frameError" class="studio-agent-error" role="alert">
         {{ error || frameError }}
       </p>
       <p v-if="!connecting && !status?.configured" class="studio-agent-helper">
-        {{ zh ? '从配置了模型的本地工作区打开此页面，即可发送。' : 'Open this page from a local workspace with a configured model to send messages.' }}
+        {{ props.dock === 'phone'
+          ? (zh ? '连接本地模型后可发送。' : 'Connect a local model to send.')
+          : (zh ? '从配置了模型的本地工作区打开此页面，即可发送。' : 'Open this page from a local workspace with a configured model to send messages.') }}
         <button type="button" class="studio-agent-text-action" @click="connect">
           {{ zh ? '重新连接' : 'Reconnect' }}
         </button>
@@ -476,9 +487,10 @@ onBeforeUnmount(() => activeRequest?.abort())
           type="textarea"
           :aria-label="zh ? '告诉 Agent 要修改什么' : 'Message Agent'"
           :placeholder="zh ? '继续告诉 Agent 你想怎么改…' : 'Tell Agent what to change…'"
-          :rows="2"
+          :rows="props.dock === 'phone' && !historyOpen ? 1 : 2"
           maxlength="8000"
           resize="vertical"
+          @focus="emit('composerFocus')"
           @keydown="onComposerKeydown"
         />
         <div class="studio-agent-composer__controls">
@@ -607,6 +619,19 @@ onBeforeUnmount(() => activeRequest?.abort())
   width: min(100%, 820px);
   max-height: 28dvh;
   @apply mx-auto;
+}
+
+.studio-assistant[data-dock='phone'] .studio-agent-thread {
+  max-height: min(46dvh, calc(var(--wb-visible-height, 100dvh) * .44));
+}
+
+.studio-assistant[data-dock='phone'] .studio-agent-history,
+.studio-assistant[data-dock='phone'] .studio-agent-send {
+  min-height: 44px;
+}
+
+.studio-assistant[data-dock='phone'] .studio-agent-send {
+  width: 44px;
 }
 
 .studio-agent-empty {

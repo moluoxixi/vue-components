@@ -29,6 +29,7 @@ export interface StudioLayerEntry {
 export interface StudioLeftPanelProps {
   activeView?: StudioLeftView
   currentSurfaceId: string
+  externalNavigation?: boolean
   form: FormSettings
   history?: ProjectHistorySummary
   layers: StudioLayerEntry[]

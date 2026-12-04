@@ -15,6 +15,7 @@ import { computed, defineAsyncComponent, nextTick, ref, shallowRef, useTemplateR
 import { useRouter } from 'vue-router'
 import { downloadProjectTransfer, downloadSurfaceTransfer } from '../project'
 import { provideRuntimeResourceUrls } from '../runtime-host'
+import { STUDIO_FRAME_WIDTHS } from '../studio'
 import {
   DesignRuntimeHostFrame,
   PreviewWorkspace,
@@ -37,6 +38,7 @@ import {
   useWorkbenchUiStore,
 } from './composables'
 import { useStudioCommands } from './composables/studio-commands'
+import { useWorkbenchViewport } from './composables/use-workbench-viewport'
 import { pageDesignPath, projectDataPath, projectPagesPath, projectsPath } from './navigation'
 import { evaluateStudioExpression } from './services/expression-preview'
 import { normalizeDiagnostics, uniqueDiagnostics } from './state/editor-session'
@@ -58,6 +60,7 @@ const designSession = useWorkbenchDesignSession()
 const previewSession = useWorkbenchPreviewSession()
 const exportService = useWorkbenchExportService()
 const ui = useWorkbenchUiStore()
+const { phone, keyboardOpen, viewportStyle } = useWorkbenchViewport()
 const {
   busy,
   componentRegistry,
@@ -161,8 +164,10 @@ const leftPanel = useTemplateRef<{ focusMaterials: () => void }>('leftPanel')
 const assistantReview = useTemplateRef<HTMLElement>('assistantReview')
 const sidebarAssistant = useTemplateRef<HTMLElement>('sidebarAssistant')
 const bottomAssistant = useTemplateRef<HTMLElement>('bottomAssistant')
-const assistant = useTemplateRef<{ focus: () => void }>('assistant')
-const assistantHost = computed(() => fullPreview.value ? bottomAssistant.value : sidebarAssistant.value)
+const assistant = useTemplateRef<{ focus: () => void, expandHistoryPane: () => void, resetHistoryPane: () => void }>('assistant')
+const agentDocked = computed(() => phone.value || fullPreview.value)
+const phoneDrawerOpen = computed(() => phone.value && Boolean(designer.value?.visibleDrawer()))
+const assistantHost = computed(() => agentDocked.value ? bottomAssistant.value : sidebarAssistant.value)
 const draftPreview = computed(() => previewOpen.value ? assistantDraft.value : undefined)
 const mobileDock = useTemplateRef<HTMLElement>('mobileDock')
 const { commandOpen, issuesOpen, designerDiagnostics, exportDiagnostics } = ui.editorSession
@@ -294,6 +299,7 @@ const mobileStudioViews = computed(() => [
     icon: SlidersHorizontal,
     id: 'inspector' as const,
     label: workbenchLocale.value.t('designer.view.inspector', 'Inspector'),
+    compactLabel: workbenchLocale.value.locale === 'zh-CN' ? '属性' : 'Edit',
   },
   { icon: Sparkles, id: 'agent' as const, label: 'Agent' },
   { icon: Files, id: 'pages' as const, label: workbenchLocale.value.t('designer.view.pages', 'Surfaces') },
@@ -303,6 +309,12 @@ const mobileStudioViews = computed(() => [
 
 function selectMobileStudioView(view: MobileStudioView): void {
   selectMobileView(view)
+  if (phone.value && view !== 'agent')
+    assistant.value?.resetHistoryPane()
+  if (phone.value && view === 'agent') {
+    designer.value?.selectWorkspaceView('canvas')
+    return
+  }
   if (view === 'canvas') {
     designer.value?.selectWorkspaceView('canvas')
     return
@@ -313,6 +325,17 @@ function selectMobileStudioView(view: MobileStudioView): void {
     return
   }
   designer.value?.selectWorkspaceView('palette')
+}
+
+function openMobileStudioView(view: MobileStudioView): void {
+  selectMobileStudioView(view)
+  if (phone.value && view === 'agent')
+    assistant.value?.expandHistoryPane()
+}
+
+function returnFromMobileDrawer(): void {
+  if (phone.value && !previewOpen.value)
+    selectMobileView('canvas')
 }
 
 function handleMobileStudioKeydown(event: KeyboardEvent, view: MobileStudioView): void {
@@ -329,7 +352,7 @@ function handleMobileStudioKeydown(event: KeyboardEvent, view: MobileStudioView)
     return
   event.preventDefault()
   const nextView = ids[nextIndex]!
-  selectMobileStudioView(nextView)
+  openMobileStudioView(nextView)
   void nextTick(() =>
     mobileDock.value
       ?.querySelector<HTMLButtonElement>(`[data-mobile-studio-tab="${nextView}"]`)
@@ -502,6 +525,11 @@ async function openAssistant(): Promise<void> {
   assistant.value?.focus()
 }
 
+function keepPhoneComposerClear(): void {
+  if (phone.value && !fullPreview.value)
+    selectMobileStudioView('agent')
+}
+
 function closeAssistant(): void {
   designer.value?.closeCompanion()
   selectMobileView('canvas')
@@ -562,7 +590,7 @@ function toggleWorkspacePreview(): void {
   }
   if (!previewOpen.value)
     selectMobileStudioView('canvas')
-  togglePreview()
+  togglePreview(designer.value?.currentBreakpoint())
 }
 
 function showDataManagement(): void {
@@ -617,13 +645,17 @@ watch(
     :data-theme="resolvedTheme"
     :data-palette="paletteFamily"
     :data-full-preview="fullPreview"
+    :data-phone="phone"
+    :data-keyboard-open="keyboardOpen"
+    :data-agent-docked="agentDocked"
+    :style="viewportStyle"
     data-designer-entry
     tabindex="-1"
   >
     <WorkbenchTopbar
       v-show="!fullPreview"
       :project="currentProject"
-      :assistant-open="!inspectorOpen && Boolean(designer?.companionVisible()) && !exportPreviewMode"
+      :assistant-open="(phone || (!inspectorOpen && Boolean(designer?.companionVisible()))) && !exportPreviewMode"
       :assistant-side="assistantSide"
       :busy="busy"
       :config-error="configError"
@@ -673,6 +705,7 @@ watch(
             :key="`${currentProject.registryLock.adapter}-${currentSurfaceId}`"
             class="embedded-designer"
             :graph="currentGraph"
+            :frame-widths="STUDIO_FRAME_WIDTHS"
             compact-panels
             :panel-layout="panelLayout"
             :preview-mode="previewOpen ? (fullPreview ? 'full' : 'inline') : undefined"
@@ -694,6 +727,7 @@ watch(
             :surfaces="Object.values(currentProject.surfacesById)"
             @notice="handleDesignerNotice"
             @inspect="inspectorOpen = true"
+            @drawer-close="returnFromMobileDrawer"
             @diagnostics="designerDiagnostics = normalizeDiagnostics($event, 'model', currentSurfaceId)"
             @selection-set-change="selectedDesignerIds = $event"
             @update-dataset-binding="handleDatasetBinding"
@@ -709,6 +743,7 @@ watch(
               <StudioLeftPanel
                 ref="leftPanel"
                 v-model:active-view="studioLeftView"
+                :external-navigation="phone"
                 :project="currentProject"
                 :current-surface-id="currentSurfaceId"
                 :form="form"
@@ -773,7 +808,7 @@ watch(
                 :instance-states="previewSession.instanceStates.value"
                 @reset="resetExperience"
                 @toggle-fullscreen="toggleFullPreview"
-                @close="togglePreview"
+                @close="toggleWorkspacePreview"
                 @error="!draftPreview && handlePreviewRuntimeError($event)"
                 @instance-state="!draftPreview && handlePreviewInstanceState($event)"
                 @mounted="!draftPreview && handlePreviewRuntimeMounted($event)"
@@ -827,13 +862,13 @@ watch(
           </DesignSurface>
         </div>
         <StudioIssuesDock
-          v-if="!previewOpen"
+          v-if="!previewOpen && !phone"
           v-model:open="issuesOpen"
           :diagnostics="studioDiagnostics"
           :locale="localeId"
           @locate="locateDiagnostic"
         />
-        <div v-show="fullPreview" ref="bottomAssistant" class="studio-assistant-dock" />
+        <div v-show="agentDocked" ref="bottomAssistant" class="studio-assistant-dock" />
       </section>
 
       <section v-if="exportPreviewMode" class="source-pane" :aria-label="workbenchLocale.t('workbench.code', 'Source')">
@@ -868,9 +903,13 @@ watch(
           :apply="applyAssistantProposal"
           :undo="() => designer?.undo() ?? false"
           :mode="previewOpen ? (fullPreview ? 'fullscreen' : 'preview') : 'edit'"
+          :dock="phone ? 'phone' : fullPreview ? 'preview' : undefined"
+          :compact="phoneDrawerOpen"
           :breakpoint="previewOpen ? previewViewport : (designer?.currentBreakpoint() ?? 'desktop')"
           @draft="assistantDraft = $event"
           @close="closeAssistant"
+          @composer-focus="keepPhoneComposerClear"
+          @history-open="keepPhoneComposerClear"
           @review="selectMobileStudioView('canvas')"
           @request="selectMobileStudioView('agent')"
         />
@@ -889,13 +928,14 @@ watch(
           type="button"
           role="tab"
           :aria-selected="mobileStudioView === view.id"
+          :aria-label="view.label"
           :data-mobile-studio-tab="view.id"
           :tabindex="mobileStudioView === view.id ? 0 : -1"
-          @click="selectMobileStudioView(view.id)"
+          @click="openMobileStudioView(view.id)"
           @keydown="handleMobileStudioKeydown($event, view.id)"
         >
           <component :is="view.icon" :size="17" aria-hidden="true" />
-          <span>{{ view.label }}</span>
+          <span>{{ view.id === 'components' && workbenchLocale.locale !== 'zh-CN' ? 'Add' : ('compactLabel' in view ? view.compactLabel : view.label) }}</span>
         </button>
       </WorkbenchCommandHint>
     </nav>

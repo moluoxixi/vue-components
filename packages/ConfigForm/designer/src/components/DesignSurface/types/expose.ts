@@ -14,5 +14,6 @@ export interface DesignSurfaceExpose {
   select: (nodeId?: string, mode?: DesignerSelectionMode) => void
   selectBreakpoint: (breakpoint: ConfigFormBreakpoint) => void
   selectWorkspaceView: (view: 'canvas' | 'palette' | 'properties') => void
+  visibleDrawer: () => 'palette' | 'properties' | undefined
   undo: () => boolean
 }

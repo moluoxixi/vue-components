@@ -444,6 +444,14 @@
   }
 }
 
+@media (width >= 768px) {
+  .mobile-action-popover .mobile-agent-action { display: none; }
+}
+
+@media (width < 768px) {
+  .workbench-topbar :is(.topbar-desktop-agent, .studio-assistant-trigger, .studio-swap-panels) { display: none; }
+}
+
 @media (max-width: 640px) {
   .topbar-command-label {
     display: none;

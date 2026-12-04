@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Database,
   Files,
+  GripVertical,
   History,
   Image,
   IndentDecrease,
@@ -559,7 +560,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
 </script>
 
 <template>
-  <div class="designer-left-panel">
+  <div class="designer-left-panel" :class="{ 'uses-external-navigation': props.externalNavigation }">
     <header class="designer-left-heading">
       <strong>{{ views.find((view) => view.id === activeView)?.label }}</strong>
       <span v-if="activeView === 'components'">{{ filteredMaterials.length }}</span>
@@ -598,7 +599,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
         </template>
       </ElDropdown>
     </header>
-    <ElTabs class="designer-left-tabs" tab-position="left" :model-value="activeView" @tab-change="selectViewName">
+    <ElTabs v-if="!props.externalNavigation" class="designer-left-tabs" tab-position="left" :model-value="activeView" @tab-change="selectViewName">
       <ElTabPane v-for="view in views" :key="view.id" :name="view.id">
         <template #label>
           <span :data-designer-left-tab="view.id" :aria-label="view.label" :title="view.label">
@@ -658,9 +659,10 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
         :registry="props.registry"
         :readonly="props.readonly"
         :show-search="false"
+        touch-grip
         @add-material="insertMaterial"
       >
-        <template #content="{ getMaterialBindings, groups, materialTitle }">
+        <template #content="{ getMaterialBindings, groups, materialTitle, prepareMaterialDrag }">
           <ElScrollbar class="designer-material-scrollbar" always :tabindex="0" :aria-label="locale.t('palette.browseAll', 'Browse all components')" @keydown="handleMaterialScrollKeydown">
             <ElCollapse v-model="expandedMaterialCategories" class="designer-material-groups">
               <ElCollapseItem v-for="[category, entries] in groups" :key="category" :name="category">
@@ -684,6 +686,16 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
                         <span class="mx-config-form-designer__palette-item-name">{{ materialTitle(material) }}</span>
                       </span>
                     </ElButton>
+                    <span
+                      v-if="!props.readonly"
+                      class="studio-material-touch-grip"
+                      :data-material-touch-grip="material.key"
+                      :title="locale.locale === 'zh-CN' ? '拖到画布' : 'Drag to canvas'"
+                      aria-hidden="true"
+                      @pointerdown.stop="prepareMaterialDrag(material, $event)"
+                    >
+                      <GripVertical :size="17" />
+                    </span>
                     <button
                       type="button"
                       class="studio-material-favorite"

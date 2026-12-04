@@ -49,6 +49,7 @@ const {
   isSidePanelOpen,
   isWorkspacePanelHidden,
   mediumPanel,
+  openDrawer,
   propertiesOpen,
   rootRef,
   selectBreakpoint,
@@ -62,9 +63,11 @@ const {
   navigation: () => props.workspaceNavigation,
   studio: Boolean(props.panelLayout),
   fullPreview: () => props.previewMode === 'full',
+  inspectorVisible: () => Boolean(props.showInspector),
 })
 const { widths, minimums, maximum, panelStyle, resizing, startResize, resizeWithKeyboard, resetWidth }
   = useDesignPanelSizes(Boolean(props.compactPanels), () => workspaceWidth.value, Boolean(props.panelLayout), () => Boolean(props.panelLayout?.reversed))
+const frameWidth = computed(() => props.frameWidths?.[activeBreakpoint.value])
 const companionToggle = computed(() => {
   const name = props.panelLayout?.companionLabel
   const open = isSidePanelOpen('properties')
@@ -124,7 +127,9 @@ const designSession = createDesignerDesignSession(controller, {
       return
     }
     controller.select(candidate.node.id)
-    if (workspaceMode.value === 'narrow')
+    if (props.panelLayout)
+      closeResourceDrawer()
+    else if (workspaceMode.value === 'narrow')
       activeWorkspaceView.value = 'canvas'
     else if (workspaceMode.value === 'medium')
       mediumPanel.value = 'properties'
@@ -134,6 +139,17 @@ const designSession = createDesignerDesignSession(controller, {
 const dragController = designSession.drag
 provide(DESIGNER_SESSION_KEY, designSession)
 onBeforeUnmount(designSession.dispose)
+
+function closeResourceDrawer(): void {
+  if (openDrawer.value === 'palette')
+    dismissDrawer('palette')
+}
+
+function dismissDrawer(view: 'palette' | 'properties'): void {
+  if (openDrawer.value === view)
+    emit('drawerClose')
+  closeMediumPanel(view)
+}
 
 // Double clicking a canvas node promotes it into the inspector: narrow and
 // medium layouts reveal the properties panel, and the first property control
@@ -284,12 +300,13 @@ const {
 } = useDesignSurfaceCommands({
   activeBreakpoint,
   activeWorkspaceView,
-  closeMediumPanel,
+  closeMediumPanel: dismissDrawer,
   controller,
   deletedNotice: () => locale.t('node.deletedUndo', 'Deleted. Undo to restore.'),
   historyControl: () => props.historyControl,
   lastAcceptedCommandId: () => lastAcceptedCommandId,
   mediumPanel,
+  openDrawer,
   onNotice: (message, action) => emit('notice', message, action),
   optionDefaultsClearedNotice: count => locale.t(
     'options.defaultCleared',
@@ -300,6 +317,8 @@ const {
   readonly: () => props.readonly,
   rootRef,
   selectBreakpoint,
+  showCanvasAfterInsert: closeResourceDrawer,
+  studio: Boolean(props.panelLayout),
   workspaceMode,
 })
 
@@ -309,12 +328,11 @@ function commitNodeMove(nodeId: string, target: DesignerDropTarget): void {
 
 defineExpose<DesignSurfaceExpose>({
   closeCompanion() {
-    if (workspaceMode.value === 'narrow')
-      selectWorkspaceView('canvas')
-    else if (isSidePanelOpen('properties'))
-      toggleWorkspacePanel('properties')
+    if (isSidePanelOpen('properties'))
+      closeMediumPanel('properties')
   },
   companionVisible: () => !isWorkspacePanelHidden('properties'),
+  visibleDrawer: () => openDrawer.value,
   currentBreakpoint: () => activeBreakpoint.value,
   addMaterial,
   inspect: handleCanvasInspect,
@@ -341,11 +359,12 @@ defineExpose<DesignSurfaceExpose>({
     :data-studio-panels="Boolean(props.panelLayout)"
     :data-reversed-panels="props.panelLayout?.reversed"
     :data-resizing-panels="resizing"
+    :data-dragging-material="dragController.session.value?.active && dragController.session.value?.source.type === 'material'"
     :data-preview-mode="props.previewMode"
     @focusin="handleRootFocusin"
     @keydown="!props.previewMode && handleRootKeydown($event)"
   >
-    <header v-show="props.previewMode !== 'full'" class="mx-config-form-designer__toolbar">
+    <header v-show="props.previewMode !== 'full' && !(props.previewMode && props.panelLayout && workspaceMode === 'narrow')" class="mx-config-form-designer__toolbar">
       <DesignerSelectionSpine
         :graph="controller.graph.value"
         :registry="props.registry"
@@ -440,10 +459,11 @@ defineExpose<DesignSurfaceExpose>({
         data-workspace-panel="palette"
         :hidden="isWorkspacePanelHidden('palette')"
         :inert="isWorkspacePanelHidden('palette') ? true : undefined"
-        :role="workspaceMode === 'narrow' ? 'tabpanel' : workspaceMode === 'medium' ? 'region' : undefined"
+        :role="workspaceMode === 'narrow' && !props.panelLayout ? 'tabpanel' : 'region'"
+        :aria-label="props.panelLayout ? locale.t('designer.view.palette', 'Resources') : undefined"
       >
         <div
-          v-if="workspaceMode === 'desktop'"
+          v-if="workspaceMode === 'desktop' || workspaceMode === 'dock' || (props.panelLayout && workspaceMode === 'medium')"
           class="mx-config-form-designer__panel-resizer is-palette"
           role="separator"
           tabindex="0"
@@ -456,16 +476,16 @@ defineExpose<DesignSurfaceExpose>({
           @dblclick="resetWidth('palette')"
           @keydown="resizeWithKeyboard($event, 'palette')"
         />
-        <div v-if="workspaceMode === 'medium'" class="mx-config-form-designer__drawer-header">
-          <strong>{{ locale.t('palette.materials', 'Materials') }}</strong>
-          <DesignerCommandHint :renderer="props.commandHint" :label="locale.t('action.close', 'Close')">
+        <div v-if="workspaceMode === 'medium' || workspaceMode === 'dock' || (props.panelLayout && workspaceMode === 'narrow')" class="mx-config-form-designer__drawer-header">
+          <strong>{{ props.panelLayout ? (locale.locale === 'zh-CN' ? '设计资源' : 'Resources') : locale.t('palette.materials', 'Materials') }}</strong>
+          <DesignerCommandHint :renderer="props.commandHint" :label="props.panelLayout ? (locale.locale === 'zh-CN' ? '关闭资源' : 'Close resources') : locale.t('action.close', 'Close')">
             <button
               type="button"
               class="mx-config-form-designer__icon-button"
               data-drawer-control="palette"
-              :aria-label="locale.t('action.close', 'Close')"
+              :aria-label="props.panelLayout ? (locale.locale === 'zh-CN' ? '关闭资源' : 'Close resources') : locale.t('action.close', 'Close')"
               :title="locale.t('action.close', 'Close')"
-              @click="closeMediumPanel('palette')"
+              @click="dismissDrawer('palette')"
             >
               <X :size="17" aria-hidden="true" />
             </button>
@@ -495,11 +515,12 @@ defineExpose<DesignSurfaceExpose>({
         tabindex="-1"
         :hidden="isWorkspacePanelHidden('canvas')"
         :inert="isWorkspacePanelHidden('canvas') ? true : undefined"
-        :role="workspaceMode === 'narrow' ? 'tabpanel' : undefined"
+        :role="workspaceMode === 'narrow' && !props.panelLayout ? 'tabpanel' : undefined"
       >
         <DesignerCanvas
           :inert="Boolean(props.previewMode)"
           :aria-hidden="props.previewMode ? true : undefined"
+          :frame-width="frameWidth"
           :command-hint="props.commandHint"
           :graph="controller.graph.value"
           :surface-id="props.surfaceId"
@@ -542,10 +563,10 @@ defineExpose<DesignSurfaceExpose>({
         data-workspace-panel="properties"
         :hidden="isWorkspacePanelHidden('properties')"
         :inert="isWorkspacePanelHidden('properties') ? true : undefined"
-        :role="workspaceMode === 'narrow' ? 'tabpanel' : workspaceMode === 'medium' ? 'region' : undefined"
+        :role="workspaceMode === 'narrow' && !props.panelLayout ? 'tabpanel' : workspaceMode === 'medium' ? 'region' : undefined"
       >
         <div
-          v-if="workspaceMode === 'desktop'"
+          v-if="workspaceMode === 'desktop' || workspaceMode === 'dock' || (props.panelLayout && workspaceMode === 'medium')"
           class="mx-config-form-designer__panel-resizer is-properties"
           role="separator"
           tabindex="0"
@@ -560,8 +581,8 @@ defineExpose<DesignSurfaceExpose>({
           @dblclick="resetWidth('properties')"
           @keydown="resizeWithKeyboard($event, 'properties')"
         />
-        <div v-if="workspaceMode === 'medium'" class="mx-config-form-designer__drawer-header">
-          <strong>{{ props.panelLayout?.companionLabel ?? locale.t('property.properties', 'Properties') }}</strong>
+        <div v-if="(!props.panelLayout && workspaceMode === 'medium') || (props.showInspector && (workspaceMode === 'medium' || workspaceMode === 'narrow'))" class="mx-config-form-designer__drawer-header">
+          <strong>{{ locale.t('property.properties', 'Properties') }}</strong>
           <DesignerCommandHint :renderer="props.commandHint" :label="locale.t('action.close', 'Close')">
             <button
               type="button"
@@ -569,7 +590,7 @@ defineExpose<DesignSurfaceExpose>({
               data-drawer-control="properties"
               :aria-label="locale.t('action.close', 'Close')"
               :title="locale.t('action.close', 'Close')"
-              @click="closeMediumPanel('properties')"
+              @click="dismissDrawer('properties')"
             >
               <X :size="17" aria-hidden="true" />
             </button>

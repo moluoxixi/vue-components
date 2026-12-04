@@ -276,7 +276,7 @@
   @apply gap-1;
 }
 
-@container project-theme (max-width: 245px) {
+@container project-theme (max-width: 280px) {
   .project-theme-reset-label { display: none; }
 }
 

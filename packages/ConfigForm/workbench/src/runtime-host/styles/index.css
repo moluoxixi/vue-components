@@ -45,6 +45,11 @@ body {
   overflow: hidden;
 }
 
+.runtime-host-root[data-mode="design"][data-variant="canvas"] {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
 .runtime-host-root[data-mode="design"] .surface-design-form {
   width: 100%;
   margin: 0;

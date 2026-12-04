@@ -22,6 +22,8 @@ export interface DesignerHistoryControl {
 
 export type DesignerNodeAction = 'moveBefore' | 'moveAfter' | 'indent' | 'outdent' | 'copy' | 'copyToClipboard' | 'cut' | 'paste' | 'remove'
 
+export type DesignerWorkspaceMode = 'desktop' | 'dock' | 'medium' | 'narrow'
+
 export interface DesignerPaletteScope {
   materials: DesignerMaterialDefinition[]
   addMaterial: (component: string, target?: DesignerDropTarget) => void

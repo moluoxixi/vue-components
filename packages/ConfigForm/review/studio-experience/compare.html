@@ -55,8 +55,19 @@
       const live = after.querySelector('iframe')
       const params = new URLSearchParams(location.search)
       const agentBaseline = params.get('baseline') === 'agent'
+      const responsiveBaseline = params.get('baseline') === 'responsive'
       if (agentBaseline)
         document.querySelector('#baseline-title').textContent = '改造前 · 72d98f37'
+      if (responsiveBaseline) {
+        document.querySelector('#baseline-title').textContent = '响应式改造前 · 73f49823'
+        sizes.replaceChildren(...[
+          ['1366x768', '笔记本 · 1366 × 768'],
+          ['1280x800', '笔记本 · 1280 × 800'],
+          ['1024x768', '窄桌面 · 1024 × 768'],
+          ['820x1180', '平板 · 820 × 1180'],
+          ['390x844', '手机 · 390 × 844'],
+        ].map(([value, label]) => new Option(label, value)))
+      }
       const localWorkspace = params.get('workspace') === 'agent-demo'
         ? '?workspace=http%3A%2F%2F127.0.0.1%3A4332'
         : ''
@@ -69,10 +80,12 @@
 
       function fit() {
         const [width, height] = sizes.value.split('x').map(Number)
-        const phone = width === 390
+        const phone = width < 768
         const beforeScale = phone ? 1 : Math.min(1, before.clientWidth / width)
         const afterScale = phone ? 1 : Math.min(1, after.clientWidth / width)
-        const image = (agentBaseline ? 'after/' : 'before/') + 'design-' + width + '.png'
+        const image = responsiveBaseline
+          ? '../responsive-workbench/before-' + width + '.png'
+          : (agentBaseline ? 'after/' : 'before/') + 'design-' + width + '.png'
         if (!baseline.src.endsWith(image))
           baseline.src = image
         baseline.parentElement.style.width = width * beforeScale + 'px'
@@ -98,13 +111,13 @@
       before.addEventListener('scroll', () => {
         mirror(before, after)
         const canvas = live.contentDocument?.querySelector('[data-canvas-camera-viewport]')
-        if (sizes.value === '390x844' && canvas)
+        if (Number(sizes.value.split('x')[0]) < 768 && canvas)
           mirror(before, canvas)
       })
       after.addEventListener('scroll', () => mirror(after, before))
       live.addEventListener('load', () => {
         live.contentDocument?.addEventListener('scroll', (event) => {
-          if (sizes.value === '390x844' && event.target.matches?.('[data-canvas-camera-viewport]'))
+          if (Number(sizes.value.split('x')[0]) < 768 && event.target.matches?.('[data-canvas-camera-viewport]'))
             mirror(event.target, before)
         }, true)
       })

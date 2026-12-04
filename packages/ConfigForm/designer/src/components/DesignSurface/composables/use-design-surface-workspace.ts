@@ -1,14 +1,21 @@
 import type { ConfigFormBreakpoint } from '../../DesignerCanvas/types'
-import type { DesignSurfaceExpose } from '../types'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import type { DesignerWorkspaceMode, DesignSurfaceExpose } from '../types'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 
 type WorkspaceView = Parameters<DesignSurfaceExpose['selectWorkspaceView']>[0]
 type SidePanel = Exclude<WorkspaceView, 'canvas'>
+
+interface PanelPreferences {
+  palette: boolean
+  properties: boolean
+  focused: boolean
+}
 
 interface UseDesignSurfaceWorkspaceOptions {
   navigation: () => 'external' | 'internal'
   studio?: boolean
   fullPreview?: () => boolean
+  inspectorVisible?: () => boolean
 }
 
 const workspaceViews = [
@@ -16,6 +23,29 @@ const workspaceViews = [
   { id: 'canvas' as const, label: 'Canvas' },
   { id: 'properties' as const, label: 'Inspector' },
 ]
+
+function panelPreferences(key: string, defaults: PanelPreferences): PanelPreferences {
+  const result = reactive({ ...defaults })
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? '{}')
+    for (const field of ['palette', 'properties', 'focused'] as const) {
+      if (typeof saved?.[field] === 'boolean')
+        result[field] = saved[field]
+    }
+  }
+  catch {
+    // The current window remains usable with storage blocked.
+  }
+  watch(result, (value) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value))
+    }
+    catch {
+      // Keep the layout in memory for this session.
+    }
+  })
+  return result
+}
 
 function recommendedBreakpoint(navigation: 'external' | 'internal'): ConfigFormBreakpoint {
   if (typeof window === 'undefined')
@@ -33,52 +63,63 @@ function recommendedBreakpoint(navigation: 'external' | 'internal'): ConfigFormB
 
 export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOptions) {
   const rootRef = ref<HTMLElement>()
-  const activeBreakpoint = ref<ConfigFormBreakpoint>(recommendedBreakpoint(options.navigation()))
+  const activeBreakpoint = ref<ConfigFormBreakpoint>(options.studio
+    ? (typeof window !== 'undefined' && window.innerWidth < 768 ? 'mobile' : 'desktop')
+    : recommendedBreakpoint(options.navigation()))
   const activeWorkspaceView = ref<WorkspaceView>('canvas')
   const workspaceWidth = ref<number>()
-  const paletteOpen = ref(true)
-  const propertiesOpen = ref(Boolean(options.studio))
-  const canvasFocused = ref(false)
-  const layoutStorageKey = options.studio ? 'config-form.workbench.panels.v1' : 'config-form.designer.panel-layout'
-  try {
-    const saved = JSON.parse(localStorage.getItem(layoutStorageKey) ?? '{}')
-    if (typeof saved.palette === 'boolean')
-      paletteOpen.value = saved.palette
-    if (typeof saved.properties === 'boolean')
-      propertiesOpen.value = saved.properties
-    if (typeof saved.focused === 'boolean')
-      canvasFocused.value = saved.focused
-  }
-  catch {
-    // Layout preferences are optional in restricted storage contexts.
-  }
-  watch([paletteOpen, propertiesOpen, canvasFocused], () => {
-    try {
-      localStorage.setItem(layoutStorageKey, JSON.stringify({ palette: paletteOpen.value, properties: propertiesOpen.value, focused: canvasFocused.value }))
-    }
-    catch {
-      // Keep the selected layout for this session.
-    }
-  })
+  const defaults = { palette: true, properties: Boolean(options.studio), focused: false }
+  const desktop = panelPreferences(options.studio ? 'config-form.workbench.panels.v1' : 'config-form.designer.panel-layout', defaults)
+  const compact = options.studio ? panelPreferences('config-form.workbench.panels.compact.v1', defaults) : desktop
+  const dock = options.studio
+    ? panelPreferences('config-form.workbench.panels.dock.v1', { ...defaults, palette: false })
+    : desktop
+  const drawer = reactive({ palette: false, properties: false, focused: false })
   const mediumPanel = ref<SidePanel>()
   const workspaceId = useId()
   let breakpointManuallySelected = false
   let resizeObserver: ResizeObserver | undefined
   let focusedWorkspaceControl: { kind: 'drawer' | 'panel' | 'tab' | 'trigger', view: WorkspaceView } | undefined
 
-  const workspaceMode = computed(() => {
+  const workspaceMode = computed<DesignerWorkspaceMode>(() => {
     const width = workspaceWidth.value
     if (!width)
       return 'desktop' as const
+    if (options.studio) {
+      if (width < 768)
+        return 'narrow'
+      if (width < 900)
+        return 'medium'
+      if (width < 1200)
+        return 'dock'
+      return 'desktop'
+    }
     if (width <= 720)
-      return 'narrow' as const
-    if (width <= 1100)
-      return 'medium' as const
-    return 'desktop' as const
+      return 'narrow'
+    return width <= 1100 ? 'medium' : 'desktop'
+  })
+  const preference = computed(() => {
+    if (workspaceMode.value === 'dock')
+      return dock
+    if (options.studio && workspaceMode.value !== 'desktop')
+      return drawer
+    return (workspaceWidth.value ?? 1440) < 1440 ? compact : desktop
+  })
+  const canvasFocused = computed({
+    get: () => preference.value.focused,
+    set: value => preference.value.focused = value,
+  })
+  const paletteOpen = computed({
+    get: () => preference.value.palette,
+    set: value => preference.value.palette = value,
+  })
+  const propertiesOpen = computed({
+    get: () => preference.value.properties,
+    set: value => preference.value.properties = value,
   })
 
   function syncBreakpointToViewport(): void {
-    if (!breakpointManuallySelected)
+    if (!options.studio && !breakpointManuallySelected)
       activeBreakpoint.value = recommendedBreakpoint(options.navigation())
   }
 
@@ -92,6 +133,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
     if (view === 'canvas') {
       if (workspaceMode.value === 'medium')
         mediumPanel.value = undefined
+      if (workspaceMode.value === 'dock')
+        paletteOpen.value = false
       return
     }
     canvasFocused.value = false
@@ -114,6 +157,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
       return false
     if (canvasFocused.value && workspaceMode.value !== 'narrow')
       return false
+    if (workspaceMode.value === 'narrow' && options.studio)
+      return activeWorkspaceView.value === view
     if (workspaceMode.value === 'medium')
       return mediumPanel.value === view
     return view === 'palette' ? paletteOpen.value : propertiesOpen.value
@@ -123,7 +168,7 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
     if (options.fullPreview?.())
       return view !== 'canvas'
     if (workspaceMode.value === 'narrow')
-      return activeWorkspaceView.value !== view
+      return options.studio ? view !== 'canvas' && activeWorkspaceView.value !== view : activeWorkspaceView.value !== view
     if (canvasFocused.value)
       return view !== 'canvas'
     if (workspaceMode.value === 'medium')
@@ -136,6 +181,10 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   function toggleWorkspacePanel(view: SidePanel): void {
+    if (workspaceMode.value === 'narrow' && options.studio) {
+      selectWorkspaceView(activeWorkspaceView.value === view ? 'canvas' : view)
+      return
+    }
     if (canvasFocused.value) {
       canvasFocused.value = false
       if (workspaceMode.value === 'medium')
@@ -157,19 +206,35 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   function closeMediumPanel(view: SidePanel): void {
-    if (workspaceMode.value !== 'medium' || mediumPanel.value !== view)
+    if (!isSidePanelOpen(view))
       return
     const activeElement = document.activeElement
     const panel = rootRef.value?.querySelector<HTMLElement>(`[data-workspace-panel="${view}"]`)
     const restoreFocus = activeElement === document.body
       || (activeElement instanceof HTMLElement && panel?.contains(activeElement))
-    mediumPanel.value = undefined
+    if (workspaceMode.value === 'narrow')
+      activeWorkspaceView.value = 'canvas'
+    else
+      toggleWorkspacePanel(view)
     if (restoreFocus) {
-      void nextTick(() => rootRef.value
-        ?.querySelector<HTMLButtonElement>(`[data-sidebar-trigger="${view}"]`)
-        ?.focus())
+      void nextTick(() => {
+        const trigger = rootRef.value?.querySelector<HTMLButtonElement>(`[data-sidebar-trigger="${view}"]`)
+        if (trigger?.getClientRects().length)
+          trigger.focus()
+      })
     }
   }
+
+  const openDrawer = computed<SidePanel | undefined>(() => {
+    if (options.fullPreview?.() || canvasFocused.value)
+      return
+    if (workspaceMode.value === 'medium')
+      return mediumPanel.value
+    if (workspaceMode.value === 'dock' && paletteOpen.value)
+      return 'palette'
+    if (options.studio && workspaceMode.value === 'narrow' && activeWorkspaceView.value !== 'canvas')
+      return activeWorkspaceView.value
+  })
 
   function handleWorkspaceTabKeydown(event: KeyboardEvent, view: WorkspaceView): void {
     const index = workspaceViews.findIndex(item => item.id === view)
@@ -220,6 +285,17 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   watch(workspaceMode, (mode, previousMode) => {
     if (mode === previousMode)
       return
+    if (options.studio) {
+      const previousDrawer = previousMode === 'medium'
+        ? mediumPanel.value
+        : previousMode === 'narrow' && activeWorkspaceView.value !== 'canvas' ? activeWorkspaceView.value : undefined
+      activeWorkspaceView.value = mode === 'narrow' && previousDrawer
+        && (previousDrawer === 'palette' || options.inspectorVisible?.())
+        ? previousDrawer
+        : 'canvas'
+      mediumPanel.value = mode === 'medium' ? previousDrawer : undefined
+      return
+    }
     const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const focusedView = workspaceViewForElement(activeElement) ?? focusedWorkspaceControl?.view
     if (mode === 'narrow') {
@@ -249,7 +325,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
 
   onMounted(() => {
     syncBreakpointToViewport()
-    window.addEventListener('resize', syncBreakpointToViewport)
+    if (!options.studio)
+      window.addEventListener('resize', syncBreakpointToViewport)
     measureWorkspace()
     if (typeof ResizeObserver !== 'undefined' && rootRef.value) {
       resizeObserver = new ResizeObserver(measureWorkspace)
@@ -272,6 +349,7 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
     isSidePanelOpen,
     isWorkspacePanelHidden,
     mediumPanel,
+    openDrawer,
     paletteOpen,
     propertiesOpen,
     rootRef,

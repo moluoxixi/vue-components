@@ -265,11 +265,14 @@ describe('designer controller batch actions', () => {
       lastAcceptedCommandId: () => acceptedCommandId,
       mediumPanel: ref(),
       onNotice,
+      openDrawer: computed(() => undefined),
       optionDefaultsClearedNotice: count => `${count} default cleared`,
       surfaceId: () => 'home',
       readonly: () => false,
       rootRef: ref(),
       selectBreakpoint: vi.fn(),
+      showCanvasAfterInsert: vi.fn(),
+      studio: false,
       workspaceMode: computed(() => 'desktop' as const),
     })
 

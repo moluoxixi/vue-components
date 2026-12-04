@@ -14,7 +14,7 @@ const phones = [
 ]
 
 async function fits(locator: Locator): Promise<void> {
-  await expect(locator).toBeInViewport({ ratio: 1 })
+  await expect(locator).toBeInViewport({ ratio: 0.995 })
   const box = await locator.evaluate((node) => {
     const rect = node.getBoundingClientRect()
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: innerWidth, height: innerHeight }

@@ -130,6 +130,24 @@
   box-shadow: inset 0 0 0 1px var(--wb-accent-line);
 }
 
+@media (pointer: coarse) and (width < 900px) {
+  .preview-workspace .preview-toolbar button,
+  .preview-workspace .preview-exit-full {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .preview-workspace .preview-viewport-switch,
+  .preview-workspace .pane-header {
+    height: auto;
+  }
+  .preview-pane {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .preview-workspace .preview-viewport-switch {
+    @apply py-0;
+  }
+}
+
 .pane-header strong {
   color: var(--wb-text);
 }
@@ -141,6 +159,20 @@
 }
 
 @media (max-width: 480px) {
+  .preview-pane {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .preview-workspace .pane-header {
+    display: grid;
+    height: auto;
+    @apply gap-1 py-1;
+  }
+  .preview-workspace .preview-toolbar {
+    justify-content: space-between;
+  }
+  .preview-workspace .preview-heading {
+    min-height: 26px;
+  }
   .pane-header button {
     width: 28px;
     height: 28px;

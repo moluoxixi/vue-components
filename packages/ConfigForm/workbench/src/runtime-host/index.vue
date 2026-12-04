@@ -58,7 +58,7 @@ const themeStyle = computed(() => projectThemeStyle(
     : design.value?.compilation.theme,
 ),
 )
-const { designEditor, handleDesignContextMenu, handleDesignPointerDown, postDesignPointer, stage, stageStyle }
+const { designEditor, handleDesignContextMenu, handleDesignPointerDown, handleDesignTouchChange, postDesignPointer, stage, stageStyle }
   = geometry
 </script>
 
@@ -74,6 +74,9 @@ const { designEditor, handleDesignContextMenu, handleDesignPointerDown, postDesi
     @pointermove.capture="postDesignPointer('design.pointerMove', $event)"
     @pointerup.capture="postDesignPointer('design.pointerUp', $event)"
     @pointercancel.capture="postDesignPointer('design.pointerCancel', $event)"
+    @touchstart="handleDesignTouchChange"
+    @touchend="handleDesignTouchChange"
+    @touchcancel="handleDesignTouchChange"
   >
     <div v-if="runtimeError" class="runtime-host-error" role="alert">
       <strong>{{ runtimeErrorTitle }}</strong>

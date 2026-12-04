@@ -10,6 +10,7 @@ interface UseDesignerPaletteDragOptions {
   materialTitle: (material: DesignerMaterialDefinition) => string
   onAddMaterial: (materialKey: string) => void
   readonly: () => boolean | undefined
+  touchGrip?: () => boolean | undefined
 }
 
 export function useDesignerPaletteDrag(options: UseDesignerPaletteDragOptions) {
@@ -240,7 +241,11 @@ export function useDesignerPaletteDrag(options: UseDesignerPaletteDragOptions) {
         addMaterial(material.key)
       },
       'onKeydown': (event: KeyboardEvent) => handleMaterialKeydown(material, event),
-      'onPointerdown': (event: PointerEvent) => prepareMaterialDrag(material, event),
+      'onPointerdown': (event: PointerEvent) => {
+        const touchGripVisible = options.touchGrip?.() && window.matchMedia?.('(any-pointer: coarse)').matches
+        if (event.pointerType !== 'touch' || !touchGripVisible)
+          prepareMaterialDrag(material, event)
+      },
       'title': options.materialTitle(material),
     }
   }
@@ -268,5 +273,6 @@ export function useDesignerPaletteDrag(options: UseDesignerPaletteDragOptions) {
     getMaterialBindings,
     isMaterialKeyboardDragging,
     keyboardStartFailure,
+    prepareMaterialDrag,
   }
 }

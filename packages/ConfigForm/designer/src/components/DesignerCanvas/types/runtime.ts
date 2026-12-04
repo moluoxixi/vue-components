@@ -61,6 +61,7 @@ export interface DesignerRuntimeHostBridge {
   pointerMove: (payload: DesignerRuntimePointerPayload) => void
   pointerUp: (payload: DesignerRuntimePointerPayload) => void
   updateGeometry: (snapshot: DesignerRuntimeGeometrySnapshot) => void
+  touchCamera?: (point?: { x: number, y: number, distance: number }) => void
   zoom?: (delta: number, point: { x: number, y: number }) => void
 }
 

@@ -9,16 +9,18 @@ const CANVAS_FRAME_WIDTHS: Record<ConfigFormBreakpoint, number> = {
   tablet: 720,
   mobile: 390,
 }
-const CANVAS_MIN_SCALE = 0.25
+const CANVAS_MIN_SCALE = 0.2
 const CANVAS_MAX_SCALE = 2
 const CANVAS_MIN_SHEET_HEIGHT = 560
-const CANVAS_SCALE_STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2] as const
+const CANVAS_SCALE_STEPS = [0.2, 0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2] as const
 
 interface UseDesignerCanvasCameraOptions {
   breakpoint: () => ConfigFormBreakpoint | undefined
   canvasRef: Ref<HTMLElement | undefined>
+  frameWidth: () => number | undefined
   cameraViewportRef: Ref<HTMLElement | undefined>
   onGeometryChange: () => void
+  onTouchGestureStart: () => void
   onScaleChange: () => void
   sheetRef: Ref<HTMLElement | undefined>
 }
@@ -36,8 +38,9 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
   let resizeObserver: ResizeObserver | undefined
   let cameraMeasureFrame: number | undefined
   let cameraPanCleanup: (() => void) | undefined
+  let lastTouch: { x: number, y: number, distance: number } | undefined
 
-  const intrinsicFrameWidth = computed(() => CANVAS_FRAME_WIDTHS[options.breakpoint() ?? 'desktop'])
+  const intrinsicFrameWidth = computed(() => options.frameWidth() ?? CANVAS_FRAME_WIDTHS[options.breakpoint() ?? 'desktop'])
   const cameraPercent = computed(() => Math.round(camera.scale * 100))
   const cameraSizerStyle = computed<CSSProperties>(() => ({
     height: `${Math.max(1, sheetHeight.value * camera.scale)}px`,
@@ -96,11 +99,11 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     options.onGeometryChange()
   }
 
-  function setCameraScale(scale: number, point?: { x: number, y: number }): void {
+  function setCameraScale(scale: number, point?: { x: number, y: number }, destination = point): void {
     const viewport = options.cameraViewportRef.value
     const sheet = options.sheetRef.value
     const nextScale = clampCameraScale(scale)
-    if (camera.mode === 'manual' && nextScale === camera.scale)
+    if (camera.mode === 'manual' && nextScale === camera.scale && destination === point)
       return
     if (!viewport || !sheet) {
       camera.mode = 'manual'
@@ -121,8 +124,8 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     void nextTick(() => {
       const nextSheetRect = sheet.getBoundingClientRect()
       viewport.scrollBy({
-        left: nextSheetRect.left + anchor.x * nextScale - x,
-        top: nextSheetRect.top + anchor.y * nextScale - y,
+        left: nextSheetRect.left + anchor.x * nextScale - (destination?.x ?? x),
+        top: nextSheetRect.top + anchor.y * nextScale - (destination?.y ?? y),
       })
       updateCameraPan()
     })
@@ -140,6 +143,33 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     event.preventDefault()
     const unit = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? 16 : 180
     zoomAt(event.deltaY * unit, { x: event.clientX, y: event.clientY })
+  }
+
+  function touchCamera(point?: { x: number, y: number, distance: number }): void {
+    const previous = lastTouch
+    lastTouch = point
+    if (!point)
+      return
+    if (!previous) {
+      options.onTouchGestureStart()
+      return
+    }
+    setCameraScale(camera.scale * point.distance / Math.max(1, previous.distance), previous, point)
+  }
+
+  function handleTouchCamera(event: TouchEvent): void {
+    const [first, second] = Array.from(event.touches)
+    if (event.touches.length !== 2 || !first || !second) {
+      touchCamera()
+      return
+    }
+    if (event.cancelable)
+      event.preventDefault()
+    touchCamera({
+      x: (first.clientX + second.clientX) / 2,
+      y: (first.clientY + second.clientY) / 2,
+      distance: Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY),
+    })
   }
 
   function zoomCamera(direction: 'in' | 'out'): void {
@@ -267,7 +297,7 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     resizeObserver?.unobserve(element)
   }
 
-  watch(options.breakpoint, () => {
+  watch(intrinsicFrameWidth, () => {
     void nextTick(() => {
       options.onGeometryChange()
       scheduleCanvasCameraMeasure()
@@ -326,5 +356,7 @@ export function useDesignerCanvasCamera(options: UseDesignerCanvasCameraOptions)
     zoomCamera,
     zoomAt,
     handleWheel,
+    handleTouchCamera,
+    touchCamera,
   }
 }

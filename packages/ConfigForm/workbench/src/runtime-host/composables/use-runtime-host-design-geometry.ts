@@ -31,6 +31,8 @@ export function useRuntimeHostDesignGeometry(options: {
   let geometryFrame: number | undefined
   let nodeOrder = 0
   let geometryObserver: ResizeObserver | undefined
+  let touchPress: { event: PointerEvent, timer: ReturnType<typeof setTimeout> } | undefined
+  let multiTouch = false
 
   function rectPayload(rect: DOMRect) {
     return {
@@ -174,6 +176,13 @@ export function useRuntimeHostDesignGeometry(options: {
   function postDesignPointer(type: 'design.pointerDown' | 'design.pointerMove' | 'design.pointerUp' | 'design.pointerCancel', event: PointerEvent): void {
     if (runtimeMode.value !== 'design' || design.value?.variant !== 'canvas')
       return
+    if (event.pointerType === 'touch' && (!event.isPrimary || multiTouch))
+      return
+    if (touchPress?.event.pointerId === event.pointerId && type !== 'design.pointerDown') {
+      const initial = touchPress.event
+      if (type !== 'design.pointerMove' || Math.hypot(event.clientX - initial.clientX, event.clientY - initial.clientY) > 8)
+        clearTouchPress()
+    }
     postMessage({
       type,
       surfaceId: surfaceId.value,
@@ -191,8 +200,39 @@ export function useRuntimeHostDesignGeometry(options: {
   }
 
   function handleDesignPointerDown(event: PointerEvent): void {
+    if (runtimeMode.value !== 'design' || design.value?.variant !== 'canvas')
+      return
     event.preventDefault()
     postDesignPointer('design.pointerDown', event)
+    if (event.pointerType === 'touch' && event.isPrimary && !multiTouch) {
+      clearTouchPress()
+      touchPress = {
+        event,
+        timer: setTimeout(() => {
+          postDesignPointer('design.pointerCancel', event)
+          handleDesignContextMenu(event)
+        }, 480),
+      }
+    }
+  }
+
+  function clearTouchPress(): void {
+    if (touchPress)
+      clearTimeout(touchPress.timer)
+    touchPress = undefined
+  }
+
+  function handleDesignTouchChange(event: TouchEvent): void {
+    if (runtimeMode.value !== 'design' || design.value?.variant !== 'canvas')
+      return
+    if (event.touches.length > 1 && !multiTouch) {
+      if (touchPress)
+        postDesignPointer('design.pointerCancel', touchPress.event)
+      multiTouch = true
+    }
+    else if (!event.touches.length) {
+      multiTouch = false
+    }
   }
 
   // Context menus are surfaced by the parent designer; the iframe only
@@ -248,6 +288,7 @@ export function useRuntimeHostDesignGeometry(options: {
     }
   })
   onBeforeUnmount(() => {
+    clearTouchPress()
     window.removeEventListener('resize', scheduleGeometry)
     window.removeEventListener('scroll', scheduleGeometry, true)
     if (geometryFrame !== undefined)
@@ -260,6 +301,7 @@ export function useRuntimeHostDesignGeometry(options: {
     designEditor,
     handleDesignContextMenu,
     handleDesignPointerDown,
+    handleDesignTouchChange,
     postDesignPointer,
     reset,
     stage,

@@ -896,22 +896,15 @@
   background: var(--wb-elevated);
 }
 
-@media (max-width: 700px) {
-  .designer-left-panel {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .designer-left-heading,
-  .designer-left-panel > :not(.designer-left-heading, .designer-left-tabs) {
-    grid-column: 1;
-  }
-
-  .designer-left-tabs {
-    display: none;
-  }
+.designer-left-panel.uses-external-navigation {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-@media (max-width: 720px) and (pointer: coarse) {
+.designer-left-panel.uses-external-navigation > * {
+  grid-column: 1;
+}
+
+@media (pointer: coarse) and (width < 900px) {
   .designer-left-tabs button,
   .manage-data-button,
   .manage-pages-button,

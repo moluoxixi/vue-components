@@ -53,7 +53,8 @@ let syncRetryTimer: ReturnType<typeof setTimeout> | undefined
 let geometryRefreshFrame: number | undefined
 let lastGeometry: { payload: RuntimeHostGeometryPayload, revision: string } | undefined
 let disposed = false
-let wheelDocument: Document | null | undefined
+let inputDocument: Document | null | undefined
+const frameTouchEvents = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const
 const SYNC_RETRY_INTERVAL_MS = 400
 const SYNC_RETRY_LIMIT = 25
 const compilationCloneCache = new WeakMap<object, unknown>()
@@ -185,9 +186,11 @@ function emitGeometry(payload: RuntimeHostGeometryPayload, messageRevision: stri
 }
 
 function handleLoad(): void {
-  wheelDocument?.removeEventListener('wheel', handleFrameWheel)
-  wheelDocument = props.variant === 'canvas' ? frame.value?.contentDocument : undefined
-  wheelDocument?.addEventListener('wheel', handleFrameWheel, { passive: false })
+  detachFrameInput()
+  inputDocument = props.variant === 'canvas' ? frame.value?.contentDocument : undefined
+  inputDocument?.addEventListener('wheel', handleFrameWheel, { passive: false })
+  for (const type of frameTouchEvents)
+    inputDocument?.addEventListener(type, handleFrameTouch, { passive: false })
   loaded = true
   lastChildSequence = -1
   syncAcknowledged = false
@@ -204,6 +207,29 @@ function handleFrameWheel(event: WheelEvent): void {
   const scale = frameScale(rect)
   const unit = event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? 16 : 180
   emit('zoom', event.deltaY * unit, { x: rect.left + event.clientX * scale.x, y: rect.top + event.clientY * scale.y })
+}
+
+function handleFrameTouch(event: TouchEvent): void {
+  const [first, second] = Array.from(event.touches)
+  const rect = frame.value?.getBoundingClientRect()
+  if (!rect || !first || !second || event.touches.length !== 2) {
+    emit('touchCamera')
+    return
+  }
+  if (event.cancelable)
+    event.preventDefault()
+  const scale = frameScale(rect)
+  emit('touchCamera', {
+    x: rect.left + (first.clientX + second.clientX) * scale.x / 2,
+    y: rect.top + (first.clientY + second.clientY) * scale.y / 2,
+    distance: Math.hypot((first.clientX - second.clientX) * scale.x, (first.clientY - second.clientY) * scale.y),
+  })
+}
+
+function detachFrameInput(): void {
+  inputDocument?.removeEventListener('wheel', handleFrameWheel)
+  for (const type of frameTouchEvents)
+    inputDocument?.removeEventListener(type, handleFrameTouch)
 }
 
 function handleMessage(event: MessageEvent<unknown>): void {
@@ -302,7 +328,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
-  wheelDocument?.removeEventListener('wheel', handleFrameWheel)
+  detachFrameInput()
   stopSyncRetry()
   window.removeEventListener('message', handleMessage)
   window.removeEventListener('scroll', scheduleGeometryRefresh, true)

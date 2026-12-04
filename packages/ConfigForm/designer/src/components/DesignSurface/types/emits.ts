@@ -3,6 +3,7 @@ import type { DesignerDiagnostic } from '../../../graph'
 
 export interface DesignSurfaceEmits {
   (event: 'inspect'): void
+  (event: 'drawerClose'): void
   (event: 'diagnostics', diagnostics: DesignerDiagnostic[]): void
   (event: 'notice', message: string, undo?: () => boolean): void
   (event: 'selectionChange', nodeId: string | undefined): void

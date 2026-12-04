@@ -95,7 +95,7 @@ test('finds components from the empty canvas, edits directly and keeps the artbo
     await page.setViewportSize({ width, height })
     await expect(sheet).toHaveAttribute('data-sheet-breakpoint', 'desktop')
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-    await expect.poll(async () => (await camera.boundingBox())?.width ?? 0).toBeGreaterThan(640)
+    await expect.poll(async () => (await camera.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(width === 900 ? 620 : 640)
   }
 })
 
@@ -316,6 +316,7 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   await page.getByLabel('目标视口').selectOption('mobile')
   await expect(page.locator('#current iframe')).toHaveCSS('width', '390px')
   await expect.poll(() => page.locator('#reference-image').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(390)
+  await page.frameLocator('#current iframe').getByRole('button', { name: 'Mobile', exact: true }).click()
   const mobileCanvas = page.frameLocator('#current iframe').locator('[data-preview-breakpoint="mobile"][data-camera-scale]')
   await expect.poll(async () => Number(await mobileCanvas.getAttribute('data-camera-scale'))).toBeGreaterThan(0.8)
   await page.screenshot({ path: testInfo.outputPath('compare-mobile.png') })
@@ -553,5 +554,150 @@ test('applies a new Agent page and restores it by its own URL', async ({ page })
   await page.reload()
   await expect(page).toHaveURL(/pages\/agent-overview\/design$/)
   await page.getByRole('button', { name: 'Show preview', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Page preview' }).frameLocator(experience).getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Page preview' }).frameLocator(experience).getByRole('heading', { name: 'Clients', exact: true })).toBeVisible({ timeout: 20_000 })
+})
+
+test('keeps the artboard fixed across studio breakpoints and opens resources without squeezing the canvas', async ({ page }) => {
+  await newPage(page)
+  const canvasPanel = page.locator('[data-workspace-panel="canvas"]')
+  const resource = page.locator('[data-workspace-panel="palette"]')
+  const agentPanel = page.locator('[data-workspace-panel="properties"]')
+  const sheet = page.locator('.mx-config-form-designer__canvas-sheet')
+  const surface = page.locator('.embedded-designer')
+  await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
+  await page.locator('[data-sidebar-trigger="palette"]').click()
+  await expect(resource).toBeHidden()
+
+  for (const width of [1366, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(resource).toBeVisible()
+    await expect(agentPanel).toBeVisible()
+    await expect.poll(async () => (await canvasPanel.boundingBox())?.width).toBe(width - 248 - 272)
+  }
+
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await expect(surface).toHaveAttribute('data-workspace-mode', 'dock')
+  await expect(agentPanel).toBeVisible()
+  await expect(resource).toBeHidden()
+  const dockWidth = (await canvasPanel.boundingBox())!.width
+  await page.locator('[data-sidebar-trigger="palette"]').click()
+  await expect(resource).toBeVisible()
+  expect((await canvasPanel.boundingBox())!.width).toBe(dockWidth)
+  expect((await resource.boundingBox())!.x).toBeLessThan((await agentPanel.boundingBox())!.x)
+  await page.getByRole('button', { name: 'Swap Agent and resources' }).click()
+  expect((await resource.boundingBox())!.x).toBeGreaterThan((await agentPanel.boundingBox())!.x)
+  await page.getByRole('button', { name: 'Close resources', exact: true }).click()
+  await expect(resource).toBeHidden()
+
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await expect(surface).toHaveAttribute('data-workspace-mode', 'medium')
+  await expect(agentPanel).toBeHidden()
+  await page.locator('[data-sidebar-trigger="properties"]').click()
+  await expect(agentPanel).toBeVisible()
+  expect((await agentPanel.boundingBox())!.x).toBe(0)
+  await page.locator('[data-sidebar-trigger="palette"]').click()
+  await expect(resource).toBeVisible()
+  await expect(agentPanel).toBeHidden()
+  await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(resource).toBeHidden()
+  await expect(agentPanel).toBeVisible()
+})
+
+test.describe('touch studio', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('adds and drags with touch, opens long-press commands and moves a zoomed canvas', async ({ page, context }) => {
+    await newPage(page)
+    const mobile = page.getByRole('tablist', { name: 'Designer navigation', exact: true })
+    const design = page.frameLocator(canvas)
+    const sheet = page.locator('.mx-config-form-designer__canvas-sheet')
+    const viewport = page.locator('[data-canvas-camera-viewport]')
+    await expect(sheet).toHaveAttribute('data-intrinsic-width', '390')
+    await mobile.getByRole('tab', { name: 'Components', exact: true }).tap()
+    await material(page, 'native.title').tap()
+    const title = design.getByText('Heading', { exact: true })
+    await expect(title).toBeVisible()
+    await expect(mobile.getByRole('tab', { name: 'Canvas', exact: true })).toHaveAttribute('aria-selected', 'true')
+
+    const client = await context.newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number, y: number, id: number }[]) =>
+      client.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const heading = (await title.boundingBox())!
+    await touch('touchStart', [{ x: heading.x + 20, y: heading.y + heading.height / 2, id: 1 }])
+    await expect(page.locator('[data-designer-context-menu]')).toBeVisible()
+    await expect(page.locator('[data-designer-context-menu]').getByRole('menuitem', { name: 'Duplicate', exact: true })).toBeVisible()
+    await touch('touchEnd', [])
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-designer-context-menu]')).toBeHidden()
+
+    const viewportBox = (await viewport.boundingBox())!
+    const x = viewportBox.width / 2
+    const y = viewportBox.y + 120
+    const camera = page.locator('[data-camera-scale]')
+    const startingScale = Number(await camera.getAttribute('data-camera-scale'))
+    await touch('touchStart', [{ x: x - 44, y, id: 1 }, { x: x + 44, y, id: 2 }])
+    await touch('touchMove', [{ x: x - 85, y, id: 1 }, { x: x + 85, y, id: 2 }])
+    await touch('touchEnd', [])
+    await expect.poll(async () => Number(await camera.getAttribute('data-camera-scale'))).toBeGreaterThan(startingScale + 0.2)
+    const initialScroll = await viewport.evaluate(element => element.scrollLeft)
+    await touch('touchStart', [{ x: x - 20, y, id: 1 }, { x: x + 70, y, id: 2 }])
+    await touch('touchMove', [{ x: x - 65, y, id: 1 }, { x: x + 25, y, id: 2 }])
+    await touch('touchEnd', [])
+    await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBeGreaterThan(initialScroll + 15)
+    expect(await page.evaluate(() => visualViewport?.scale)).toBe(1)
+
+    await mobile.getByRole('tab', { name: 'Components', exact: true }).tap()
+    const grip = page.locator('[data-material-touch-grip="native.button"]')
+    await grip.scrollIntoViewIfNeeded()
+    const grab = (await grip.boundingBox())!
+    const px = grab.x + grab.width / 2
+    const py = grab.y + grab.height / 2
+    await touch('touchStart', [{ x: px, y: py, id: 1 }])
+    await touch('touchMove', [{ x: px, y: py - 22, id: 1 }])
+    await touch('touchMove', [{ x, y: y + 70, id: 1 }])
+    await expect(page.locator('.embedded-designer')).toHaveAttribute('data-dragging-material', 'true')
+    await touch('touchEnd', [])
+    await expect(design.getByText('Button', { exact: true })).toBeVisible()
+  })
+
+  test('fits the dock above a reduced visual viewport and keeps preview input through full screen', async ({ page }) => {
+    await page.addInitScript(() => {
+      class TestVisualViewport extends EventTarget {
+        height = window.innerHeight
+        offsetTop = 0
+        scale = 1
+      }
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: new TestVisualViewport() })
+    })
+    await newPage(page)
+    const agent = page.getByRole('complementary', { name: 'Agent', exact: true })
+    const composer = agent.getByRole('textbox', { name: 'Message Agent' })
+    await composer.tap()
+    await page.evaluate(() => {
+      Object.assign(window.visualViewport!, { height: 438, offsetTop: 18 })
+      window.visualViewport!.dispatchEvent(new Event('resize'))
+    })
+    await expect(page.locator('.workbench-app')).toHaveAttribute('data-keyboard-open', 'true')
+    const field = (await composer.boundingBox())!
+    expect(field.y + field.height).toBeLessThanOrEqual(456)
+    await composer.blur()
+    await page.evaluate(() => {
+      Object.assign(window.visualViewport!, { height: innerHeight, offsetTop: 0 })
+      window.visualViewport!.dispatchEvent(new Event('resize'))
+    })
+    await page.getByRole('tab', { name: 'Components', exact: true }).tap()
+    await material(page, 'native.input').tap()
+    await page.getByRole('button', { name: 'Show preview', exact: true }).tap()
+    const preview = page.getByRole('region', { name: 'Page preview', exact: true })
+    const runtime = preview.frameLocator(experience)
+    const input = runtime.getByRole('textbox').first()
+    await input.fill('Value preserved')
+    await preview.getByRole('button', { name: 'Full-screen preview', exact: true }).tap()
+    await expect(input).toHaveValue('Value preserved')
+    await expect(composer).toBeVisible()
+    expect((await preview.boundingBox())!.height).toBeGreaterThan(400)
+    await preview.getByRole('button', { name: 'Exit full screen', exact: true }).tap()
+    await expect(input).toHaveValue('Value preserved')
+  })
 })

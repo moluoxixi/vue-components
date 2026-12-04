@@ -6,6 +6,7 @@ import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import ControlHint from '../../../components/ControlHint.vue'
 import WorkbenchCommandHint from '../../../components/WorkbenchCommandHint/index.vue'
+import { STUDIO_FRAME_WIDTHS } from '../../../studio'
 import PreviewRuntimeHostFrame from '../PreviewRuntimeHostFrame/index.vue'
 import StudioExperienceInspector from './components/StudioExperienceInspector.vue'
 
@@ -13,14 +14,25 @@ const props = defineProps<PreviewWorkspaceProps>()
 const emit = defineEmits<PreviewWorkspaceEmits>()
 const inspect = ref(false)
 const workspace = useTemplateRef<HTMLElement>('workspace')
+const stage = useTemplateRef<HTMLElement>('stage')
+const stageWidth = ref(0)
+let stageObserver: ResizeObserver | undefined
 let returnFocus: HTMLElement | undefined
 onMounted(() => {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   workspace.value?.focus()
+  const element = stage.value
+  if (element) {
+    const measure = () => stageWidth.value = element.clientWidth
+    measure()
+    stageObserver = new ResizeObserver(measure)
+    stageObserver.observe(element)
+  }
 })
 onBeforeUnmount(() => {
   if (workspace.value?.contains(document.activeElement) && returnFocus?.isConnected)
     returnFocus.focus()
+  stageObserver?.disconnect()
 })
 
 const locale = computed(() => createDesignerLocale(props.locale))
@@ -32,11 +44,17 @@ const runtimeAvailable = computed(() =>
     && props.sessionId),
 )
 const viewports = computed(() => [
-  { icon: Monitor, id: 'desktop' as const, width: 900, label: locale.value.t('preview.desktop', 'Desktop preview') },
-  { icon: Tablet, id: 'tablet' as const, width: 720, label: locale.value.t('preview.tablet', 'Tablet preview') },
-  { icon: Smartphone, id: 'mobile' as const, width: 390, label: locale.value.t('preview.mobile', 'Mobile preview') },
+  { icon: Monitor, id: 'desktop' as const, label: locale.value.t('preview.desktop', 'Desktop preview') },
+  { icon: Tablet, id: 'tablet' as const, label: locale.value.t('preview.tablet', 'Tablet preview') },
+  { icon: Smartphone, id: 'mobile' as const, label: locale.value.t('preview.mobile', 'Mobile preview') },
 ])
-const currentViewport = computed(() => viewports.value.find(viewport => viewport.id === props.viewport))
+const frameWidth = computed(() => STUDIO_FRAME_WIDTHS[props.viewport])
+const frameScale = computed(() => Math.min(1, (stageWidth.value || frameWidth.value) / frameWidth.value))
+const frameStyle = computed(() => ({
+  '--studio-preview-width': `${frameWidth.value}px`,
+  '--studio-preview-scale': frameScale.value,
+  '--studio-preview-height': `${100 / frameScale.value}%`,
+}))
 const fullscreenLabel = computed(() => props.full
   ? (locale.value.locale === 'zh-CN' ? '退出全屏' : 'Exit full screen')
   : (locale.value.locale === 'zh-CN' ? '全屏预览' : 'Full-screen preview'))
@@ -82,7 +100,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
             <span aria-hidden="true" />
             {{ props.draft ? (locale.locale === 'zh-CN' ? 'Agent 提案预览' : 'Agent draft') : props.state.label }}
           </span>
-          <span class="preview-viewport-readout">{{ currentViewport?.width }} px</span>
+          <span class="preview-viewport-readout">{{ frameWidth }} px</span>
         </div>
         <div class="preview-toolbar">
           <ControlHint :reason="draftHint">
@@ -112,7 +130,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
             role="group"
             :aria-label="locale.t('preview.viewport', 'Preview viewport')"
           >
-            <WorkbenchCommandHint v-for="item in viewports" :key="item.id" :label="`${item.label} · ${item.width}px${locale.locale === 'zh-CN' ? '，空间不足时适应可用宽度' : ', fits the available width'}`">
+            <WorkbenchCommandHint v-for="item in viewports" :key="item.id" :label="`${item.label} · ${STUDIO_FRAME_WIDTHS[item.id]}px${locale.locale === 'zh-CN' ? '，空间不足时缩放显示' : ', scaled to fit the available width'}`">
               <button
                 type="button"
                 :aria-label="item.label"
@@ -142,7 +160,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
 
       <div class="preview-body" :class="{ 'has-inspector': inspect && !props.draft }">
         <div class="preview-canvas">
-          <div class="preview-stage" :data-viewport="props.viewport">
+          <div ref="stage" class="preview-stage" :data-viewport="props.viewport" :style="frameStyle">
             <PreviewRuntimeHostFrame
               v-if="runtimeAvailable && props.adapter && props.compilation && props.session"
               :key="`${props.adapter}:${props.sessionId}:${props.revision}`"

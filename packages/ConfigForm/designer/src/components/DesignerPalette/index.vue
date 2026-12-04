@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   form?: FormSettings
   readonly?: boolean
   showSearch?: boolean
+  touchGrip?: boolean
 }>(), {
   showSearch: true,
 })
@@ -26,6 +27,7 @@ defineSlots<{
     getMaterialBindings: (material: DesignerMaterialDefinition) => DesignerPaletteMaterialBindings
     groups: Array<[string, DesignerMaterialDefinition[]]>
     materialTitle: (material: DesignerMaterialDefinition) => string
+    prepareMaterialDrag: (material: DesignerMaterialDefinition, event: PointerEvent) => void
   }) => unknown
 }>()
 
@@ -33,11 +35,12 @@ const locale = useDesignerLocale()
 
 const designSession = inject(DESIGNER_SESSION_KEY, undefined)
 const query = ref('')
-const { getMaterialBindings, isMaterialKeyboardDragging, keyboardStartFailure } = useDesignerPaletteDrag({
+const { getMaterialBindings, isMaterialKeyboardDragging, keyboardStartFailure, prepareMaterialDrag } = useDesignerPaletteDrag({
   dragController: designSession?.drag,
   materialTitle: locale.materialTitle,
   onAddMaterial: materialKey => emit('addMaterial', materialKey),
   readonly: () => props.readonly,
+  touchGrip: () => props.touchGrip,
 })
 
 const groups = computed(() => {
@@ -71,6 +74,7 @@ const groups = computed(() => {
       name="content"
       :groups="groups"
       :get-material-bindings="getMaterialBindings"
+      :prepare-material-drag="prepareMaterialDrag"
       :material-title="locale.materialTitle"
     >
       <div class="mx-config-form-designer__palette-list">

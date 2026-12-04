@@ -700,7 +700,7 @@ test('provides focus and Escape command hints, including disabled reasons and re
   await expect(page.locator('.workbench-command-tooltip:visible')).toHaveCount(0)
   await page.keyboard.press('Tab')
   await page.getByRole('button', { name: 'Mobile preview' }).focus()
-  await expect(page.locator('.workbench-command-tooltip:visible')).toHaveText('Mobile preview · 390px, fits the available width')
+  await expect(page.locator('.workbench-command-tooltip:visible')).toHaveText('Mobile preview · 390px, scaled to fit the available width')
 })
 
 test('keeps status and lower-priority commands reachable without topbar overflow at 900 and 390', async ({ page }) => {
@@ -1096,8 +1096,8 @@ test('removes stale selection chrome while a pointer drag is active', async ({ p
 })
 
 for (const adapter of ['element', 'antd'] as const) {
-  test(`keeps the ${adapter} 900px canvas active while stable triggers open non-modal sidebars`, async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 900 })
+  test(`keeps the ${adapter} 820px canvas active while stable triggers open non-modal sidebars`, async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 900 })
     await createProject(page, adapter)
 
     const designer = page.locator('.mx-config-form-design-surface')
@@ -1139,7 +1139,7 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(propertiesPanel).toBeVisible()
     await expect(selection).toBeFocused()
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
-    await expectInspectorTabGeometry(page, 324)
+    await expectInspectorTabGeometry(page, 304)
     await selection.focus()
     await page.keyboard.press('Escape')
     await expect(propertiesPanel).toBeHidden()
@@ -1469,6 +1469,7 @@ test('keeps a compact Preview inside its own responsive runtime viewport', async
   await createProject(page, 'element')
   const roleNode = designRuntime(page).locator('[data-config-node-id^="profile-role-"]')
   await selectCanvasNode(page, roleNode, roleNode.locator('.el-select__wrapper'))
+  await page.getByRole('button', { name: 'Mobile', exact: true }).click()
   await page.getByRole('button', { name: 'Show preview' }).click()
 
   const preview = page.getByRole('complementary', { name: 'Page preview' })
@@ -1530,15 +1531,15 @@ test('separates the intrinsic canvas frame from fit, manual zoom, and pan state'
   const viewport = page.locator('[data-canvas-camera-viewport]')
   const sheet = page.locator('.mx-config-form-designer__canvas-sheet')
   const runtimeFrame = page.locator('iframe[data-design-runtime-variant="canvas"]')
-  await expect(sheet).toHaveAttribute('data-intrinsic-width', '900')
-  expect(await sheet.evaluate(element => getComputedStyle(element).width)).toBe('900px')
+  await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
+  expect(await sheet.evaluate(element => getComputedStyle(element).width)).toBe('1440px')
   await runtimeFrame.evaluate(element => element.setAttribute('data-camera-runtime-identity', 'stable'))
 
   await page.getByRole('button', { name: 'Actual size' }).click()
   await expect(canvas).toHaveAttribute('data-camera-scale', '1')
   for (const [breakpoint, width] of [
-    ['Desktop', 900],
-    ['Tablet', 720],
+    ['Desktop', 1440],
+    ['Tablet', 768],
     ['Mobile', 390],
   ] as const) {
     await page.getByRole('button', { name: breakpoint, exact: true }).click()
@@ -1596,7 +1597,7 @@ test('separates the intrinsic canvas frame from fit, manual zoom, and pan state'
   await expect(canvas).toHaveAttribute('data-camera-mode', 'fit')
   await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBe(0)
   await expect(runtimeFrame).toHaveAttribute('data-camera-runtime-identity', 'stable')
-  await expect(sheet).toHaveAttribute('data-intrinsic-width', '900')
+  await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
 })
 
 test('keeps mobile and desktop intrinsic frames stable inside a 390px workbench', async ({ page }) => {
@@ -1617,8 +1618,8 @@ test('keeps mobile and desktop intrinsic frames stable inside a 390px workbench'
 
   await page.getByRole('button', { name: 'Desktop' }).click()
   await page.getByRole('button', { name: 'Fit canvas' }).click()
-  await expect(sheet).toHaveAttribute('data-intrinsic-width', '900')
-  expect(await sheet.evaluate(element => getComputedStyle(element).width)).toBe('900px')
+  await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
+  expect(await sheet.evaluate(element => getComputedStyle(element).width)).toBe('1440px')
   expect(Number(await canvas.getAttribute('data-camera-scale'))).toBeLessThan(0.5)
 
   await page.getByRole('button', { name: 'Actual size' }).click()

@@ -28,7 +28,8 @@ const emit = defineEmits<{
 
 const locale = useDesignerLocale()
 const menuRef = useTemplateRef<HTMLElement>('menu')
-const viewport = ref({ width: window.innerWidth, height: window.innerHeight })
+const viewport = ref({ width: window.innerWidth, height: window.innerHeight, top: 0 })
+const menuHeight = ref(0)
 
 interface ContextMenuItem {
   action: DesignerNodeAction
@@ -54,11 +55,17 @@ const items = computed<ContextMenuItem[]>(() => [
 // Clamp against the viewport so the menu never opens half off-screen.
 const menuStyle = computed(() => ({
   left: `${Math.min(props.x, Math.max(8, viewport.value.width - 200))}px`,
-  top: `${Math.min(props.y, Math.max(8, viewport.value.height - items.value.length * 34 - 16))}px`,
+  top: `${Math.max(viewport.value.top + 8, Math.min(props.y, viewport.value.top + viewport.value.height - menuHeight.value - 8))}px`,
+  maxHeight: `${Math.max(40, viewport.value.height - 16)}px`,
 }))
 
 function updateViewport(): void {
-  viewport.value = { width: window.innerWidth, height: window.innerHeight }
+  viewport.value = {
+    width: window.innerWidth,
+    height: window.visualViewport?.height ?? window.innerHeight,
+    top: window.visualViewport?.offsetTop ?? 0,
+  }
+  menuHeight.value = Math.min(menuRef.value?.scrollHeight ?? 0, viewport.value.height - 16)
 }
 
 function runItem(item: ContextMenuItem): void {
@@ -100,11 +107,14 @@ function handleDocumentPointerDown(event: PointerEvent): void {
 onMounted(() => {
   document.addEventListener('pointerdown', handleDocumentPointerDown, true)
   window.addEventListener('resize', updateViewport)
+  window.visualViewport?.addEventListener('resize', updateViewport)
+  updateViewport()
   void nextTick(() => menuRef.value?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true }))
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', handleDocumentPointerDown, true)
   window.removeEventListener('resize', updateViewport)
+  window.visualViewport?.removeEventListener('resize', updateViewport)
 })
 </script>
 

@@ -57,12 +57,18 @@ onMounted(() => {
 
 onBeforeUnmount(() => narrowTopbarQuery?.removeEventListener('change', updateSurfaceManagerPlacement))
 
-type MobileAction = 'openAppearance' | 'openCommands' | 'openProjects' | 'openSurfaces' | 'toggleLocale'
+type MobileAction = 'openAppearance' | 'openAssistant' | 'openCommands' | 'openProjects' | 'openSurfaces' | 'swapAssistant' | 'toggleLocale'
 
 function chooseMobileAction(action: MobileAction): void {
   void nextTick(() => {
     mobileMenuTrigger.value?.$el?.focus()
     switch (action) {
+      case 'openAssistant':
+        emit('openAssistant')
+        break
+      case 'swapAssistant':
+        emit('swapAssistant')
+        break
       case 'openCommands':
         emit('openCommands')
         break
@@ -191,6 +197,7 @@ function handleSaveMenuVisibility(visible: boolean): void {
     <div class="topbar-actions">
       <WorkbenchCommandHint
         v-if="props.currentSurface"
+        anchor-class="topbar-desktop-agent"
         :label="locale.locale === 'zh-CN' ? '打开 Agent 对话' : 'Focus the Agent conversation'"
       >
         <button
@@ -206,6 +213,7 @@ function handleSaveMenuVisibility(visible: boolean): void {
       </WorkbenchCommandHint>
       <WorkbenchCommandHint
         v-if="props.currentSurface && props.assistantSide"
+        anchor-class="topbar-desktop-agent"
         :label="props.assistantSide === 'right'
           ? (locale.locale === 'zh-CN' ? '将 Agent 移到左侧' : 'Move Agent to the left')
           : (locale.locale === 'zh-CN' ? '将 Agent 移到右侧' : 'Move Agent to the right')"
@@ -356,6 +364,16 @@ function handleSaveMenuVisibility(visible: boolean): void {
               v{{ props.repositoryRevision ?? 0 }} · {{ props.statusLabel }}
             </div>
             <ElDropdownMenu class="mobile-action-popover" data-mobile-action-menu>
+              <ElDropdownItem v-if="props.currentSurface" command="openAssistant" class="mobile-agent-action">
+                <Sparkles :size="15" aria-hidden="true" /><span>{{ locale.locale === 'zh-CN' ? '打开 Agent' : 'Open Agent' }}</span>
+              </ElDropdownItem>
+              <ElDropdownItem v-if="props.currentSurface && props.assistantSide" command="swapAssistant" class="mobile-agent-action">
+                <ArrowLeftRight :size="15" aria-hidden="true" /><span>{{
+                  props.assistantSide === 'right'
+                    ? (locale.locale === 'zh-CN' ? '将 Agent 移到左侧' : 'Move Agent to the left')
+                    : (locale.locale === 'zh-CN' ? '将 Agent 移到右侧' : 'Move Agent to the right')
+                }}</span>
+              </ElDropdownItem>
               <ElDropdownItem command="openProjects">
                 <FolderKanban :size="15" aria-hidden="true" /><span>{{ locale.t('projects.back', 'Back to projects') }}</span>
               </ElDropdownItem>

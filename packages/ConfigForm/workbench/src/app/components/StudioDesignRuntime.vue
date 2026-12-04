@@ -32,6 +32,7 @@ const localeText = computed(() => createDesignerLocale({ locale: props.locale })
       @pointer-down="props.scope.bridge.pointerDown"
       @pointer-move="props.scope.bridge.pointerMove"
       @pointer-up="props.scope.bridge.pointerUp"
+      @touch-camera="props.scope.bridge.touchCamera"
       @zoom="props.scope.bridge.zoom"
     />
   </SurfacePresentationFrame>

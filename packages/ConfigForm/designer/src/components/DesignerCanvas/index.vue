@@ -67,8 +67,11 @@ const {
   zoomCamera,
   zoomAt,
   handleWheel,
+  handleTouchCamera,
+  touchCamera,
 } = useDesignerCanvasCamera({
   breakpoint: () => props.breakpoint,
+  frameWidth: () => props.frameWidth,
   cameraViewportRef,
   canvasRef,
   onGeometryChange: () => {
@@ -77,6 +80,7 @@ const {
   onScaleChange: () => {
     elementVersion.value += 1
   },
+  onTouchGestureStart: () => dragController?.cancel(),
   sheetRef,
 })
 
@@ -189,7 +193,7 @@ const {
 
 const runtimeSlotScope = computed<DesignerRuntimeSlotScope>(() => ({
   breakpoint: props.breakpoint ?? 'desktop',
-  bridge: { ...runtimeHostBridge, zoom: zoomAt },
+  bridge: { ...runtimeHostBridge, touchCamera, zoom: zoomAt },
   cameraScale: camera.scale,
   candidateId: candidateId.value,
   candidateUsesFallback: candidateUsesFallback.value,
@@ -430,6 +434,10 @@ onBeforeUnmount(() => {
       data-canvas-camera-viewport
       @scroll="updateCameraPan"
       @wheel="handleWheel"
+      @touchstart="handleTouchCamera"
+      @touchmove="handleTouchCamera"
+      @touchend="handleTouchCamera"
+      @touchcancel="handleTouchCamera"
     >
       <div class="mx-config-form-designer__camera-sizer" :style="cameraSizerStyle">
         <div v-if="props.frameName" class="mx-config-form-designer__artboard-label" aria-hidden="true">

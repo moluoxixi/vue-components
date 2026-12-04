@@ -133,6 +133,7 @@ describe('designer canvas accessibility wiring', () => {
     expect(menu.element.style.left).toBe('50px')
     expect(menu.element.style.top).toBe('60px')
 
+    Object.defineProperty(menu.element, 'scrollHeight', { value: 314 })
     width.mockReturnValue(210)
     height.mockReturnValue(340)
     window.dispatchEvent(new Event('resize'))

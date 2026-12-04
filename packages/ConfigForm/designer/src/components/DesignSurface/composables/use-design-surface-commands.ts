@@ -3,7 +3,7 @@ import type { ComputedRef, Ref } from 'vue'
 import type { DesignerController } from '../../../composables'
 import type { DesignerDropTarget } from '../../../graph'
 import type { ConfigFormBreakpoint } from '../../DesignerCanvas/types'
-import type { DesignerNodeAction, DesignSurfaceProps } from '../types'
+import type { DesignerNodeAction, DesignerWorkspaceMode, DesignSurfaceProps } from '../types'
 import { computed, nextTick } from 'vue'
 import {
   collectDesignSubtreeIds,
@@ -16,7 +16,6 @@ import {
   findDesignNode,
 } from '../../../graph'
 
-type WorkspaceMode = 'desktop' | 'medium' | 'narrow'
 type WorkspaceView = 'canvas' | 'palette' | 'properties'
 
 interface UseDesignSurfaceCommandsOptions {
@@ -29,12 +28,15 @@ interface UseDesignSurfaceCommandsOptions {
   lastAcceptedCommandId: () => string | undefined
   mediumPanel: Ref<'palette' | 'properties' | undefined>
   onNotice: (message: string, action: () => boolean) => void
+  openDrawer: ComputedRef<'palette' | 'properties' | undefined>
   optionDefaultsClearedNotice: (count: number) => string
   surfaceId: () => string
   readonly: () => boolean
   rootRef: Ref<HTMLElement | undefined>
   selectBreakpoint: (breakpoint: ConfigFormBreakpoint) => void
-  workspaceMode: ComputedRef<WorkspaceMode>
+  showCanvasAfterInsert: () => void
+  studio: boolean
+  workspaceMode: ComputedRef<DesignerWorkspaceMode>
 }
 
 interface MutationUndoTarget {
@@ -108,7 +110,9 @@ export function useDesignSurfaceCommands(options: UseDesignSurfaceCommandsOption
   }
 
   function showCanvasOrProperties(): void {
-    if (options.workspaceMode.value === 'narrow')
+    if (options.studio)
+      options.showCanvasAfterInsert()
+    else if (options.workspaceMode.value === 'narrow')
       options.activeWorkspaceView.value = 'canvas'
     else if (options.workspaceMode.value === 'medium')
       options.mediumPanel.value = 'properties'
@@ -128,7 +132,7 @@ export function useDesignSurfaceCommands(options: UseDesignSurfaceCommandsOption
 
   function handleCanvasSelect(nodeId?: string, mode: 'range' | 'replace' | 'toggle' = 'replace'): void {
     options.controller.select(nodeId, mode)
-    if (nodeId && options.workspaceMode.value === 'medium')
+    if (!options.studio && nodeId && options.workspaceMode.value === 'medium')
       options.mediumPanel.value = 'properties'
   }
 
@@ -242,13 +246,15 @@ export function useDesignSurfaceCommands(options: UseDesignSurfaceCommandsOption
   }
 
   function handleRootKeydown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.isComposing || options.readonly() || isTextEditingTarget(event.target))
+    if (event.defaultPrevented || event.isComposing)
       return
-    if (event.key === 'Escape' && options.workspaceMode.value === 'medium' && options.mediumPanel.value) {
+    if (event.key === 'Escape' && options.openDrawer.value) {
       event.preventDefault()
-      options.closeMediumPanel(options.mediumPanel.value)
+      options.closeMediumPanel(options.openDrawer.value)
       return
     }
+    if (options.readonly() || isTextEditingTarget(event.target))
+      return
     const modifier = event.ctrlKey || event.metaKey
     if ((event.key === 'Delete' || event.key === 'Backspace') && !modifier && !event.altKey) {
       event.preventDefault()
