@@ -40,14 +40,16 @@ async function createHarness(options: {
   const notify = vi.fn()
   const closeExportPreview = vi.fn()
 
-  const requestOpenProject = vi.fn(async (id: string) => {
+  const requestOpenProject = vi.fn(async (id: string, preferredPage?: string) => {
     const document = documents.get(id)
     if (!document)
       return
     currentProject.value = document
     // Mirrors the real controller: an already-selected page wins over the home
     // page, and the snapshot may lag behind a page created moments ago.
-    if (!currentSurfaceId.value)
+    if (preferredPage && document.surfacesById[preferredPage])
+      currentSurfaceId.value = preferredPage
+    else if (!currentSurfaceId.value)
       currentSurfaceId.value = document.homeSurfaceId
   })
   const selectSurfaceFromDesigner = vi.fn(async (surfaceId: string) => {
@@ -111,8 +113,8 @@ describe('workbench route sync', () => {
       initialPath: '/projects/project-a/pages/detail/design',
     })
 
-    expect(harness.requestOpenProject).toHaveBeenCalledWith('project-a')
-    expect(harness.selectSurfaceFromDesigner).toHaveBeenCalledWith('detail')
+    expect(harness.requestOpenProject).toHaveBeenCalledWith('project-a', 'detail')
+    expect(harness.selectSurfaceFromDesigner).not.toHaveBeenCalled()
     expect(harness.currentSurfaceId.value).toBe('detail')
     expect(harness.router.currentRoute.value.path).toBe('/projects/project-a/pages/detail/design')
     expect(harness.notify).not.toHaveBeenCalled()
@@ -184,7 +186,7 @@ describe('workbench route sync', () => {
     harness.initialized.value = true
     await flushPromises()
 
-    expect(harness.requestOpenProject).toHaveBeenCalledWith('project-a')
+    expect(harness.requestOpenProject).toHaveBeenCalledWith('project-a', 'detail')
     expect(harness.currentSurfaceId.value).toBe('detail')
     harness.wrapper.unmount()
   })

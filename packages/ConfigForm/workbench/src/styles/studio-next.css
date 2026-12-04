@@ -50,7 +50,7 @@
 
 .studio-compact-canvas-actions { display: none; }
 @media (max-width: 480px), (max-width: 720px) and (pointer: coarse) {
-  .studio-selection-command, .studio-compare-command { display: none !important; }
+  .studio-selection-command, .studio-compare-command, .studio-inspector-command { display: none !important; }
   .studio-compact-canvas-actions { display: inline-flex; }
   .embedded-designer .mx-config-form-designer__selection-spine { display: none; }
   .embedded-designer .mx-config-form-designer__toolbar-controls { width: 100%; justify-content: flex-end; }
@@ -273,6 +273,10 @@
 }
 .workbench-app .embedded-designer.mx-config-form-designer {
   grid-template-rows: var(--studio-canvas-toolbar-height, 44px) minmax(0, 1fr);
+}
+
+.workbench-app .embedded-designer.mx-config-form-designer[data-preview-mode='full'] {
+  grid-template-rows: minmax(0, 1fr);
 }
 .workbench-app .embedded-designer .mx-config-form-designer__status {
   display: none;

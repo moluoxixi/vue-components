@@ -37,7 +37,7 @@
     </header>
     <main>
       <section>
-        <h2>改造前 · bbf248e1</h2>
+        <h2 id="baseline-title">改造前 · bbf248e1</h2>
         <p>原版本实拍 · 工作室预约示例</p>
         <div id="before" class="viewport"><div class="stage"><img alt="改造前 ConfigForm 工作台的实际界面"></div></div>
       </section>
@@ -53,11 +53,18 @@
       const after = document.querySelector('#after')
       const baseline = before.querySelector('img')
       const live = after.querySelector('iframe')
-      const requested = new URLSearchParams(location.search).get('page')
+      const params = new URLSearchParams(location.search)
+      const agentBaseline = params.get('baseline') === 'agent'
+      if (agentBaseline)
+        document.querySelector('#baseline-title').textContent = '改造前 · 72d98f37'
+      const localWorkspace = params.get('workspace') === 'agent-demo'
+        ? '?workspace=http%3A%2F%2F127.0.0.1%3A4332'
+        : ''
+      const requested = params.get('page')
       const route = requested && /^#\/projects\/[^/?#]+\/pages\/[^/?#]+\/design$/.test(requested)
         ? requested
         : '#/projects'
-      live.src = '/' + route
+      live.src = '/' + localWorkspace + route
       document.querySelector('#open').href = live.src
 
       function fit() {
@@ -65,7 +72,7 @@
         const phone = width === 390
         const beforeScale = phone ? 1 : Math.min(1, before.clientWidth / width)
         const afterScale = phone ? 1 : Math.min(1, after.clientWidth / width)
-        const image = 'before/design-' + width + '.png'
+        const image = (agentBaseline ? 'after/' : 'before/') + 'design-' + width + '.png'
         if (!baseline.src.endsWith(image))
           baseline.src = image
         baseline.parentElement.style.width = width * beforeScale + 'px'

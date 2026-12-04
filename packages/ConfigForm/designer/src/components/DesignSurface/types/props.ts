@@ -15,6 +15,9 @@ import type { DesignerCommandControl, DesignerHistoryControl } from './domain'
 
 export interface DesignSurfaceProps {
   compactPanels?: boolean
+  panelLayout?: { reversed: boolean, companionLabel: string }
+  previewMode?: 'inline' | 'full'
+  showInspector?: boolean
   commandHint?: Component
   expressionEvaluator?: DesignerExpressionEvaluator
   commandControl: DesignerCommandControl

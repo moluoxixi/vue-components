@@ -263,6 +263,26 @@ export async function startLocalWorkspace(options: {
         if (path === `${WORKSPACE_API_PATH}/ai/propose`) {
           const abort = new AbortController()
           response.on('close', () => abort.abort())
+          if (request.headers.accept?.includes('application/x-ndjson')) {
+            const send = (event: import('@moluoxixi/config-form-studio/client').StudioProposalEvent) => {
+              if (response.destroyed)
+                return
+              if (!response.headersSent)
+                response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+              response.write(`${JSON.stringify(event)}\n`)
+            }
+            try {
+              const proposal = await proposeStudioEdit(options.assistant?.model, input, abort.signal, send)
+              send({ type: 'proposal', data: proposal })
+            }
+            catch (error) {
+              if (!response.headersSent)
+                throw error
+              send({ type: 'error', message: (error as Error).message })
+            }
+            response.end()
+            return
+          }
           const proposal = await proposeStudioEdit(options.assistant?.model, input, abort.signal)
           if (!response.destroyed)
             json(response, { data: proposal })

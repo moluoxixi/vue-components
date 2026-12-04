@@ -18,6 +18,19 @@ export async function readDownloadText(download: Download): Promise<string> {
   return readFile(path, 'utf8')
 }
 
+export async function openProperties(page: Page): Promise<Locator> {
+  const inspector = page.getByRole('complementary', { name: 'Properties', exact: true })
+  if (!await inspector.isVisible()) {
+    const action = page.getByRole('button', { name: 'Properties inspector', exact: true })
+    if (await action.isVisible())
+      await action.click()
+    else
+      await page.getByRole('tab', { name: 'Inspector', exact: true }).click()
+  }
+  await expect(inspector).toBeVisible()
+  return inspector
+}
+
 export async function createProject(page: Page, adapter: WorkbenchAdapter): Promise<void> {
   const dialog = page.locator('.project-creation-dialog:visible')
   const newProject = page.locator('[data-project-create]').first()
@@ -80,6 +93,8 @@ export async function createProject(page: Page, adapter: WorkbenchAdapter): Prom
   await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(`[data-material-key="${adapter}.input"]`)).toBeEnabled({ timeout: 30_000 })
   await expect(profileName).toBeVisible({ timeout: 60_000 })
+  if (await page.locator('.embedded-designer[data-workspace-mode="desktop"]').count())
+    await openProperties(page)
 }
 
 /** Open the page-management console from the designer at any supported width. */

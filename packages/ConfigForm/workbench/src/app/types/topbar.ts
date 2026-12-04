@@ -8,6 +8,7 @@ export type WorkbenchExportCommand = WorkbenchExportMode | 'project-json' | 'sur
 
 export interface WorkbenchTopbarProps {
   assistantOpen?: boolean
+  assistantSide?: 'left' | 'right'
   project?: ReadonlyProjectDocument
   busy?: boolean
   configError?: string
@@ -32,6 +33,7 @@ export interface WorkbenchTopbarEmits {
   openVersions: []
   openCommands: []
   openAssistant: []
+  swapAssistant: []
   createCheckpoint: []
   save: []
   showDesign: []

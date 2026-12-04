@@ -80,7 +80,10 @@ export function useWorkbenchRouteSync(options: WorkbenchRouteSyncOptions): void 
             await replacePath(openPageId ? pageDesignPath(openId, openPageId) : projectPagesPath(openId))
           return
         }
-        await controller.requestOpenProject(target.projectId)
+        if (target.pageId)
+          await controller.requestOpenProject(target.projectId, target.pageId)
+        else
+          await controller.requestOpenProject(target.projectId)
         if (openProjectId.value !== target.projectId) {
           notify(missingProjectMessage())
           await replacePath(projectsPath())
@@ -153,7 +156,7 @@ export function useWorkbenchRouteSync(options: WorkbenchRouteSyncOptions): void 
   watch(
     () => [route.name, openProjectId.value, controller.currentSurfaceId.value],
     () => {
-      if (reconciling)
+      if (reconciling || !controller.initialized.value)
         return
       if (route.name !== 'page-design')
         return

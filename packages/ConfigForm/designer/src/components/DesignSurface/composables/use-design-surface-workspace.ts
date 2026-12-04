@@ -7,6 +7,8 @@ type SidePanel = Exclude<WorkspaceView, 'canvas'>
 
 interface UseDesignSurfaceWorkspaceOptions {
   navigation: () => 'external' | 'internal'
+  studio?: boolean
+  fullPreview?: () => boolean
 }
 
 const workspaceViews = [
@@ -35,9 +37,9 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   const activeWorkspaceView = ref<WorkspaceView>('canvas')
   const workspaceWidth = ref<number>()
   const paletteOpen = ref(true)
-  const propertiesOpen = ref(false)
+  const propertiesOpen = ref(Boolean(options.studio))
   const canvasFocused = ref(false)
-  const layoutStorageKey = 'config-form.designer.panel-layout'
+  const layoutStorageKey = options.studio ? 'config-form.workbench.panels.v1' : 'config-form.designer.panel-layout'
   try {
     const saved = JSON.parse(localStorage.getItem(layoutStorageKey) ?? '{}')
     if (typeof saved.palette === 'boolean')
@@ -108,6 +110,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   function isSidePanelOpen(view: SidePanel): boolean {
+    if (options.fullPreview?.())
+      return false
     if (canvasFocused.value && workspaceMode.value !== 'narrow')
       return false
     if (workspaceMode.value === 'medium')
@@ -116,6 +120,8 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   function isWorkspacePanelHidden(view: WorkspaceView): boolean {
+    if (options.fullPreview?.())
+      return view !== 'canvas'
     if (workspaceMode.value === 'narrow')
       return activeWorkspaceView.value !== view
     if (canvasFocused.value)

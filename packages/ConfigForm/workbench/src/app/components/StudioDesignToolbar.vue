@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { DesignerLocaleOptions, DesignSurfaceToolbarScope } from '@moluoxixi/config-form-designer'
-import { Columns2, Copy, Monitor, MoreHorizontal, Redo2, Smartphone, Tablet, Trash2, Undo2 } from '@lucide/vue'
+import { Columns2, Copy, Monitor, MoreHorizontal, Redo2, SlidersHorizontal, Smartphone, Tablet, Trash2, Undo2 } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed } from 'vue'
 import WorkbenchCommandHint from '../../components/WorkbenchCommandHint/index.vue'
 
-const props = withDefaults(defineProps<{ scope: DesignSurfaceToolbarScope, locale?: DesignerLocaleOptions, showCompare?: boolean }>(), { showCompare: true })
-const emit = defineEmits<{ compare: [] }>()
+const props = withDefaults(defineProps<{ scope: DesignSurfaceToolbarScope, locale?: DesignerLocaleOptions, showCompare?: boolean, inspectorOpen?: boolean }>(), { showCompare: true })
+const emit = defineEmits<{ compare: [], inspect: [] }>()
 const locale = computed(() => createDesignerLocale(props.locale))
 
 function runCompactCommand(command: string): void {
@@ -16,6 +16,8 @@ function runCompactCommand(command: string): void {
     props.scope.removeSelection()
   else if (command === 'compare' && props.showCompare)
     emit('compare')
+  else if (command === 'inspect')
+    emit('inspect')
 }
 </script>
 
@@ -57,6 +59,17 @@ function runCompactCommand(command: string): void {
         @click="props.scope.canRedo && props.scope.redo()"
       >
         <Redo2 :size="17" aria-hidden="true" />
+      </button>
+    </WorkbenchCommandHint>
+    <WorkbenchCommandHint v-if="props.inspectorOpen !== undefined" :label="locale.locale === 'zh-CN' ? '检查布局、样式和交互' : 'Inspect layout, style and interactions'">
+      <button
+        type="button"
+        class="mx-config-form-designer__icon-button studio-inspector-command"
+        :aria-pressed="props.inspectorOpen"
+        :aria-label="locale.locale === 'zh-CN' ? '属性检查器' : 'Properties inspector'"
+        @click="emit('inspect')"
+      >
+        <SlidersHorizontal :size="16" aria-hidden="true" />
       </button>
     </WorkbenchCommandHint>
     <span class="mx-config-form-designer__toolbar-separator" aria-hidden="true" />
@@ -158,6 +171,9 @@ function runCompactCommand(command: string): void {
         </button>
         <template #dropdown>
           <ElDropdownMenu>
+            <ElDropdownItem v-if="props.inspectorOpen !== undefined" command="inspect">
+              <SlidersHorizontal :size="15" aria-hidden="true" />{{ locale.locale === 'zh-CN' ? '属性检查器' : 'Properties inspector' }}
+            </ElDropdownItem>
             <ElDropdownItem command="copy" :disabled="!props.scope.canEditSelection">
               <WorkbenchCommandHint :label="locale.t('node.copySelection', 'Copy selection')" :disabled-reason="!props.scope.canEditSelection ? locale.t('node.selectionRequired', 'Select a component first') : undefined">
                 <span class="menu-command-content">

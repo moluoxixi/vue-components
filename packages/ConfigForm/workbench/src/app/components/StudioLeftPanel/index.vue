@@ -28,8 +28,10 @@ import {
 } from '@lucide/vue'
 import { createDesignerLocale, DesignerPalette } from '@moluoxixi/config-form-designer'
 import { enabledStudioLibraries, studioComponentLibrary, studioLibraries, studioLibraryIds } from '@moluoxixi/config-form-studio'
+import { ElMessageBox } from 'element-plus'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import ControlHint from '../../../components/ControlHint.vue'
+import WorkbenchCommandHint from '../../../components/WorkbenchCommandHint/index.vue'
 import { useMaterialPreferences } from './services/preferences'
 import './style/index.css'
 
@@ -55,6 +57,35 @@ const studioProject = computed(() => props.project.registryLock.adapter === 'stu
 const libraryDialogOpen = ref(false)
 const libraryScope = ref<'native' | StudioLibraryId>('native')
 const libraryName = computed(() => locale.value.locale === 'zh-CN' ? '组件库' : 'Component libraries')
+const activeSurface = computed(() => props.project.surfacesById[props.currentSurfaceId])
+const pageActionReason = computed(() => props.readonly ? locale.value.t('action.busyUnavailable', 'Wait for the current operation to finish') : undefined)
+const removePageReason = computed(() => pageActionReason.value || (props.project.surfaceOrder.length === 1
+  ? locale.value.t('pageManager.onlyPage', 'Create another page before deleting this one.')
+  : undefined))
+
+async function handlePageAction(command: string): Promise<void> {
+  const surface = activeSurface.value
+  if (!surface || props.readonly)
+    return
+  if (command === 'duplicate') {
+    emit('surfaceAction', { type: 'surface.duplicate', surfaceId: surface.id })
+  }
+  else if (command === 'delete' && !removePageReason.value) {
+    try {
+      await ElMessageBox.confirm(locale.value.t('pageManager.deleteDescription', 'This page and its design will be removed.'), locale.value.t('pageManager.deletePrompt', 'Delete {name}?', { name: surface.name }), {
+        type: 'warning',
+        confirmButtonText: locale.value.t('pageManager.delete', 'Delete page'),
+        cancelButtonText: locale.value.t('action.cancel', 'Cancel'),
+        appendTo: '#workbench-overlays',
+        closeOnClickModal: false,
+      })
+      emit('surfaceAction', { type: 'surface.remove', surfaceId: surface.id })
+    }
+    catch {
+      // A dismiss leaves the current page intact.
+    }
+  }
+}
 const enabledLibraries = computed(() => {
   const enabled = new Set(enabledStudioLibraries(props.project.settings))
   for (const surface of Object.values(props.project.surfacesById)) {
@@ -547,6 +578,25 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
           <Plus :size="17" aria-hidden="true" />
         </button>
       </ControlHint>
+      <ElDropdown v-if="activeView === 'pages' && activeSurface" trigger="click" @command="handlePageAction">
+        <button type="button" class="studio-chrome-icon" :aria-label="locale.t('pageManager.actions', 'Page actions')">
+          <MoreHorizontal :size="17" aria-hidden="true" />
+        </button>
+        <template #dropdown>
+          <ElDropdownMenu>
+            <ElDropdownItem command="duplicate" :disabled="Boolean(pageActionReason)" :title="pageActionReason">
+              <WorkbenchCommandHint :label="locale.t('pageManager.duplicate', 'Duplicate page')" :disabled-reason="pageActionReason">
+                <span>{{ locale.t('pageManager.duplicate', 'Duplicate page') }}</span>
+              </WorkbenchCommandHint>
+            </ElDropdownItem>
+            <ElDropdownItem command="delete" :disabled="Boolean(removePageReason)" :title="removePageReason">
+              <WorkbenchCommandHint :label="locale.t('pageManager.delete', 'Delete page')" :disabled-reason="removePageReason">
+                <span>{{ locale.t('pageManager.delete', 'Delete page') }}</span>
+              </WorkbenchCommandHint>
+            </ElDropdownItem>
+          </ElDropdownMenu>
+        </template>
+      </ElDropdown>
     </header>
     <ElTabs class="designer-left-tabs" tab-position="left" :model-value="activeView" @tab-change="selectViewName">
       <ElTabPane v-for="view in views" :key="view.id" :name="view.id">

@@ -121,7 +121,8 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
   }
 
   function selectMobileStudioView(view: MobileStudioView): void {
-    previewOpen.value = false
+    if (view !== 'agent' && view !== 'canvas')
+      previewOpen.value = false
     closeExportPreview()
     mobileStudioView.value = view
     if (view === 'components' || view === 'layers' || view === 'pages' || view === 'data' || view === 'theme')

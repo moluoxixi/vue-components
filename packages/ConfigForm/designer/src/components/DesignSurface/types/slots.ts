@@ -18,6 +18,8 @@ export interface DesignSurfaceSlots {
   toolbar?: (scope: DesignSurfaceToolbarScope) => unknown
   palette?: (scope: DesignerPaletteScope) => unknown
   properties?: (scope: DesignerPropertiesScope) => unknown
+  companion?: () => unknown
+  inspectorHeader?: () => unknown
   emptyCanvas?: () => unknown
   canvasOverlay?: () => unknown
   runtime: (scope: DesignerRuntimeSlotScope) => unknown

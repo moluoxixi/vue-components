@@ -123,6 +123,15 @@ describe('workbench UI store', () => {
     expect(ui.creationOrigin.value).toBeUndefined()
   })
 
+  it('preserves preview while opening Agent or returning focus to the canvas', () => {
+    const ui = createWorkbenchUiStore({})
+    ui.togglePreview()
+    ui.selectMobileStudioView('agent')
+    expect(ui.mode.value).toBe('experience')
+    ui.selectMobileStudioView('canvas')
+    expect(ui.mode.value).toBe('experience')
+  })
+
   it('publishes a one-shot actionable notice without turning it into document state', () => {
     const ui = createWorkbenchUiStore({})
     const firstAction = vi.fn()

@@ -17,6 +17,14 @@
 .mx-config-form-designer__panel-resizer.is-properties {
   left: 0;
 }
+.mx-config-form-designer[data-reversed-panels='true'] .mx-config-form-designer__panel-resizer.is-palette {
+  left: 0;
+  right: auto;
+}
+.mx-config-form-designer[data-reversed-panels='true'] .mx-config-form-designer__panel-resizer.is-properties {
+  left: auto;
+  right: 0;
+}
 .mx-config-form-designer__panel-resizer:hover,
 .mx-config-form-designer__panel-resizer:focus-visible {
   background: var(--mx-designer-accent-soft);

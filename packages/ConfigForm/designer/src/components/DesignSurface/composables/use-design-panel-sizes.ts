@@ -1,10 +1,12 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 
 type Panel = 'palette' | 'properties'
-const storageKey = 'config-form.designer.panel-sizes.v1'
-export function useDesignPanelSizes(compact: boolean, workspaceWidth: () => number | undefined) {
-  const defaults = compact ? { palette: 276, properties: 300 } : { palette: 336, properties: 332 }
+export function useDesignPanelSizes(compact: boolean, workspaceWidth: () => number | undefined, studio = false, reversed = () => false) {
+  const storageKey = studio ? 'config-form.workbench.panel-widths.v1' : 'config-form.designer.panel-sizes.v1'
+  const defaults = studio ? { palette: 276, properties: 324 } : compact ? { palette: 276, properties: 300 } : { palette: 336, properties: 332 }
   const minimums = { palette: compact ? 248 : 320, properties: 220 }
+  const resizing = ref(false)
+  const resizeDirection = (panel: Panel): number => (panel === 'palette') !== reversed() ? 1 : -1
   const preferredWidths = ref({ ...defaults })
   const maximum = computed(() => {
     const width = workspaceWidth()
@@ -45,10 +47,13 @@ export function useDesignPanelSizes(compact: boolean, workspaceWidth: () => numb
       return
     event.preventDefault()
     cleanup?.()
+    resizing.value = true
+    const handle = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined
+    handle?.setPointerCapture(event.pointerId)
     const start = event.clientX
     const width = widths.value[panel]
     const move = (next: PointerEvent) =>
-      setWidth(panel, width + (next.clientX - start) * (panel === 'palette' ? 1 : -1))
+      setWidth(panel, width + (next.clientX - start) * resizeDirection(panel))
     const end = () => {
       cleanup?.()
       save()
@@ -64,8 +69,11 @@ export function useDesignPanelSizes(compact: boolean, workspaceWidth: () => numb
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
+      if (handle?.hasPointerCapture(event.pointerId))
+        handle.releasePointerCapture(event.pointerId)
       document.body.style.cursor = cursor
       document.body.style.userSelect = selection
+      resizing.value = false
       cleanup = undefined
     }
   }
@@ -77,7 +85,7 @@ export function useDesignPanelSizes(compact: boolean, workspaceWidth: () => numb
       setWidth(
         panel,
         widths.value[panel]
-        + (event.key === 'ArrowRight' ? 1 : -1) * (panel === 'palette' ? 1 : -1) * (event.shiftKey ? 40 : 10),
+        + (event.key === 'ArrowRight' ? 1 : -1) * resizeDirection(panel) * (event.shiftKey ? 40 : 10),
       )
     }
     else {
@@ -92,6 +100,7 @@ export function useDesignPanelSizes(compact: boolean, workspaceWidth: () => numb
     minimums,
     maximum,
     resetWidth,
+    resizing,
     startResize,
     resizeWithKeyboard,
     panelStyle: computed(() => ({

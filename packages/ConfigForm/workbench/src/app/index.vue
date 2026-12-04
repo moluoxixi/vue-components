@@ -2,14 +2,16 @@
 import type { DesignerSelectionMode, DesignSurfaceExpose } from '@moluoxixi/config-form-designer'
 import type { DatasetReference, NodeSubgraph, ProjectOperation } from '@moluoxixi/config-form-model'
 import type { PersistenceDialogMode } from '../features/persistence'
+import type { ProjectSurfaceAction } from '../project'
 import type { MobileStudioView, WorkbenchExportCommand } from './types'
 import type { StudioDiagnostic } from './types/editor-session'
-import { Blocks, Database, Files, Layers3, Monitor, Paintbrush, Plus, RefreshCw, SlidersHorizontal, Undo2 } from '@lucide/vue'
+import type { RevisionPreviewCapture } from './types/revision-preview'
+import { Blocks, Database, Files, Layers3, Monitor, Paintbrush, Plus, RefreshCw, SlidersHorizontal, Sparkles, Undo2 } from '@lucide/vue'
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
 import { createInsertCommand, DesignSurface } from '@moluoxixi/config-form-designer'
 
 import { initializePrototypeProjectSession } from '@moluoxixi/config-form-prototype-runtime/session'
-import { computed, defineAsyncComponent, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { downloadProjectTransfer, downloadSurfaceTransfer } from '../project'
 import { provideRuntimeResourceUrls } from '../runtime-host'
@@ -93,7 +95,18 @@ const assetManager = useTemplateRef<{ busy: boolean, hasChanges: boolean }>('ass
 useAssetDraftGuard({ editor: () => assetManager.value, locale: workbenchLocale })
 const schemaImportOpen = ref(false)
 const responsiveCompareOpen = ref(false)
-const assistantOpen = ref(false)
+const assistantPositionKey = 'config-form.workbench.agent-side.v1'
+const assistantSide = ref<'left' | 'right'>('right')
+try {
+  assistantSide.value = localStorage.getItem(assistantPositionKey) === 'left' ? 'left' : 'right'
+}
+catch {
+  // The workbench also runs with browser storage blocked.
+}
+const panelLayout = computed(() => ({ reversed: assistantSide.value === 'left', companionLabel: 'Agent' }))
+const inspectorOpen = ref(false)
+const fullPreview = ref(false)
+const assistantDraft = shallowRef<RevisionPreviewCapture>()
 const existingFields = computed(() =>
   Object.values(currentGraph.value?.nodesById ?? {}).flatMap(node => (node.kind === 'field' ? [node.field] : [])),
 )
@@ -146,6 +159,11 @@ const {
 const designer = useTemplateRef<DesignSurfaceExpose>('designer')
 const leftPanel = useTemplateRef<{ focusMaterials: () => void }>('leftPanel')
 const assistantReview = useTemplateRef<HTMLElement>('assistantReview')
+const sidebarAssistant = useTemplateRef<HTMLElement>('sidebarAssistant')
+const bottomAssistant = useTemplateRef<HTMLElement>('bottomAssistant')
+const assistant = useTemplateRef<{ focus: () => void }>('assistant')
+const assistantHost = computed(() => fullPreview.value ? bottomAssistant.value : sidebarAssistant.value)
+const draftPreview = computed(() => previewOpen.value ? assistantDraft.value : undefined)
 const mobileDock = useTemplateRef<HTMLElement>('mobileDock')
 const { commandOpen, issuesOpen, designerDiagnostics, exportDiagnostics } = ui.editorSession
 const studioDiagnostics = computed(() =>
@@ -183,15 +201,20 @@ const { studioCommands } = useStudioCommands(designer, {
 
 watch(currentSurfaceId, () => {
   designerDiagnostics.value = []
-  assistantOpen.value = false
+  inspectorOpen.value = false
+  assistantDraft.value = undefined
 })
 watch(
   () => currentProject.value?.id,
   () => {
     exportDiagnostics.value = []
-    assistantOpen.value = false
+    fullPreview.value = false
   },
 )
+watch(previewOpen, (open) => {
+  if (!open)
+    fullPreview.value = false
+})
 
 async function locateDiagnostic(item: StudioDiagnostic): Promise<void> {
   if (item.datasetId || item.resourceId) {
@@ -272,6 +295,7 @@ const mobileStudioViews = computed(() => [
     id: 'inspector' as const,
     label: workbenchLocale.value.t('designer.view.inspector', 'Inspector'),
   },
+  { icon: Sparkles, id: 'agent' as const, label: 'Agent' },
   { icon: Files, id: 'pages' as const, label: workbenchLocale.value.t('designer.view.pages', 'Surfaces') },
   { icon: Database, id: 'data' as const, label: workbenchLocale.value.t('designer.view.data', 'Data') },
   { icon: Paintbrush, id: 'theme' as const, label: workbenchLocale.value.t('designer.view.theme', 'Theme') },
@@ -283,7 +307,8 @@ function selectMobileStudioView(view: MobileStudioView): void {
     designer.value?.selectWorkspaceView('canvas')
     return
   }
-  if (view === 'inspector') {
+  if (view === 'inspector' || view === 'agent') {
+    inspectorOpen.value = view === 'inspector'
     designer.value?.selectWorkspaceView('properties')
     return
   }
@@ -456,6 +481,13 @@ async function createPageFromNavigator(): Promise<void> {
   }
 }
 
+async function handleNavigatorPageAction(action: ProjectSurfaceAction): Promise<void> {
+  const oldSurface = currentSurfaceId.value
+  await controller.handleSurfaceAction(action)
+  if (action.type === 'surface.remove' && oldSurface !== currentSurfaceId.value && currentProject.value && currentSurfaceId.value)
+    await router.replace(pageDesignPath(currentProject.value.id, currentSurfaceId.value))
+}
+
 function showDesign(): void {
   closeExportPreview()
   if (previewOpen.value)
@@ -463,20 +495,40 @@ function showDesign(): void {
 }
 
 async function openAssistant(): Promise<void> {
-  if (assistantOpen.value && !previewOpen.value && !exportPreviewMode.value) {
-    closeAssistant()
-    return
-  }
-  showDesign()
-  assistantOpen.value = true
-  selectMobileStudioView('inspector')
+  closeExportPreview()
+  if (!fullPreview.value)
+    selectMobileStudioView('agent')
   await nextTick()
-  designer.value?.selectWorkspaceView('properties')
+  assistant.value?.focus()
 }
 
 function closeAssistant(): void {
-  assistantOpen.value = false
+  designer.value?.closeCompanion()
+  selectMobileView('canvas')
   void nextTick(() => document.querySelector<HTMLElement>('[data-studio-assistant-trigger]')?.focus())
+}
+
+function swapAssistant(): void {
+  assistantSide.value = assistantSide.value === 'right' ? 'left' : 'right'
+  try {
+    localStorage.setItem(assistantPositionKey, assistantSide.value)
+  }
+  catch {
+    // The current workspace still uses the selected side.
+  }
+}
+
+function toggleInspector(): void {
+  if (inspectorOpen.value) {
+    void openAssistant()
+    return
+  }
+  selectMobileStudioView('inspector')
+}
+
+function toggleFullPreview(): void {
+  if (previewOpen.value)
+    fullPreview.value = !fullPreview.value
 }
 
 async function findComponent(): Promise<void> {
@@ -485,7 +537,7 @@ async function findComponent(): Promise<void> {
   leftPanel.value?.focusMaterials()
 }
 
-function applyAssistantProposal(operations: ProjectOperation[], version: number): string | undefined {
+function applyAssistantProposal(operations: ProjectOperation[], version: number, targetSurfaceId: string): string | undefined {
   const zh = workbenchLocale.value.locale === 'zh-CN'
   if (version !== controller.modelRevision.value || busy.value)
     return zh ? '页面已发生变化。请重新生成提议。' : 'The page changed. Regenerate the proposal.'
@@ -496,6 +548,10 @@ function applyAssistantProposal(operations: ProjectOperation[], version: number)
   })
   if (!result.changed)
     return result.diagnostics[0]?.message ?? (zh ? '没有可应用的修改。' : 'There are no changes to apply.')
+  if (targetSurfaceId !== currentSurfaceId.value && currentProject.value) {
+    void selectSurfaceFromDesigner(targetSurfaceId)
+    void router.replace(pageDesignPath(currentProject.value.id, targetSurfaceId))
+  }
   showNotice({ message: zh ? '已应用，可用撤销恢复。' : 'Changes applied. Undo restores the previous design.', tone: 'success' })
 }
 
@@ -505,7 +561,7 @@ function toggleWorkspacePreview(): void {
     return
   }
   if (!previewOpen.value)
-    closeExportPreview()
+    selectMobileStudioView('canvas')
   togglePreview()
 }
 
@@ -560,12 +616,15 @@ watch(
     :class="{ 'is-studio-project': currentProject?.registryLock.adapter === 'studio' }"
     :data-theme="resolvedTheme"
     :data-palette="paletteFamily"
+    :data-full-preview="fullPreview"
     data-designer-entry
     tabindex="-1"
   >
     <WorkbenchTopbar
+      v-show="!fullPreview"
       :project="currentProject"
-      :assistant-open="assistantOpen && !previewOpen && !exportPreviewMode"
+      :assistant-open="!inspectorOpen && Boolean(designer?.companionVisible()) && !exportPreviewMode"
+      :assistant-side="assistantSide"
       :busy="busy"
       :config-error="configError"
       :current-surface="currentSurface"
@@ -593,6 +652,7 @@ watch(
       @show-design="showDesign"
       @open-commands="commandOpen = true"
       @open-assistant="openAssistant"
+      @swap-assistant="swapAssistant"
     />
 
     <section
@@ -601,10 +661,10 @@ watch(
       class="workbench-layout"
     >
       <section
-        v-show="!previewOpen && !exportPreviewMode"
+        v-show="!exportPreviewMode"
         id="page-editor-panel"
         class="editor-pane"
-        :aria-label="workbenchLocale.t('workbench.designEditor', 'Design editor')"
+        :aria-label="!previewOpen ? workbenchLocale.t('workbench.designEditor', 'Design editor') : undefined"
       >
         <div class="provider-surface">
           <DesignSurface
@@ -614,6 +674,9 @@ watch(
             class="embedded-designer"
             :graph="currentGraph"
             compact-panels
+            :panel-layout="panelLayout"
+            :preview-mode="previewOpen ? (fullPreview ? 'full' : 'inline') : undefined"
+            :show-inspector="inspectorOpen && !previewOpen"
             :surface-id="currentSurfaceId"
             :component-registry="componentRegistry"
             :datasets="designerDatasets"
@@ -630,6 +693,7 @@ watch(
             workspace-navigation="external"
             :surfaces="Object.values(currentProject.surfacesById)"
             @notice="handleDesignerNotice"
+            @inspect="inspectorOpen = true"
             @diagnostics="designerDiagnostics = normalizeDiagnostics($event, 'model', currentSurfaceId)"
             @selection-set-change="selectedDesignerIds = $event"
             @update-dataset-binding="handleDatasetBinding"
@@ -638,7 +702,7 @@ watch(
             @materialize-options-snapshot="handleMaterializeOptions"
           >
             <template #toolbar="scope">
-              <StudioDesignToolbar :scope="scope" :locale="localeOptions" @compare="responsiveCompareOpen = true" />
+              <StudioDesignToolbar :scope="scope" :locale="localeOptions" :inspector-open="inspectorOpen" @compare="responsiveCompareOpen = true" @inspect="toggleInspector" />
             </template>
 
             <template #palette="{ materials, addMaterial, readonly, form }">
@@ -666,6 +730,7 @@ watch(
                 @open-data-management="showDataManagement"
                 @manage-surfaces="showSurfaceManager"
                 @create-page="createPageFromNavigator"
+                @surface-action="handleNavigatorPageAction"
                 @select-layer="selectDesignerLayer"
                 @select-surface="selectSurfaceFromDesigner"
               >
@@ -691,23 +756,42 @@ watch(
               </div>
             </template>
             <template #canvasOverlay>
+              <PreviewWorkspace
+                v-if="previewOpen"
+                :viewport="previewViewport"
+                :adapter="draftPreview?.preset ?? getCurrentAdapterId()"
+                :compilation="draftPreview?.compilation ?? previewCompilation"
+                :locale="localeOptions"
+                :namespace="registry.rendererNamespace"
+                :open="previewOpen"
+                :revision="draftPreview?.revision ?? previewRevision"
+                :session="draftPreview?.session ?? previewPrototypeSession"
+                :session-id="draftPreview?.sessionId ?? previewSessionId"
+                :state="previewState"
+                :full="fullPreview"
+                :draft="Boolean(draftPreview)"
+                :instance-states="previewSession.instanceStates.value"
+                @reset="resetExperience"
+                @toggle-fullscreen="toggleFullPreview"
+                @close="togglePreview"
+                @error="!draftPreview && handlePreviewRuntimeError($event)"
+                @instance-state="!draftPreview && handlePreviewInstanceState($event)"
+                @mounted="!draftPreview && handlePreviewRuntimeMounted($event)"
+                @ready="!draftPreview && handlePreviewRuntimeReady($event)"
+                @session="!draftPreview && handlePreviewSession($event)"
+                @update:viewport="setPreviewViewport"
+              />
               <div ref="assistantReview" class="studio-review-outlet" />
             </template>
-            <template v-if="assistantOpen && currentSurface" #properties>
-              <StudioAssistant
-                :document="currentProject"
-                :surface-id="currentSurfaceId"
-                :selected-ids="selectedDesignerIds"
-                :edit-version="controller.modelRevision.value"
-                :busy="busy"
-                :locale="localeOptions"
-                :read-embedded="readEmbeddedResource"
-                :review-target="assistantReview ?? undefined"
-                :apply="applyAssistantProposal"
-                @close="closeAssistant"
-                @review="selectMobileStudioView('canvas')"
-                @request="selectMobileStudioView('inspector')"
-              />
+            <template #companion>
+              <div ref="sidebarAssistant" class="studio-assistant-host" />
+            </template>
+            <template #inspectorHeader>
+              <div class="studio-inspector-header">
+                <button type="button" @click="openAssistant">
+                  <Sparkles :size="15" aria-hidden="true" />{{ workbenchLocale.locale === 'zh-CN' ? '返回 Agent' : 'Back to Agent' }}
+                </button>
+              </div>
             </template>
             <template #runtime="scope">
               <StudioDesignRuntime
@@ -743,35 +827,14 @@ watch(
           </DesignSurface>
         </div>
         <StudioIssuesDock
+          v-if="!previewOpen"
           v-model:open="issuesOpen"
           :diagnostics="studioDiagnostics"
           :locale="localeId"
           @locate="locateDiagnostic"
         />
+        <div v-show="fullPreview" ref="bottomAssistant" class="studio-assistant-dock" />
       </section>
-
-      <PreviewWorkspace
-        v-if="previewOpen"
-        :viewport="previewViewport"
-        :adapter="getCurrentAdapterId()"
-        :compilation="previewCompilation"
-        :locale="localeOptions"
-        :namespace="registry.rendererNamespace"
-        :open="previewOpen"
-        :revision="previewRevision"
-        :session="previewPrototypeSession"
-        :session-id="previewSessionId"
-        :state="previewState"
-        :instance-states="previewSession.instanceStates.value"
-        @reset="resetExperience"
-        @close="togglePreview"
-        @error="handlePreviewRuntimeError"
-        @instance-state="handlePreviewInstanceState"
-        @mounted="handlePreviewRuntimeMounted"
-        @ready="handlePreviewRuntimeReady"
-        @session="handlePreviewSession"
-        @update:viewport="setPreviewViewport"
-      />
 
       <section v-if="exportPreviewMode" class="source-pane" :aria-label="workbenchLocale.t('workbench.code', 'Source')">
         <SourceWorkspace
@@ -788,6 +851,31 @@ watch(
         />
       </section>
     </section>
+
+    <div hidden>
+      <Teleport :to="assistantHost ?? 'body'" :disabled="!assistantHost">
+        <StudioAssistant
+          v-if="currentProject && currentSurface"
+          ref="assistant"
+          :document="currentProject"
+          :surface-id="currentSurfaceId"
+          :selected-ids="selectedDesignerIds"
+          :edit-version="controller.modelRevision.value"
+          :busy="busy"
+          :locale="localeOptions"
+          :read-embedded="readEmbeddedResource"
+          :review-target="assistantReview ?? undefined"
+          :apply="applyAssistantProposal"
+          :undo="() => designer?.undo() ?? false"
+          :mode="previewOpen ? (fullPreview ? 'fullscreen' : 'preview') : 'edit'"
+          :breakpoint="previewOpen ? previewViewport : (designer?.currentBreakpoint() ?? 'desktop')"
+          @draft="assistantDraft = $event"
+          @close="closeAssistant"
+          @review="selectMobileStudioView('canvas')"
+          @request="selectMobileStudioView('agent')"
+        />
+      </Teleport>
+    </div>
 
     <nav
       v-if="currentProject && !previewOpen && !exportPreviewMode"

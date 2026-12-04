@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, selectDatasetView } from './helpers'
+import { createProject, openProperties, selectDatasetView } from './helpers'
 
 for (const adapter of ['element', 'antd'] as const) {
   test(`${adapter} visual edits survive undo, reopening and experience preview`, async ({ page }) => {
@@ -18,6 +18,7 @@ for (const adapter of ['element', 'antd'] as const) {
     const selectName = async () => {
       await page.getByRole('tab', { name: 'Layers', exact: true }).click()
       await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
+      await openProperties(page)
     }
     await selectName()
     const visual = page.locator('[data-visual-style]')
@@ -114,7 +115,7 @@ test('Studio commands, editable data and experience state complete a review work
   await command.getByRole('combobox').press('Enter')
   await expect(command).not.toBeVisible()
   await expect(page.locator('.mx-config-form-designer__properties')).toContainText('Description')
-  const separator = page.getByRole('separator', { name: 'Resize inspector' })
+  const separator = page.getByRole('separator', { name: 'Resize Agent' })
   await separator.focus()
   const width = Number(await separator.getAttribute('aria-valuenow'))
   await page.keyboard.press('ArrowLeft')

@@ -68,6 +68,15 @@
   flex: 1 1 auto;
 }
 
+.pane-header button.preview-exit-full {
+  display: inline-flex;
+  width: auto;
+  flex: none;
+  @apply gap-1 py-0 px-2;
+  align-items: center;
+  border-color: var(--wb-separator);
+}
+
 .preview-live-state {
   display: inline-flex;
   min-width: 0;

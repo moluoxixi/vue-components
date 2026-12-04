@@ -60,9 +60,18 @@ const {
   workspaceWidth,
 } = useDesignSurfaceWorkspace({
   navigation: () => props.workspaceNavigation,
+  studio: Boolean(props.panelLayout),
+  fullPreview: () => props.previewMode === 'full',
 })
-const { widths, minimums, maximum, panelStyle, startResize, resizeWithKeyboard, resetWidth }
-  = useDesignPanelSizes(Boolean(props.compactPanels), () => workspaceWidth.value)
+const { widths, minimums, maximum, panelStyle, resizing, startResize, resizeWithKeyboard, resetWidth }
+  = useDesignPanelSizes(Boolean(props.compactPanels), () => workspaceWidth.value, Boolean(props.panelLayout), () => Boolean(props.panelLayout?.reversed))
+const companionToggle = computed(() => {
+  const name = props.panelLayout?.companionLabel
+  const open = isSidePanelOpen('properties')
+  if (name)
+    return locale.locale === 'zh-CN' ? (open ? `收起${name}` : `展开${name}`) : (open ? `Hide ${name}` : `Show ${name}`)
+  return open ? locale.t('designer.hideProperties', 'Hide properties') : locale.t('designer.showProperties', 'Show properties')
+})
 
 let lastAcceptedCommandId: string | undefined
 const controller = useDesignerController({
@@ -85,7 +94,7 @@ const controller = useDesignerController({
 })
 
 watch(controller.selectedId, (nodeId) => {
-  if (nodeId && workspaceMode.value === 'desktop' && !canvasFocused.value)
+  if (!props.panelLayout && nodeId && workspaceMode.value === 'desktop' && !canvasFocused.value)
     propertiesOpen.value = true
 })
 
@@ -138,6 +147,7 @@ async function handleCanvasInspect(nodeId: string, path?: readonly (string | num
     mediumPanel.value = 'properties'
   else if (!isSidePanelOpen('properties'))
     toggleWorkspacePanel('properties')
+  emit('inspect')
   await nextTick()
   const tab = path?.some(key => ['required', 'requiredMessage', 'validation', 'validateOn'].includes(String(key)))
     ? 'validation'
@@ -298,6 +308,14 @@ function commitNodeMove(nodeId: string, target: DesignerDropTarget): void {
 }
 
 defineExpose<DesignSurfaceExpose>({
+  closeCompanion() {
+    if (workspaceMode.value === 'narrow')
+      selectWorkspaceView('canvas')
+    else if (isSidePanelOpen('properties'))
+      toggleWorkspacePanel('properties')
+  },
+  companionVisible: () => !isWorkspacePanelHidden('properties'),
+  currentBreakpoint: () => activeBreakpoint.value,
   addMaterial,
   inspect: handleCanvasInspect,
   moveNodeRelative,
@@ -320,10 +338,14 @@ defineExpose<DesignSurfaceExpose>({
     :data-properties-open="isSidePanelOpen('properties')"
     :data-workspace-navigation="props.workspaceNavigation"
     :data-workspace-mode="workspaceMode"
+    :data-studio-panels="Boolean(props.panelLayout)"
+    :data-reversed-panels="props.panelLayout?.reversed"
+    :data-resizing-panels="resizing"
+    :data-preview-mode="props.previewMode"
     @focusin="handleRootFocusin"
-    @keydown="handleRootKeydown"
+    @keydown="!props.previewMode && handleRootKeydown($event)"
   >
-    <header class="mx-config-form-designer__toolbar">
+    <header v-show="props.previewMode !== 'full'" class="mx-config-form-designer__toolbar">
       <DesignerSelectionSpine
         :graph="controller.graph.value"
         :registry="props.registry"
@@ -373,26 +395,18 @@ defineExpose<DesignSurfaceExpose>({
             data-sidebar-trigger="properties"
             :aria-controls="`${workspaceId}-properties-panel`"
             :aria-expanded="isSidePanelOpen('properties')"
-            :aria-label="
-              isSidePanelOpen('properties')
-                ? locale.t('designer.hideProperties', 'Hide properties')
-                : locale.t('designer.showProperties', 'Show properties')
-            "
-            :title="
-              isSidePanelOpen('properties')
-                ? locale.t('designer.hideProperties', 'Hide properties')
-                : locale.t('designer.showProperties', 'Show properties')
-            "
+            :aria-label="companionToggle"
+            :title="companionToggle"
             @click="toggleWorkspacePanel('properties')"
           >
             <PanelRightClose v-if="isSidePanelOpen('properties')" :size="17" aria-hidden="true" />
             <PanelRightOpen v-else :size="17" aria-hidden="true" />
             <span class="mx-config-form-designer__sidebar-label">{{
-              locale.t('designer.view.properties', 'Properties')
+              props.panelLayout?.companionLabel ?? locale.t('designer.view.properties', 'Properties')
             }}</span>
           </button>
         </div>
-        <slot name="toolbar" v-bind="toolbarScope" />
+        <slot v-if="!props.previewMode" name="toolbar" v-bind="toolbarScope" />
       </div>
     </header>
 
@@ -484,6 +498,8 @@ defineExpose<DesignSurfaceExpose>({
         :role="workspaceMode === 'narrow' ? 'tabpanel' : undefined"
       >
         <DesignerCanvas
+          :inert="Boolean(props.previewMode)"
+          :aria-hidden="props.previewMode ? true : undefined"
           :command-hint="props.commandHint"
           :graph="controller.graph.value"
           :surface-id="props.surfaceId"
@@ -534,7 +550,9 @@ defineExpose<DesignSurfaceExpose>({
           role="separator"
           tabindex="0"
           aria-orientation="vertical"
-          :aria-label="locale.t('panel.resizeInspector', 'Resize inspector')"
+          :aria-label="props.panelLayout
+            ? (locale.locale === 'zh-CN' ? `调整${props.panelLayout.companionLabel}宽度` : `Resize ${props.panelLayout.companionLabel}`)
+            : locale.t('panel.resizeInspector', 'Resize inspector')"
           :aria-valuenow="widths.properties"
           :aria-valuemin="minimums.properties"
           :aria-valuemax="maximum"
@@ -543,7 +561,7 @@ defineExpose<DesignSurfaceExpose>({
           @keydown="resizeWithKeyboard($event, 'properties')"
         />
         <div v-if="workspaceMode === 'medium'" class="mx-config-form-designer__drawer-header">
-          <strong>{{ locale.t('property.properties', 'Properties') }}</strong>
+          <strong>{{ props.panelLayout?.companionLabel ?? locale.t('property.properties', 'Properties') }}</strong>
           <DesignerCommandHint :renderer="props.commandHint" :label="locale.t('action.close', 'Close')">
             <button
               type="button"
@@ -557,44 +575,50 @@ defineExpose<DesignSurfaceExpose>({
             </button>
           </DesignerCommandHint>
         </div>
-        <slot
-          name="properties"
-          :graph="controller.graph.value"
-          :node="controller.selectedNode.value"
-          :nodes="controller.selectedNodes.value"
-          :material="controller.selectedMaterial.value"
-          :diagnostics="controller.diagnostics.value"
-          :component-definition="selectedComponentDefinition"
-        >
-          <DesignerPropertyPanel
+        <div v-if="props.panelLayout" v-show="!props.showInspector" class="mx-config-form-designer__companion">
+          <slot name="companion" />
+        </div>
+        <div v-if="!props.panelLayout || props.showInspector" class="mx-config-form-designer__inspector-body">
+          <slot name="inspectorHeader" />
+          <slot
+            name="properties"
             :graph="controller.graph.value"
             :node="controller.selectedNode.value"
             :nodes="controller.selectedNodes.value"
             :material="controller.selectedMaterial.value"
             :diagnostics="controller.diagnostics.value"
-            :datasets="props.datasets"
             :component-definition="selectedComponentDefinition"
-            :get-material="props.registry.getMaterial"
-            :get-component-definition="props.componentRegistry.get"
-            :breakpoint="activeBreakpoint"
-            :components="props.registry.components"
-            :property-controls="props.registry.propertyControls"
-            :readonly="props.readonly"
-            :renderer="props.renderer"
-            :resources="props.resources"
-            :interactions="props.surface?.interactions"
-            :surface-id="props.surfaceId"
-            :surfaces="props.surfaces"
-            @update-path="handleUpdatePath"
-            @update-paths="handleUpdatePaths"
-            @update-form="handleUpdateForm"
-            @update-interactions="handleUpdateInteractions"
-            @update-dataset-binding="emitDatasetBinding"
-            @update-resource-binding="emitResourceBinding"
-            @save-options-as-dataset="emitSaveOptionsAsDataset"
-            @materialize-options-snapshot="emitMaterializeOptionsSnapshot"
-          />
-        </slot>
+          >
+            <DesignerPropertyPanel
+              :graph="controller.graph.value"
+              :node="controller.selectedNode.value"
+              :nodes="controller.selectedNodes.value"
+              :material="controller.selectedMaterial.value"
+              :diagnostics="controller.diagnostics.value"
+              :datasets="props.datasets"
+              :component-definition="selectedComponentDefinition"
+              :get-material="props.registry.getMaterial"
+              :get-component-definition="props.componentRegistry.get"
+              :breakpoint="activeBreakpoint"
+              :components="props.registry.components"
+              :property-controls="props.registry.propertyControls"
+              :readonly="props.readonly"
+              :renderer="props.renderer"
+              :resources="props.resources"
+              :interactions="props.surface?.interactions"
+              :surface-id="props.surfaceId"
+              :surfaces="props.surfaces"
+              @update-path="handleUpdatePath"
+              @update-paths="handleUpdatePaths"
+              @update-form="handleUpdateForm"
+              @update-interactions="handleUpdateInteractions"
+              @update-dataset-binding="emitDatasetBinding"
+              @update-resource-binding="emitResourceBinding"
+              @save-options-as-dataset="emitSaveOptionsAsDataset"
+              @materialize-options-snapshot="emitMaterializeOptionsSnapshot"
+            />
+          </slot>
+        </div>
       </section>
     </div>
 

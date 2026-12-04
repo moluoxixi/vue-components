@@ -16,6 +16,8 @@ import type {
 } from '../../project'
 import type { PreviewSession, WorkbenchDesignSession, WorkbenchExportService } from '../../session'
 import type { WorkbenchRecoveryDraftSummary, WorkbenchUiStore } from '../types'
+import { compileCanonicalProject } from '@moluoxixi/config-form-compiler'
+import { createProjectSnapshot } from '@moluoxixi/config-form-model'
 import { initializePrototypeProjectSession } from '@moluoxixi/config-form-prototype-runtime/session'
 import { isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { loadWorkbenchAdapter } from '../../adapters'
@@ -126,11 +128,25 @@ export function createWorkbenchProjectBinding(options: {
       return
     }
 
+    const previewSurface = snapshot.document.surfacesById[nextSurfaceId]
+    let compilation = capture.compilation
+    if (previewSurface?.kind === 'page' && nextSurfaceId !== snapshot.document.homeSurfaceId) {
+      const selected = compileCanonicalProject({
+        snapshot: createProjectSnapshot({ ...snapshot.document, homeSurfaceId: nextSurfaceId }, snapshot.editVersion),
+        registry: capture.compilation.registry,
+      })
+      if (!selected.success) {
+        previewSession.clear()
+        configError.value = selected.diagnostics[0]?.message ?? 'Preview page compilation failed.'
+        return
+      }
+      compilation = selected.compilation
+    }
     const sequence = ++previewSessionSequence
     let rowIdSequence = 0
     const homeInstanceId = `preview-home-${sequence}`
     const initialized = initializePrototypeProjectSession({
-      compilation: capture.compilation,
+      compilation,
       homeInstanceId,
       createRowId: () => `preview-row-${sequence}-${++rowIdSequence}`,
     })
@@ -142,12 +158,12 @@ export function createWorkbenchProjectBinding(options: {
     }
 
     const revision = [
-      capture.compilation.key.compilerVersion,
-      capture.compilation.key.environmentHash,
-      capture.compilation.key.irHash,
+      compilation.key.compilerVersion,
+      compilation.key.environmentHash,
+      compilation.key.irHash,
     ].join(':')
     previewSession.accept({
-      compilation: capture.compilation,
+      compilation,
       revision,
       session: initialized.data,
       sessionId: `${snapshot.document.id}:preview:${sequence}`,

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { DesignerLocaleOptions } from '@moluoxixi/config-form-designer'
 import type { ProjectDocument, ProjectOperation, ProjectRepository, ReadonlyProjectDocument } from '@moluoxixi/config-form-model'
-import type { AssistantStatus, StudioEditProposal } from '@moluoxixi/config-form-studio/client'
+import type { AssistantStatus, StudioEditProposal, StudioProposalEvent } from '@moluoxixi/config-form-studio/client'
+import type { InputInstance } from 'element-plus'
+import type { PreviewViewport } from '../../studio'
 import type { RevisionPreviewCapture } from '../types/revision-preview'
-import { ArrowLeft, Columns2, Sparkles, X } from '@lucide/vue'
-import { WORKSPACE_API_PATH, workspaceRequest } from '@moluoxixi/config-form-studio/client'
+import { ArrowLeft, ChevronDown, Columns2, Send, Sparkles, Square, X } from '@lucide/vue'
+import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, workspaceRequest } from '@moluoxixi/config-form-studio/client'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
 import { provideRuntimeResourceUrls } from '../../runtime-host'
@@ -12,6 +14,17 @@ import { cloneWorkbenchJson } from '../../utils'
 import { discoverWorkspaceUrl } from '../services'
 import { prepareRevisionPreview } from '../services/revision-preview'
 import PreviewRuntimeHostFrame from './PreviewRuntimeHostFrame/index.vue'
+
+type TurnState = 'working' | 'draft' | 'applied' | 'discarded' | 'reverted' | 'done' | 'stopped' | 'error'
+interface Turn {
+  id: string
+  prompt: string
+  target: string
+  reply?: string
+  state: TurnState
+  changes?: number
+  appliedVersion?: number
+}
 
 const props = defineProps<{
   busy?: boolean
@@ -22,98 +35,160 @@ const props = defineProps<{
   reviewTarget?: HTMLElement
   selectedIds: readonly string[]
   surfaceId: string
-  apply: (operations: ProjectOperation[], editVersion: number) => string | undefined
+  mode: 'edit' | 'preview' | 'fullscreen'
+  breakpoint: PreviewViewport
+  apply: (operations: ProjectOperation[], editVersion: number, surfaceId: string) => string | undefined
+  undo: () => boolean
 }>()
-const emit = defineEmits<{ close: [], request: [], review: [] }>()
-
+const emit = defineEmits<{ close: [], request: [], review: [], draft: [capture: RevisionPreviewCapture | undefined] }>()
 const zh = computed(() => props.locale?.locale === 'zh-CN')
+const full = computed(() => props.mode === 'fullscreen')
 const workspace = ref<string>()
 const status = ref<AssistantStatus>()
 const connecting = ref(true)
-const generating = ref(false)
 const message = ref('')
-const input = useTemplateRef<{ focus: () => void }>('input')
+const scope = ref<'selection' | 'page'>('selection')
+const input = useTemplateRef<InputInstance>('input')
+const thread = useTemplateRef<HTMLElement>('thread')
 const headingId = useId()
-const scope = ref<'selection' | 'page'>(props.selectedIds.length ? 'selection' : 'page')
-const requestedScope = ref('')
-const device = ref<'desktop' | 'mobile'>('desktop')
+const historyOpen = ref(false)
+const turns = ref<Turn[]>([])
 const error = ref('')
 const frameError = ref('')
-const removalAccepted = ref(false)
-const proposal = shallowRef<StudioEditProposal>()
+const device = ref<'desktop' | 'mobile'>('desktop')
+const proposal = shallowRef<{ result: StudioEditProposal, turn: Turn, version: number, target: string }>()
 const reviewOpen = ref(false)
-const baseVersion = ref<number>()
+const removalAccepted = ref(false)
 const frames = shallowRef<RevisionPreviewCapture[]>([])
 const frameDocuments = shallowRef<ProjectDocument[]>([])
-const readyFrames = ref(new Set<string>())
 let activeRequest: AbortController | undefined
+let projectId = props.document.id
+
+function focus(): void {
+  input.value?.focus()
+}
+defineExpose({ focus })
 provideRuntimeResourceUrls(() => frameDocuments.value, props.readEmbedded, cause => frameError.value = (cause as Error).message)
 
 const targetNames = computed(() => {
   const nodes = props.document.surfacesById[props.surfaceId]?.graph.nodesById
   return props.selectedIds.flatMap((id) => {
     const node = nodes?.[id]
-    return node ? [node.kind === 'field' ? node.label ?? node.field : typeof node.props.text === 'string' ? node.props.text : node.component] : []
+    return node ? [node.kind === 'field' ? node.label || node.field : typeof node.props.text === 'string' && node.props.text.trim() ? node.props.text : node.component] : []
   })
 })
+const currentPageName = computed(() => props.document.surfacesById[props.surfaceId]?.name ?? props.document.name)
+const generating = computed(() => turns.value.at(-1)?.state === 'working')
+const afterFrame = computed(() => frames.value.at(-1))
+const contextLabel = computed(() => scope.value === 'selection' && targetNames.value.length
+  ? targetNames.value.join(', ')
+  : currentPageName.value)
+const draft = computed(() => proposal.value?.result)
+const lastApplied = computed(() => turns.value.findLast(turn => turn.state === 'applied' && turn.appliedVersion !== undefined))
 
-watch(targetNames, (names) => {
-  if (!names.length)
-    scope.value = 'page'
-})
-
-const generateReason = computed(() => {
+const connectionText = computed(() => {
   if (connecting.value)
-    return zh.value ? '正在连接本地服务。' : 'Connecting to the local service.'
+    return zh.value ? '连接本地服务中' : 'Connecting'
+  if (!workspace.value)
+    return zh.value ? '未连接工作区' : 'Workspace disconnected'
+  return status.value?.configured
+    ? (status.value.model || (zh.value ? '模型已就绪' : 'Model ready'))
+    : (zh.value ? '模型未配置' : 'Model not configured')
+})
+const sendReason = computed(() => {
+  if (connecting.value)
+    return zh.value ? '本地服务连接后可发送。' : 'Wait for the local connection.'
   if (!status.value?.configured)
-    return zh.value ? '连接并配置模型后可生成。' : 'Connect a local service with a configured model.'
-  if (generating.value || props.busy)
-    return zh.value ? '当前操作结束后可重新生成。' : 'Wait for the current operation to finish.'
+    return zh.value ? '连接已配置模型的本地工作区后可发送。' : 'Open a local workspace with a configured model to send messages.'
+  if (props.busy || generating.value)
+    return zh.value ? '当前任务完成后可继续。' : 'Wait for the current task to finish.'
+  if (proposal.value)
+    return zh.value ? '先应用或放弃当前提案。' : 'Apply or discard the current proposal first.'
   if (!message.value.trim())
-    return zh.value ? '先输入修改要求。' : 'Describe the change first.'
+    return zh.value ? '输入修改要求后可发送。' : 'Describe a change to send a message.'
   return undefined
 })
-
 const applyReason = computed(() => {
-  if (!proposal.value?.operations.length || !frames.value.length)
-    return zh.value ? '生成可预览的修改后可应用。' : 'Generate a previewable change first.'
-  if (baseVersion.value !== props.editVersion)
-    return zh.value ? '页面已有新修改，请重新生成提议。' : 'The page has changed. Regenerate the proposal.'
-  if (frameError.value || readyFrames.value.size < frames.value.length || props.busy)
-    return frameError.value || (zh.value ? '预览加载完成后可应用。' : 'Wait for both previews to load.')
-  if (proposal.value.removed.length && !removalAccepted.value)
+  if (!proposal.value || !afterFrame.value)
+    return zh.value ? '生成可预览的提案后可应用。' : 'Generate a previewable proposal first.'
+  if (proposal.value.version !== props.editVersion)
+    return zh.value ? '页面已变化，请放弃并重新生成。' : 'The page changed. Discard this proposal and regenerate.'
+  if (frameError.value || props.busy)
+    return frameError.value || (zh.value ? '当前操作完成后可应用。' : 'Wait for the current operation to finish.')
+  if (draft.value?.removed.length && !removalAccepted.value)
     return zh.value ? '确认移除清单后可应用。' : 'Confirm the listed removals first.'
   return undefined
 })
+const undoReason = computed(() => lastApplied.value?.appliedVersion === props.editVersion && !props.busy
+  ? undefined
+  : (zh.value ? '页面已有其他修改，请通过设计历史撤销。' : 'The page has other edits. Use the design history to undo.'))
+
+function historyKey(id: string): string {
+  return `config-form.agent.history.v1:${id}`
+}
+function restoreHistory(): void {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(historyKey(projectId)) ?? '[]')
+    turns.value = Array.isArray(stored) ? stored.filter(turn => typeof turn?.prompt === 'string' && typeof turn.reply === 'string').slice(-32) : []
+  }
+  catch { turns.value = [] }
+}
+function saveHistory(): void {
+  try {
+    const completed = turns.value.filter(turn => turn.reply && !['working', 'draft'].includes(turn.state))
+    sessionStorage.setItem(historyKey(projectId), JSON.stringify(completed.slice(-32).map(({ id, prompt, target, reply, state, changes }) => ({
+      id,
+      prompt,
+      target,
+      reply,
+      state,
+      changes,
+    }))))
+  }
+  catch {
+    // The open conversation also works without session storage.
+  }
+}
+
+function revealLatest(): void {
+  void nextTick(() => {
+    if (thread.value)
+      thread.value.scrollTop = thread.value.scrollHeight
+  })
+}
 
 async function connect(): Promise<void> {
   connecting.value = true
   error.value = ''
-  status.value = undefined
   try {
     workspace.value = await discoverWorkspaceUrl()
-    if (workspace.value) {
-      status.value = await workspaceRequest<AssistantStatus>(
-        `${workspace.value}${WORKSPACE_API_PATH}/ai/status`,
-        {},
-        (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(5000) }),
-      )
-    }
+    status.value = workspace.value
+      ? await workspaceRequest<AssistantStatus>(`${workspace.value}${WORKSPACE_API_PATH}/ai/status`, {}, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(5000) }))
+      : undefined
   }
   catch {
-    error.value = zh.value ? '本地服务未连接。启动服务后重试。' : 'The local service is unreachable. Start it and retry.'
+    status.value = undefined
+    error.value = zh.value ? '本地服务未连接。启动后可重试。' : 'The local service is unreachable. Start it and retry.'
   }
   finally { connecting.value = false }
 }
 
-function discard(): void {
+function clearDraft(): void {
   proposal.value = undefined
   reviewOpen.value = false
   frames.value = []
   frameDocuments.value = []
   frameError.value = ''
-  readyFrames.value.clear()
   removalAccepted.value = false
+  emit('draft', undefined)
+}
+
+function discard(): void {
+  if (proposal.value)
+    proposal.value.turn.state = 'discarded'
+  clearDraft()
+  saveHistory()
+  focus()
 }
 
 function showReview(): void {
@@ -126,135 +201,253 @@ function closeReview(): void {
   emit('request')
 }
 
+async function readProposal(response: Response, turn: Turn): Promise<StudioEditProposal> {
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
+    const body = await response.json() as { data?: StudioEditProposal, error?: { message: string } }
+    if (body.data && response.ok)
+      return body.data
+    throw new Error(body.error?.message || (zh.value ? '本地服务返回了无效结果。' : 'The local service returned an invalid result.'))
+  }
+  if (!response.body)
+    throw new Error(zh.value ? '服务没有返回对话内容。' : 'The service did not return a conversation response.')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let result: StudioEditProposal | undefined
+  try {
+    while (true) {
+      const chunk = await reader.read()
+      pending += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
+      const lines = pending.split('\n')
+      pending = lines.pop() ?? ''
+      if (chunk.done && pending.trim())
+        lines.push(pending)
+      for (const line of lines) {
+        if (!line.trim())
+          continue
+        const event = JSON.parse(line) as StudioProposalEvent
+        if (event.type === 'error')
+          throw new Error(event.message)
+        if (event.type === 'progress' && event.stage === 'changes')
+          turn.changes = event.count
+        if (event.type === 'proposal')
+          result = event.data
+      }
+      if (chunk.done)
+        break
+    }
+  }
+  finally { reader.releaseLock() }
+  if (!result)
+    throw new Error(zh.value ? '对话中断，可以重新发送。' : 'The conversation was interrupted. Send the request again.')
+  return result
+}
+
 async function generate(): Promise<void> {
-  if (generateReason.value)
+  if (sendReason.value)
     return
-  discard()
-  error.value = ''
-  generating.value = true
-  const abort = new AbortController()
-  activeRequest = abort
+  const request = new AbortController()
+  activeRequest = request
+  const prompt = message.value.trim()
+  const history = turns.value.filter(turn => turn.reply && ['applied', 'discarded', 'done', 'reverted'].includes(turn.state))
+    .slice(-6)
+    .flatMap(turn => [
+      { role: 'user', content: turn.prompt.slice(0, 2500) },
+      { role: 'assistant', content: `[${turn.state}] ${turn.reply?.slice(0, 2500)}` },
+    ])
   const snapshot = { document: cloneWorkbenchJson(props.document) as ProjectDocument, version: props.editVersion }
   const target = { surfaceId: props.surfaceId, selectedIds: scope.value === 'selection' ? [...props.selectedIds] : [] }
-  requestedScope.value = target.selectedIds.length
-    ? targetNames.value.join(', ')
-    : (zh.value ? '当前页面' : 'Current page')
+  turns.value.push({ id: crypto.randomUUID(), prompt, target: contextLabel.value, state: 'working' })
+  const turn = turns.value.at(-1)!
+  message.value = ''
+  error.value = ''
+  revealLatest()
   try {
-    const next = await workspaceRequest<StudioEditProposal>(
-      `${workspace.value}${WORKSPACE_API_PATH}/ai/propose`,
-      { document: snapshot.document, ...target, message: message.value },
-      (url, init) => fetch(url, { ...init, signal: abort.signal }),
-    )
-    if (abort.signal.aborted)
+    const response = await fetch(`${workspace.value}${WORKSPACE_API_PATH}/ai/propose`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson', [WORKSPACE_REQUEST_HEADER]: '1' },
+      body: JSON.stringify({ ...target, document: snapshot.document, message: prompt, history, context: { mode: props.mode, breakpoint: props.breakpoint } }),
+      signal: request.signal,
+    })
+    const next = await readProposal(response, turn)
+    request.signal.throwIfAborted()
+    turn.reply = next.explanation
+    if (!next.operations.length) {
+      turn.state = 'done'
       return
-    if (next.operations.length > 0) {
-      const documents = [snapshot.document, next.document]
-      frames.value = documents.map((document, index) => prepareRevisionPreview({
-        document,
-        surfaceId: target.surfaceId,
-        repositoryRevision: snapshot.version + index,
-      }))
-      frameDocuments.value = documents
-      reviewOpen.value = true
     }
-    baseVersion.value = snapshot.version
-    proposal.value = next
+    const nextSurface = next.surfaceId || target.surfaceId
+    frames.value = [
+      prepareRevisionPreview({ document: snapshot.document, surfaceId: target.surfaceId, repositoryRevision: snapshot.version }),
+      prepareRevisionPreview({ document: next.document, surfaceId: nextSurface, repositoryRevision: snapshot.version + 1 }),
+    ]
+    frameDocuments.value = [snapshot.document, next.document]
+    proposal.value = { result: next, turn, version: snapshot.version, target: nextSurface }
+    turn.state = 'draft'
+    if (props.mode === 'edit')
+      reviewOpen.value = true
+    emit('draft', afterFrame.value)
   }
   catch (cause) {
-    if (!abort.signal.aborted)
-      error.value = (cause as Error).message
+    if (activeRequest !== request)
+      return
+    turn.state = request.signal.aborted ? 'stopped' : 'error'
+    turn.reply = request.signal.aborted
+      ? (zh.value ? '已停止。没有应用修改。' : 'Stopped. Changes were not applied.')
+      : (cause as Error).message
+    message.value ||= prompt
+    clearDraft()
   }
   finally {
-    activeRequest = undefined
-    generating.value = false
+    if (activeRequest === request) {
+      activeRequest = undefined
+      saveHistory()
+      revealLatest()
+    }
   }
 }
 
-function applyProposal(): void {
-  if (applyReason.value || !proposal.value || baseVersion.value === undefined)
+async function applyProposal(): Promise<void> {
+  const pending = proposal.value
+  if (!pending || applyReason.value)
     return
-  const reason = props.apply(proposal.value.operations, baseVersion.value)
-  if (reason)
+  const reason = props.apply(pending.result.operations, pending.version, pending.target)
+  if (reason) {
     error.value = reason
-  else
-    emit('close')
+    return
+  }
+  pending.turn.state = 'applied'
+  clearDraft()
+  await nextTick()
+  pending.turn.appliedVersion = props.editVersion
+  saveHistory()
+  focus()
 }
 
+function undoApplied(turn: Turn): void {
+  if (undoReason.value || !props.undo())
+    return
+  turn.state = 'reverted'
+  saveHistory()
+}
+
+function onComposerKeydown(event: Event): void {
+  if (!(event instanceof KeyboardEvent) || event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229)
+    return
+  event.preventDefault()
+  void generate()
+}
+
+function turnLabel(turn: Turn): string {
+  switch (turn.state) {
+    case 'working': return turn.changes
+      ? (zh.value ? `已验证 ${turn.changes} 项修改` : `${turn.changes} changes validated`)
+      : (zh.value ? '正在读取页面并处理要求…' : 'Reading the page and working on your request…')
+    case 'draft': return zh.value ? '待确认' : 'Awaiting review'
+    case 'applied': return zh.value ? '已应用' : 'Applied'
+    case 'discarded': return zh.value ? '已放弃' : 'Discarded'
+    case 'reverted': return zh.value ? '已撤销' : 'Undone'
+    case 'stopped': return zh.value ? '已停止' : 'Stopped'
+    case 'error': return zh.value ? '执行失败' : 'Unable to finish'
+    default: return ''
+  }
+}
+
+watch(() => props.document.id, (id) => {
+  activeRequest?.abort()
+  activeRequest = undefined
+  saveHistory()
+  clearDraft()
+  projectId = id
+  restoreHistory()
+  message.value = ''
+  error.value = ''
+})
+watch(() => props.surfaceId, () => {
+  activeRequest?.abort()
+  if (proposal.value)
+    discard()
+})
+watch(() => props.mode, (mode) => {
+  if (mode !== 'edit')
+    reviewOpen.value = false
+})
+watch(historyOpen, (open) => {
+  if (open)
+    revealLatest()
+})
 onMounted(() => {
+  restoreHistory()
   void connect()
-  void nextTick(() => input.value?.focus())
+  revealLatest()
 })
 onBeforeUnmount(() => activeRequest?.abort())
 </script>
 
 <template>
-  <aside class="studio-assistant" :aria-labelledby="headingId" @keydown.esc.stop="emit('close')">
+  <aside class="studio-assistant" :class="{ 'is-docked': full }" :aria-labelledby="headingId">
     <header class="studio-assistant__heading">
-      <Sparkles :size="16" aria-hidden="true" />
+      <span class="studio-assistant__mark"><Sparkles :size="15" aria-hidden="true" /></span>
       <h2 :id="headingId">
-        {{ zh ? 'AI 编辑' : 'AI edit' }}
+        Agent
       </h2>
-      <button type="button" class="studio-chrome-icon" :aria-label="zh ? '关闭 AI 编辑' : 'Close AI edit'" @click="emit('close')">
-        <X :size="17" aria-hidden="true" />
+      <button v-if="full" type="button" class="studio-agent-history" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
+        {{ zh ? '会话与进度' : 'Conversation and progress' }}
+        <ChevronDown :size="14" aria-hidden="true" />
+      </button>
+      <span class="studio-agent-status" :data-connected="Boolean(status?.configured)" role="status" :title="connectionText">
+        {{ generating ? (zh ? '执行中' : 'Working') : connectionText }}
+      </span>
+      <button v-if="!full" type="button" class="studio-chrome-icon" :aria-label="zh ? '收起 Agent' : 'Collapse Agent'" @click="emit('close')">
+        <X :size="16" aria-hidden="true" />
       </button>
     </header>
-    <div class="studio-assistant__body">
-      <p v-if="connecting" role="status" class="studio-assistant__connection">
-        {{ zh ? '正在连接本地服务…' : 'Connecting to the local service…' }}
-      </p>
-      <p v-else-if="!workspace" class="studio-assistant__connection">
-        {{ zh ? '从已配置模型的 ConfigForm 本地工作区打开设计器，便可使用 AI 编辑。' : 'Open the designer from a local ConfigForm workspace with a configured model to edit with AI.' }}
-      </p>
-      <p v-else-if="!status?.configured" class="studio-assistant__connection">
-        {{ zh ? '配置本地工作区的模型后重新连接。' : 'Configure a model in the local workspace, then reconnect.' }}
-      </p>
-      <ElButton v-if="workspace && !connecting && !status?.configured" native-type="button" @click="connect">
-        {{ zh ? '重新连接' : 'Reconnect' }}
-      </ElButton>
-      <ElAlert v-if="error || frameError" :title="error || frameError" type="error" :closable="false" role="alert" />
-      <form class="studio-assistant__request" @submit.prevent="generate">
-        <label class="studio-assistant__scope">
-          <span>{{ zh ? '修改范围' : 'Edit target' }}</span>
-          <ElSelect v-if="targetNames.length" v-model="scope" :aria-label="zh ? '修改范围' : 'Edit target'">
-            <ElOption value="selection" :label="(zh ? '所选组件 · ' : 'Selection · ') + targetNames.join(', ')" />
-            <ElOption value="page" :label="zh ? '当前页面' : 'Current page'" />
-          </ElSelect>
-          <span v-else class="studio-assistant__target">{{ zh ? '当前页面' : 'Current page' }}</span>
-        </label>
-        <label>
-          <span>{{ zh ? '修改要求' : 'Describe the change' }}</span>
-          <ElInput ref="input" v-model="message" type="textarea" :rows="4" maxlength="8000" :aria-label="zh ? '修改要求' : 'Describe the change'" :placeholder="zh ? '例如，把所选按钮加宽到 160px' : 'For example, make the selected button 160 px wide'" />
-        </label>
-        <div class="studio-assistant__actions">
-          <ElButton v-if="generating" native-type="button" @click="activeRequest?.abort()">
-            {{ zh ? '停止生成' : 'Stop' }}
-          </ElButton>
-          <ControlHint v-else :reason="generateReason">
-            <ElButton type="primary" native-type="submit" :disabled="Boolean(generateReason)">
-              <Sparkles :size="15" aria-hidden="true" /> {{ zh ? '生成修改预览' : 'Generate proposal' }}
-            </ElButton>
-          </ControlHint>
-          <span v-if="generating" role="status">{{ zh ? '正在生成提议…' : 'Generating proposal…' }}</span>
+
+    <div v-show="!full || historyOpen" ref="thread" class="studio-agent-thread" role="log" :aria-label="zh ? 'Agent 对话记录' : 'Agent conversation'" aria-live="polite">
+      <div v-if="!turns.length" class="studio-agent-empty">
+        <h3>{{ zh ? '想设计什么？' : 'What are we designing?' }}</h3>
+        <p>{{ zh ? '描述页面、布局或交互。选中组件后，可继续调整细节。' : 'Describe a page, a layout or an interaction. Select a component to work on the details.' }}</p>
+        <button type="button" @click="message = zh ? '帮我生成一个现代化的 CRM 客户管理页面。' : 'Design a modern CRM page for managing customers.'; focus()">
+          {{ zh ? '生成客户管理页' : 'Design a customer management page' }}
+        </button>
+      </div>
+      <article v-for="turn in turns" :key="turn.id" class="studio-agent-turn">
+        <div class="studio-agent-user">
+          <small>{{ turn.target }}</small>
+          <p>{{ turn.prompt }}</p>
         </div>
-      </form>
-      <section v-if="proposal" class="studio-assistant__result">
-        <h3>{{ zh ? '修改提议' : 'Proposal' }}</h3>
-        <p class="studio-assistant__target">
-          {{ requestedScope }}
-        </p>
-        <p v-if="proposal.explanation" role="status">
-          {{ proposal.explanation }}
-        </p>
-        <p v-if="!proposal.operations.length">
-          {{ zh ? '本轮没有产生可应用的修改。' : 'This request produced no changes.' }}
-        </p>
-        <ElButton v-if="frames.length" native-type="button" @click="showReview">
-          <Columns2 :size="15" aria-hidden="true" /> {{ zh ? '查看前后预览' : 'Review before and after' }}
-        </ElButton>
-        <div v-if="proposal.removed.length" class="studio-assistant__removals">
+        <div class="studio-agent-reply">
+          <span v-if="turnLabel(turn)" class="studio-agent-step" :data-state="turn.state">{{ turnLabel(turn) }}</span>
+          <p v-if="turn.reply">
+            {{ turn.reply }}
+          </p>
+          <small v-if="turn.changes && turn.state !== 'working'" class="studio-agent-step">
+            {{ zh ? `已验证 ${turn.changes} 项修改` : `${turn.changes} changes validated` }}
+          </small>
+          <ControlHint v-if="turn === lastApplied" :reason="undoReason">
+            <button type="button" class="studio-agent-text-action" :disabled="Boolean(undoReason)" @click="undoApplied(turn)">
+              {{ zh ? '撤销这次修改' : 'Undo this change' }}
+            </button>
+          </ControlHint>
+        </div>
+      </article>
+    </div>
+
+    <footer class="studio-agent-footer">
+      <p v-if="error || frameError" class="studio-agent-error" role="alert">
+        {{ error || frameError }}
+      </p>
+      <p v-if="!connecting && !status?.configured" class="studio-agent-helper">
+        {{ zh ? '从配置了模型的本地工作区打开此页面，即可发送。' : 'Open this page from a local workspace with a configured model to send messages.' }}
+        <button type="button" class="studio-agent-text-action" @click="connect">
+          {{ zh ? '重新连接' : 'Reconnect' }}
+        </button>
+      </p>
+      <section v-if="proposal" class="studio-agent-proposal" :aria-label="zh ? '待确认修改' : 'Pending proposal'">
+        <div v-if="draft?.removed.length" class="studio-assistant__removals">
           <strong>{{ zh ? '拟移除的内容' : 'Proposed removals' }}</strong>
           <ul>
-            <li v-for="(item, index) in proposal.removed" :key="index">
+            <li v-for="(item, index) in draft.removed" :key="index">
               {{ item }}
             </li>
           </ul>
@@ -262,22 +455,53 @@ onBeforeUnmount(() => activeRequest?.abort())
             {{ zh ? '确认移除上述内容' : 'Confirm these removals' }}
           </ElCheckbox>
         </div>
+        <div class="studio-agent-proposal__actions">
+          <button v-if="!full" type="button" class="studio-agent-text-action" @click="showReview">
+            <Columns2 :size="14" aria-hidden="true" />{{ zh ? '前后对照' : 'Review changes' }}
+          </button>
+          <ElButton native-type="button" size="small" @click="discard">
+            {{ zh ? '放弃' : 'Discard' }}
+          </ElButton>
+          <ControlHint :reason="applyReason">
+            <ElButton type="primary" size="small" native-type="button" :disabled="Boolean(applyReason)" @click="applyProposal">
+              {{ zh ? '应用修改' : 'Apply changes' }}
+            </ElButton>
+          </ControlHint>
+        </div>
       </section>
-    </div>
-    <footer v-if="frames.length" class="studio-assistant__actions studio-assistant__footer">
-      <ElButton native-type="button" @click="discard">
-        {{ zh ? '放弃提议' : 'Discard proposal' }}
-      </ElButton>
-      <ControlHint :reason="applyReason">
-        <ElButton native-type="button" type="primary" :disabled="Boolean(applyReason)" @click="applyProposal">
-          {{ zh ? '应用修改' : 'Apply changes' }}
-        </ElButton>
-      </ControlHint>
+      <form class="studio-agent-composer" @submit.prevent="generate">
+        <ElInput
+          ref="input"
+          v-model="message"
+          type="textarea"
+          :aria-label="zh ? '告诉 Agent 要修改什么' : 'Message Agent'"
+          :placeholder="zh ? '继续告诉 Agent 你想怎么改…' : 'Tell Agent what to change…'"
+          :rows="2"
+          maxlength="8000"
+          resize="vertical"
+          @keydown="onComposerKeydown"
+        />
+        <div class="studio-agent-composer__controls">
+          <ElSelect v-if="targetNames.length" v-model="scope" class="studio-agent-scope" size="small" :aria-label="zh ? '附加上下文' : 'Attached context'">
+            <ElOption value="selection" :label="(zh ? '选中 · ' : 'Selection · ') + targetNames.join(', ')" />
+            <ElOption value="page" :label="(zh ? '页面 · ' : 'Page · ') + currentPageName" />
+          </ElSelect>
+          <span v-else class="studio-agent-context" :title="currentPageName">{{ currentPageName }}</span>
+          <button v-if="generating" type="button" class="studio-agent-send" :aria-label="zh ? '停止' : 'Stop'" :title="zh ? '停止' : 'Stop'" @click="activeRequest?.abort()">
+            <Square :size="15" aria-hidden="true" />
+          </button>
+          <ControlHint v-else :reason="sendReason">
+            <button type="submit" class="studio-agent-send" :disabled="Boolean(sendReason)" :aria-label="zh ? '发送' : 'Send'" :title="zh ? '发送' : 'Send'">
+              <Send :size="15" aria-hidden="true" />
+            </button>
+          </ControlHint>
+        </div>
+      </form>
     </footer>
   </aside>
 
   <Teleport v-if="props.reviewTarget && frames.length" :to="props.reviewTarget">
-    <section v-show="reviewOpen" class="studio-assistant-review" :data-open="reviewOpen" :aria-label="zh ? 'AI 修改预览' : 'AI proposal preview'" @keydown.esc.stop="closeReview">
+    <section v-show="reviewOpen" class="studio-assistant-review" :data-open="reviewOpen" :aria-label="zh ? 'AI 修改预览' : 'Proposal comparison'" @keydown.esc.stop="closeReview">
       <header class="studio-assistant-review__heading">
         <h2>{{ zh ? '前后对照' : 'Before and after' }}</h2>
         <label class="studio-assistant__device">
@@ -288,7 +512,7 @@ onBeforeUnmount(() => activeRequest?.abort())
           </ElSelect>
         </label>
         <ElButton native-type="button" @click="closeReview">
-          <ArrowLeft :size="15" aria-hidden="true" /> {{ zh ? '返回 AI 编辑' : 'Back to AI edit' }}
+          <ArrowLeft :size="15" aria-hidden="true" /> {{ zh ? '返回 Agent' : 'Back to Agent' }}
         </ElButton>
       </header>
       <div class="studio-assistant__compare" :class="{ 'is-phone': device === 'mobile' }">
@@ -303,7 +527,6 @@ onBeforeUnmount(() => activeRequest?.abort())
             :session="frame.session"
             :session-id="frame.sessionId"
             :title="index === 0 ? (zh ? '修改前预览' : 'Before preview') : (zh ? '修改后预览' : 'After preview')"
-            @mounted="readyFrames.add(frame.revision)"
             @error="frameError = $event.message"
           />
         </section>
@@ -323,6 +546,10 @@ onBeforeUnmount(() => activeRequest?.abort())
   background: var(--wb-surface);
 }
 
+.studio-assistant.is-docked {
+  grid-template-rows: auto minmax(0, auto) auto;
+}
+
 .studio-assistant :is(h2, h3, p),
 .studio-assistant-review :is(h2, h3) {
   @apply m-0;
@@ -331,110 +558,245 @@ onBeforeUnmount(() => activeRequest?.abort())
 .studio-assistant__heading,
 .studio-assistant-review__heading {
   display: flex;
-  min-height: 44px;
-  @apply py-0 px-3;
+  min-width: 0;
+  min-height: 43px;
+  @apply gap-2 py-0 px-3;
   align-items: center;
-  @apply gap-2;
   border-bottom: 1px solid var(--wb-separator);
   background: var(--wb-surface);
 }
 
-.studio-assistant__heading :is(h2, svg),
-.studio-assistant-review__heading h2 {
-  color: var(--wb-text-strong);
+.studio-assistant__mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--wb-accent-text);
+  background: var(--wb-accent-soft);
 }
 
 .studio-assistant__heading h2,
 .studio-assistant-review__heading h2,
-.studio-assistant h3 {
+.studio-agent-empty h3 {
+  color: var(--wb-text-strong);
   font-size: 13px;
   font-weight: 650;
 }
 
-.studio-assistant__heading button {
+.studio-agent-status {
   @apply ms-auto;
+  overflow: hidden;
+  color: var(--wb-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.studio-assistant__body {
-  display: grid;
-  align-content: start;
-  @apply gap-4;
+.studio-agent-status[data-connected='true'] { color: var(--wb-positive); }
+
+.studio-agent-thread {
+  min-height: 0;
   @apply py-4 px-3;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
-.studio-assistant__connection {
-  @apply p-3;
+.studio-assistant.is-docked .studio-agent-thread {
+  width: min(100%, 820px);
+  max-height: 28dvh;
+  @apply mx-auto;
+}
+
+.studio-agent-empty {
+  display: grid;
+  @apply gap-3 p-2;
   color: var(--wb-muted);
-  background: var(--wb-elevated);
-  border-inline-start: 2px solid var(--wb-control-border);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
 }
 
-.studio-assistant__request,
-.studio-assistant__request label,
-.studio-assistant__result {
+.studio-agent-empty h3 { font-size: 16px; }
+
+.studio-agent-empty button {
+  width: fit-content;
+  @apply py-1 px-2;
+  border: 1px solid var(--wb-separator);
+  border-radius: 5px;
+  color: var(--wb-accent-text);
+  background: var(--wb-elevated);
+  cursor: pointer;
+}
+
+.studio-agent-turn {
   display: grid;
-  @apply gap-2;
   min-width: 0;
+  @apply gap-2 mb-4;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
-.studio-assistant__request > label > span:first-child,
-.studio-assistant__device span {
+.studio-agent-turn p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.studio-agent-user {
+  @apply py-2 px-3;
+  border: 1px solid var(--wb-separator);
+  border-radius: 6px;
+  background: var(--wb-control-bg);
+}
+
+.studio-agent-user small,
+.studio-agent-step {
   color: var(--wb-muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
 }
 
-.studio-assistant__result {
+.studio-agent-reply {
+  display: grid;
+  @apply gap-1 ps-3;
+  border-inline-start: 2px solid var(--wb-accent-line);
+}
+
+.studio-agent-step[data-state='applied'] { color: var(--wb-positive); }
+.studio-agent-step[data-state='error'] { color: var(--wb-danger); }
+
+.studio-agent-footer {
+  display: grid;
+  min-width: 0;
+  @apply gap-2 p-3;
   border-top: 1px solid var(--wb-separator);
-  @apply pt-3;
 }
 
-.studio-assistant__result > p {
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+.studio-assistant.is-docked .studio-agent-footer {
+  width: min(100%, 820px);
+  @apply mx-auto;
+  border: 0;
 }
 
-.studio-assistant__target {
+@media (max-width: 480px) {
+  .studio-assistant.is-docked .studio-agent-footer { @apply p-2; }
+}
+
+.studio-agent-helper,
+.studio-agent-error {
   color: var(--wb-muted);
   font-size: 12px;
-  overflow-wrap: anywhere;
+  line-height: 1.5;
 }
 
-.studio-assistant__actions,
+.studio-agent-error { color: var(--wb-danger); }
+
+.studio-agent-history,
+.studio-agent-text-action {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 28px;
+  @apply gap-1 py-0 px-1;
+  align-items: center;
+  border: 0;
+  color: var(--wb-accent-text);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.studio-agent-history[aria-expanded='true'] svg { transform: rotate(180deg); }
+.studio-agent-text-action:disabled { color: var(--wb-disabled); cursor: default; }
+
+.studio-agent-composer {
+  display: grid;
+  @apply gap-1 p-2;
+  border: 1px solid var(--wb-control-border);
+  border-radius: 8px;
+  background: var(--wb-surface-raised);
+}
+
+.studio-agent-composer:focus-within { border-color: var(--wb-accent); }
+
+.studio-agent-composer :deep(.el-textarea__inner) {
+  min-width: 0;
+  max-height: 18dvh;
+  width: 100%;
+  @apply p-1;
+  border: 0;
+  color: var(--wb-text);
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.studio-agent-composer :deep(.el-textarea__inner:is(:focus, :hover)) { box-shadow: none; }
+.studio-agent-composer :deep(.el-textarea__inner::placeholder) { color: var(--wb-muted); }
+
+.studio-agent-composer__controls,
+.studio-agent-proposal__actions,
 .studio-assistant__device {
   display: flex;
+  min-width: 0;
+  @apply gap-2;
   align-items: center;
+  justify-content: space-between;
+}
+
+.studio-agent-scope { width: min(100%, 230px); min-width: 0; }
+
+.studio-agent-context {
+  overflow: hidden;
+  @apply py-1 px-2;
+  color: var(--wb-muted);
+  background: var(--wb-control-bg);
+  border-radius: 4px;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-agent-send {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  color: var(--wb-action-text);
+  background: var(--wb-action-bg);
+  cursor: pointer;
+}
+
+.studio-agent-send:disabled {
+  color: var(--wb-disabled);
+  background: var(--wb-control-bg);
+  cursor: default;
+}
+
+.studio-agent-proposal { display: grid; @apply gap-2; }
+
+.studio-agent-proposal__actions {
   flex-wrap: wrap;
-  @apply gap-2;
-}
-
-.studio-assistant :deep(.el-button > span),
-.studio-assistant-review :deep(.el-button > span) {
-  @apply gap-2;
-}
-
-.studio-assistant__footer {
   justify-content: flex-end;
-  @apply py-2 px-3;
-  border-top: 1px solid var(--wb-separator);
 }
+
+.studio-agent-proposal__actions .el-button { @apply m-0; }
 
 .studio-assistant__removals {
   @apply p-2;
   border-inline-start: 2px solid var(--wb-warning);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
-.studio-assistant__removals ul {
-  @apply my-2;
-  @apply ps-4;
-}
+.studio-assistant__removals ul { @apply my-2 ps-4; }
 
 .studio-assistant-review {
+
   display: grid;
   height: 100%;
   min-height: 0;
@@ -450,6 +812,8 @@ onBeforeUnmount(() => activeRequest?.abort())
 
 .studio-assistant__device {
   @apply ms-auto;
+  color: var(--wb-muted);
+  font-size: 12px;
 }
 
 .studio-assistant__device .el-select {

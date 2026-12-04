@@ -10,6 +10,7 @@ import type {
   ReadonlyProjectDocument,
 } from '@moluoxixi/config-form-model'
 import type { StudioLibraryId } from '@moluoxixi/config-form-studio'
+import type { ProjectSurfaceAction } from '../../project'
 
 export type StudioLeftView = 'components' | 'data' | 'history' | 'layers' | 'pages' | 'theme'
 export type StudioLayerAction = 'indent' | 'moveAfter' | 'moveBefore' | 'outdent'
@@ -51,5 +52,6 @@ export interface StudioLeftPanelEmits {
   'moveLayer': [nodeId: string, referenceId: string, position: 'after' | 'before']
   'selectLayer': [nodeId: string, mode: DesignerSelectionMode]
   'selectSurface': [surfaceId: string]
+  'surfaceAction': [action: ProjectSurfaceAction]
   'update:activeView': [view: StudioLeftView]
 }

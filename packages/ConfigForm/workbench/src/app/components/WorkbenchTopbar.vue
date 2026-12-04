@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { WorkbenchTopbarEmits, WorkbenchTopbarProps } from '../types'
 import {
+  ArrowLeftRight,
   BookmarkPlus,
   ChevronDown,
   Code2,
@@ -190,17 +191,33 @@ function handleSaveMenuVisibility(visible: boolean): void {
     <div class="topbar-actions">
       <WorkbenchCommandHint
         v-if="props.currentSurface"
-        :label="locale.locale === 'zh-CN' ? '用自然语言编辑所选组件或当前页面' : 'Edit the selection or page with AI'"
+        :label="locale.locale === 'zh-CN' ? '打开 Agent 对话' : 'Focus the Agent conversation'"
       >
         <button
           type="button"
           class="studio-assistant-trigger"
           data-studio-assistant-trigger
           :aria-pressed="Boolean(props.assistantOpen)"
-          :aria-label="locale.locale === 'zh-CN' ? 'AI 编辑' : 'AI edit'"
+          :aria-label="locale.locale === 'zh-CN' ? '打开 Agent' : 'Open Agent'"
           @click="emit('openAssistant')"
         >
-          <Sparkles :size="15" aria-hidden="true" /><span class="topbar-command-label">AI</span>
+          <Sparkles :size="15" aria-hidden="true" /><span class="topbar-command-label">Agent</span>
+        </button>
+      </WorkbenchCommandHint>
+      <WorkbenchCommandHint
+        v-if="props.currentSurface && props.assistantSide"
+        :label="props.assistantSide === 'right'
+          ? (locale.locale === 'zh-CN' ? '将 Agent 移到左侧' : 'Move Agent to the left')
+          : (locale.locale === 'zh-CN' ? '将 Agent 移到右侧' : 'Move Agent to the right')"
+      >
+        <button
+          type="button"
+          class="studio-swap-panels"
+          :aria-label="locale.locale === 'zh-CN' ? '交换 Agent 与资源面板' : 'Swap Agent and resources'"
+          :aria-pressed="props.assistantSide === 'left'"
+          @click="emit('swapAssistant')"
+        >
+          <ArrowLeftRight :size="15" aria-hidden="true" />
         </button>
       </WorkbenchCommandHint>
       <WorkbenchCommandHint v-if="props.project" :label="locale.locale === 'zh-CN' ? '搜索并执行工作区操作' : 'Search and run workspace commands'" shortcut="Ctrl / ⌘ K">

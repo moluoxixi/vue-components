@@ -30,4 +30,10 @@ export interface StudioEditProposal {
   operations: ProjectOperation[]
   explanation: string
   removed: string[]
+  surfaceId?: string
 }
+
+export type StudioProposalEvent
+  = { type: 'progress', stage: 'context' | 'changes', count?: number }
+    | { type: 'proposal', data: StudioEditProposal }
+    | { type: 'error', message: string }

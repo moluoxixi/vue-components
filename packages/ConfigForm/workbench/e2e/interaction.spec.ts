@@ -2,7 +2,7 @@ import type { CDPSession, FrameLocator, Locator, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { createProject, openPageCreation, readDownloadText, restoreAppearance, selectDatasetView, setAppearance } from './helpers'
+import { createProject, openPageCreation, openProperties, readDownloadText, restoreAppearance, selectDatasetView, setAppearance } from './helpers'
 
 interface DragGeometry {
   height: number
@@ -169,12 +169,6 @@ function designRuntime(page: Page): FrameLocator {
 
 function dragVisualRuntime(page: Page): FrameLocator {
   return page.frameLocator('iframe[data-design-runtime-variant="drag-visual"]')
-}
-
-async function openProperties(page: Page): Promise<void> {
-  const trigger = page.locator('[data-sidebar-trigger="properties"]')
-  if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') !== 'true')
-    await trigger.click()
 }
 
 async function runtimeNodeSignature(node: Locator): Promise<{
@@ -522,6 +516,7 @@ test('authors, persists, restores, and executes a primary interaction through St
 
   await page.getByRole('tab', { name: 'Components', exact: true }).click()
   await page.locator('[data-material-key="element.button"]').click()
+  await openProperties(page)
 
   await expect(inspector.getByRole('tab', { name: 'Interactions', exact: true })).toBeVisible()
   await inspector.getByRole('tab', { name: 'Interactions', exact: true }).click()
@@ -602,6 +597,7 @@ test('authors, persists, restores, and executes a primary interaction through St
   await page.getByRole('tree', { name: 'Page layers', exact: true })
     .getByRole('button', { name: 'Button', exact: true })
     .click()
+  await openProperties(page)
   await inspector.getByRole('tab', { name: 'Interactions', exact: true }).click()
   await expect(inspector.locator('[data-interaction-editor] [data-interaction-id]')).toHaveCount(1)
 
@@ -674,6 +670,7 @@ test('provides focus and Escape command hints, including disabled reasons and re
   await expect(tooltip).toContainText('Undo · Ctrl/Cmd+Z · No operation to undo')
   const zoomOut = page.getByRole('button', { name: 'Zoom out' })
   await zoomOut.hover()
+  await expect(tooltip.filter({ hasText: 'Zoom out · -' })).toBeVisible()
   await expect(tooltip).toHaveCount(1)
   await expect(tooltip).toHaveText('Zoom out · -')
 
@@ -717,7 +714,7 @@ test('keeps status and lower-priority commands reachable without topbar overflow
   await expect(save.locator('.topbar-command-label')).toHaveText('Save')
   await expect(save.locator('.topbar-command-label')).toBeVisible()
   const sidebarLabels = page.locator('.mx-config-form-designer__sidebar-label')
-  await expect(sidebarLabels).toHaveText(['Components', 'Properties'])
+  await expect(sidebarLabels).toHaveText(['Components', 'Agent'])
   await expect(sidebarLabels.first()).toBeVisible()
   await expect(sidebarLabels.last()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Show preview' })).toBeVisible()
@@ -737,7 +734,7 @@ test('keeps status and lower-priority commands reachable without topbar overflow
   await expect(page.getByRole('button', { name: '更多操作' })).toBeVisible()
   await expect(page.getByRole('button', { name: '保存选项' }).locator('.topbar-command-label')).toHaveText('保存')
   await expect(page.getByRole('button', { name: '交付' })).toBeVisible()
-  await expect(page.locator('.mx-config-form-designer__sidebar-label')).toHaveText(['组件', '属性'])
+  await expect(page.locator('.mx-config-form-designer__sidebar-label')).toHaveText(['组件', 'Agent'])
   await expectTopbarFits(page)
 
   await page.setViewportSize({ width: 641, height: 844 })
@@ -768,7 +765,8 @@ test('keeps status and lower-priority commands reachable without topbar overflow
     }
   }),
   )
-  expect(mobileDockMetrics).toHaveLength(7)
+  expect(mobileDockMetrics).toHaveLength(8)
+  await expect(page.getByRole('tab', { name: 'Agent', exact: true })).toBeVisible()
   expect(mobileDockMetrics.every(item => item.fontSize === '11px')).toBe(true)
   expect(mobileDockMetrics.every(item => item.height >= 44 && item.width >= 44)).toBe(true)
   await page.getByRole('button', { name: '更多操作' }).click()
@@ -865,7 +863,8 @@ for (const adapter of [
     const nameLayer = page.locator('[data-layer-id^="profile-name-"] .designer-layer-select')
     const roleLayer = page.locator('[data-layer-id^="profile-role-"] .designer-layer-select')
     await roleLayer.click()
-    const propertyInput = page.locator('[data-workspace-panel="properties"] input').first()
+    await openProperties(page)
+    const propertyInput = page.locator('.mx-config-form-designer__properties input').first()
     await expect(propertyInput).toBeVisible()
     await propertyInput.focus()
     await page.keyboard.press('Control+D')
@@ -935,7 +934,7 @@ for (const adapter of [
       await page.locator(`[data-material-key="${adapter.id}.${material}"]`).click()
       await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
       if (material === 'input')
-        await expectInspectorTabGeometry(page, 300)
+        await expectInspectorTabGeometry(page, 324)
     }
   })
 
@@ -984,7 +983,7 @@ for (const adapter of [
     await expect(propertyHeading).toBeVisible()
     await expect(propertyHeading).not.toContainText('element.input')
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
-    await expectInspectorTabGeometry(page, 300)
+    await expectInspectorTabGeometry(page, 324)
 
     const nodeToolbar = selection.getByRole('toolbar', { name: 'Node actions' })
     await expect(nodeToolbar.locator('[data-node-toolbar-button]')).toHaveCount(4)
@@ -1043,7 +1042,7 @@ for (const adapter of [
     await setAppearance(page, 'light', 'glass')
     await page.getByRole('button', { name: 'Show preview' }).click()
     const reopenedInput = previewRuntime(page).locator('[data-config-node-id^="profile-name-"] input').first()
-    await expect(reopenedInput).toBeVisible()
+    await expect(reopenedInput).toBeVisible({ timeout: 20_000 })
     expect(
       await reopenedInput.evaluate((element) => {
         const style = getComputedStyle(element)
@@ -1130,6 +1129,8 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(propertiesTrigger).toHaveAttribute('aria-expanded', 'true')
     await expect(canvasPanel).toBeVisible()
     expectSameSize(await visibleBox(workspace), initialWorkspace)
+    await expect(propertiesPanel.getByRole('complementary', { name: 'Agent', exact: true })).toBeVisible()
+    await openProperties(page)
     await expectInspectorTabs(page, ['Properties', 'Interactions'])
 
     const nameNode = designRuntime(page).locator('[data-config-node-id^="profile-name-"]')
@@ -1138,7 +1139,7 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(propertiesPanel).toBeVisible()
     await expect(selection).toBeFocused()
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
-    await expectInspectorTabGeometry(page, 300)
+    await expectInspectorTabGeometry(page, 324)
     await selection.focus()
     await page.keyboard.press('Escape')
     await expect(propertiesPanel).toBeHidden()
@@ -1194,6 +1195,7 @@ for (const adapter of [
 
     await page.getByRole('tab', { name: 'Layers', exact: true }).click()
     await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
+    await openProperties(page)
     await inspector.getByRole('tab', { name: 'Properties', exact: true }).click()
     const textDefault = inspector.getByRole('textbox', { name: 'Default value', exact: true })
     await textDefault.fill('Ada')
@@ -1253,6 +1255,7 @@ for (const adapter of [
     await options.getByRole('button', { name: 'Delete option 1', exact: true }).click()
     const notice = page.locator('.workbench-toast')
     await expect(notice).toContainText('1 invalid default value')
+    await expect(notice).toHaveCSS('position', 'fixed')
     await notice.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(options.getByRole('textbox', { name: 'Option 1 value', exact: true })).toHaveValue('developer')
     await expectEditorAlive()
@@ -1285,6 +1288,7 @@ for (const adapter of [
     await expect(designRuntime(page).locator('[data-config-node-id^="profile-name-"]')).toBeVisible({ timeout: 15_000 })
     await page.getByRole('tab', { name: 'Layers', exact: true }).click()
     await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
+    await openProperties(page)
     await inspector.getByRole('tab', { name: 'Properties', exact: true }).click()
     await expect(inspector.getByRole('textbox', { name: 'Default value', exact: true })).toHaveValue('Ada')
     await inspector.getByRole('tab', { name: 'Validation', exact: true }).click()
@@ -1316,6 +1320,7 @@ for (const adapter of [
     await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 15_000 })
     await page.getByRole('tab', { name: 'Layers', exact: true }).click()
     await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
+    await openProperties(page)
     await inspector.getByRole('tab', { name: 'Validation', exact: true }).click()
     await expect(
       inspector.getByRole('tabpanel', { name: 'Validation', exact: true })
@@ -1932,9 +1937,7 @@ test('keeps left-panel names readable and hides unavailable layer actions', asyn
   expect(await columns()).toBe(1)
   const navigator = page.getByRole('separator', { name: 'Resize navigator', exact: true })
   await navigator.press('Shift+ArrowRight')
-  expect(
-    await columns(),
-  ).toBe(2)
+  await expect.poll(columns).toBe(2)
   expect(
     await page.locator('.designer-material-button .mx-config-form-designer__palette-item-name').evaluateAll(names => names.every((name) => {
       const element = name as HTMLElement

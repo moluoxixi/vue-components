@@ -14,6 +14,8 @@ export type PreviewViewport = 'desktop' | 'mobile' | 'tablet'
 export interface PreviewWorkspaceProps {
   adapter?: WorkbenchAdapterId
   compilation?: ProjectCompilation
+  draft?: boolean
+  full?: boolean
   locale?: DesignerLocaleOptions
   namespace?: string
   open: boolean
@@ -33,5 +35,6 @@ export interface PreviewWorkspaceEmits {
   'mounted': [event: ExperienceRuntimeHostIdentityEvent]
   'ready': [event: ExperienceRuntimeHostIdentityEvent]
   'session': [event: ExperienceRuntimeSessionEvent]
+  'toggleFullscreen': []
   'update:viewport': [viewport: PreviewViewport]
 }
