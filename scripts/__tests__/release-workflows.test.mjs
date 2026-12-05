@@ -35,9 +35,10 @@ describe('release workflow topology', () => {
   })
 
   it('runs core browser suites for pull requests, main, and nightly with diagnostics', () => {
+    const workflow = parse(ciWorkflow)
     expect(ciWorkflow).toContain('cron: \'0 18 * * *\'')
-    expect(parse(ciWorkflow).on.push).toEqual({ branches: ['**'] })
-    expect(parse(ciWorkflow).concurrency.group).toContain('github.event_name')
+    expect(workflow.on.push).toEqual({ branches: ['**'] })
+    expect(workflow.concurrency.group).toContain('github.event_name')
     expect(ciWorkflow).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/)
     expect(ciWorkflow).toContain('name: Browser tests')
     const playwrightImage = ciWorkflow.match(/mcr\.microsoft\.com\/playwright:v([^@]+)-noble@sha256:([a-f0-9]{64})/)
@@ -45,7 +46,7 @@ describe('release workflow topology', () => {
     expect(playwrightImage?.[2]).toBe('83192064c7510f7ee73dd63dc5f22a5e01a92c81a2e6a9c715d9e3fe55471fd9')
     expect(pnpmLockfile).toContain(`'@playwright/test@${playwrightImage?.[1]}':`)
     expect(ciWorkflow).toContain('options: --ipc=host')
-    expect(ciWorkflow).toContain('timeout-minutes: 30')
+    expect(workflow.jobs.browser['timeout-minutes']).toBe(40)
     expect(ciWorkflow).not.toContain('playwright install --with-deps chromium')
     expect(ciWorkflow).toContain('pnpm test:pack:browser')
     expect(ciWorkflow).toContain('pnpm -C packages/ConfigForm/playground test:e2e')

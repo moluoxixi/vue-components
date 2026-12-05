@@ -601,13 +601,16 @@ for (const visualCase of visualCases) {
       await expectCompactResponsiveFieldsReadable(page)
     if (locale === 'zh')
       await runWorkspaceAction(page, 'Switch to Chinese')
+    await expect(page.locator('html')).toHaveAttribute('lang', locale === 'zh' ? 'zh-CN' : 'en-US')
     await page.keyboard.press('Escape')
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.locator('.workbench-layout').hover({ position: { x: 2, y: 2 } })
     await expect(page.locator('.workbench-command-tooltip:visible')).toHaveCount(0)
     await expect(page.locator('iframe[data-design-runtime-variant="canvas"]')).toBeVisible()
-    const cameraControl = width <= 680 ? /^(?:Device size|设备尺寸)$/u : /^(?:Zoom|缩放)$/u
-    await expect(page.getByRole('button', { name: cameraControl })).toBeVisible()
+    const cameraControl = locale === 'zh'
+      ? (width <= 680 ? '设备尺寸' : '缩放')
+      : (width <= 680 ? 'Device size' : 'Zoom')
+    await expect(page.getByRole('button', { name: cameraControl, exact: true })).toBeVisible()
     await expectTopbarFits(page)
     await expectVisibleWorkspacePanelsDoNotOverlap(page)
     await expect(page.locator('.workbench-app')).toHaveScreenshot(

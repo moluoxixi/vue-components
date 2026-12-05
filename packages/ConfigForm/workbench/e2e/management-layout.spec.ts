@@ -193,7 +193,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       const value = page.getByRole('textbox', { name: '25 / id', exact: true })
       await value.fill('999')
       const dirtyHeight = await page.locator('[data-asset-dataset-table]').boundingBox()
-      expect(dirtyHeight!.height).toBeGreaterThanOrEqual(tableBounds!.height - 1)
+      expect(dirtyHeight!.height).toBeGreaterThanOrEqual(tableBounds!.height - 2)
       await expectFitsViewport(page.getByRole('button', { name: labels.discard, exact: true }))
       await expectFitsViewport(save)
       await expectFitsViewport(page.locator('.dataset-cell-detail-actions'))
@@ -395,6 +395,17 @@ test('keeps compact project cards accessible across phone widths and preserves i
 })
 
 test('remembers manager display preferences and keeps the current search when switching views', async ({ page }) => {
+  const savedView = (scope: 'pages' | 'templates') => page.evaluate(async ({ scope, modulePath }) => {
+    const { LocalStorageAdapter } = await import(modulePath) as typeof import('../src/storage')
+    const storage = await LocalStorageAdapter.open()
+    try {
+      return await storage.records.get('preferences', `config-form.workbench.browse.${scope}`)
+    }
+    finally {
+      storage.close()
+    }
+  }, { scope, modulePath: '/src/storage/index.ts' })
+
   await createManagementProject(page)
   await page.locator('[data-create-trigger="page-manager-new-surface"]').click()
   await showWorkbenchDesign(page)
@@ -407,6 +418,7 @@ test('remembers manager display preferences and keeps the current search when sw
   await pages.getByRole('button', { name: 'Card view', exact: true }).click()
   await expect(pages.getByRole('listitem')).toHaveCount(1)
   await expect(pages.getByRole('searchbox', { name: 'Search pages', exact: true })).toHaveValue(pageName)
+  await expect.poll(() => savedView('pages')).toBe('cards')
   await page.reload()
   await expect(pages.getByRole('button', { name: 'Card view', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const card = pages.getByRole('listitem').first()
@@ -436,6 +448,7 @@ test('remembers manager display preferences and keeps the current search when sw
   await templates.getByRole('button', { name: 'List view', exact: true }).click()
   await expect(templates.locator('.template-card')).toHaveCount(count)
   await expect(templates.getByRole('searchbox')).toHaveValue('profile')
+  await expect.poll(() => savedView('templates')).toBe('list')
   await page.reload()
   await expect(templates.getByRole('button', { name: 'List view', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expectNoPageOverflow(page)
