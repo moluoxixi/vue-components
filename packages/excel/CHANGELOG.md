@@ -1,5 +1,12 @@
 # @moluoxixi/excel
 
+## 0.0.6
+
+### Patch Changes
+
+- Updated dependencies
+  - @moluoxixi/utils@0.1.5
+
 ## 0.0.5
 
 ### Patch Changes

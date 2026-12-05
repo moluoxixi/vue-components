@@ -1,5 +1,14 @@
 # @moluoxixi/config-form
 
+## 0.3.4
+
+### Patch Changes
+
+- Automatically release packages changed in f8e21bde93d9.
+- Updated dependencies
+  - @moluoxixi/config-form-core@0.3.1
+  - @moluoxixi/config-form-headless@0.3.4
+
 ## 0.3.3
 
 ### Patch Changes

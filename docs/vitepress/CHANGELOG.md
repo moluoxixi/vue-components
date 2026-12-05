@@ -1,5 +1,18 @@
 # @moluoxixi/docs
 
+## 0.1.24
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies [58915b0]
+  - @moluoxixi/config-form@0.3.4
+  - @moluoxixi/config-form-headless@0.3.4
+  - @moluoxixi/ai-doc-assistant@2.0.0
+  - @moluoxixi/config-form-antd-vue@0.3.2
+  - @moluoxixi/config-form-element@0.3.2
+  - @moluoxixi/vitepress-theme-element-plus@0.2.5
+
 ## 0.1.23
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @moluoxixi/config-form-prototype-runtime
 
+## 0.2.4
+
+### Patch Changes
+
+- Automatically release packages changed in f8e21bde93d9.
+- Updated dependencies
+  - @moluoxixi/config-form-core@0.3.1
+  - @moluoxixi/config-form-compiler@0.2.3
+
 ## 0.2.3
 
 ### Patch Changes

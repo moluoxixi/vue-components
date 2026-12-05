@@ -1,5 +1,14 @@
 # @moluoxixi/config-form-devtools-vite-plugin
 
+## 0.2.5
+
+### Patch Changes
+
+- Automatically release packages changed in f8e21bde93d9.
+- Updated dependencies
+  - @moluoxixi/config-form@0.3.4
+  - @moluoxixi/open-in-editor@0.1.1
+
 ## 0.2.4
 
 ### Patch Changes

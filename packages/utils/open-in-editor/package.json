@@ -1,7 +1,7 @@
 {
   "name": "@moluoxixi/open-in-editor",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/moluoxixi/vue-components.git",
@@ -23,7 +23,11 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "index.ts", "src"],
+  "files": [
+    "dist",
+    "index.ts",
+    "src"
+  ],
   "scripts": {
     "build": "tsup --entry.index index.ts --entry.preferences src/constants/editors.ts --format esm --dts --clean",
     "test": "vitest run",

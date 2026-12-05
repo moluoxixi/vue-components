@@ -1,5 +1,15 @@
 # @moluoxixi/config-form-source
 
+## 0.1.4
+
+### Patch Changes
+
+- Automatically release packages changed in f8e21bde93d9.
+- Updated dependencies
+  - @moluoxixi/config-form-core@0.3.1
+  - @moluoxixi/config-form-model@0.2.3
+  - @moluoxixi/config-form-compiler@0.2.3
+
 ## 0.1.3
 
 ### Patch Changes

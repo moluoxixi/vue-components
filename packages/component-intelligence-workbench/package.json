@@ -1,9 +1,11 @@
 {
   "name": "@component-intelligence/workbench",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "engines": { "node": ">=22.13.0" },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node dist/node/server/services/cli.js",

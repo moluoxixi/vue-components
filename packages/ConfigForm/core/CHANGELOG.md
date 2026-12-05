@@ -1,5 +1,11 @@
 # @moluoxixi/config-form-core
 
+## 0.3.1
+
+### Patch Changes
+
+- Automatically release packages changed in f8e21bde93d9.
+
 ## 0.3.0
 
 ### Minor Changes

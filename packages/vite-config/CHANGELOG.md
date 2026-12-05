@@ -1,5 +1,12 @@
 # @moluoxixi/vite-config
 
+## 0.0.46
+
+### Patch Changes
+
+- Updated dependencies
+  - @moluoxixi/utils@0.1.5
+
 ## 0.0.45
 
 ### Patch Changes

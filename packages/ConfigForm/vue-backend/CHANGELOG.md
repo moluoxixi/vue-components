@@ -1,5 +1,16 @@
 # @moluoxixi/config-form-vue-backend
 
+## 0.2.4
+
+### Patch Changes
+
+- Automatically release packages changed in f8e21bde93d9.
+- Updated dependencies
+  - @moluoxixi/config-form@0.3.4
+  - @moluoxixi/config-form-core@0.3.1
+  - @moluoxixi/config-form-model@0.2.3
+  - @moluoxixi/config-form-compiler@0.2.3
+
 ## 0.2.3
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @moluoxixi/utils
 
+## 0.1.5
+
+### Patch Changes
+
+- Automatically release packages changed in f8e21bde93d9.
+
 ## 0.1.4
 
 ### Patch Changes
