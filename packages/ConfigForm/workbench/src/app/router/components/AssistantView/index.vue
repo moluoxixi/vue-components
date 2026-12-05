@@ -1,23 +1,28 @@
 <script setup lang="ts">
+import type { ChatTurn } from '@moluoxixi/ai-chat'
 import type { StudioPresetId } from '@moluoxixi/config-form-studio'
 import type { AssistantChatEvent, AssistantStatus, LivePreviewSession } from '@moluoxixi/config-form-studio/client'
 import type { RevisionPreviewCapture } from '../../../types/revision-preview'
-import { ArrowLeft, Check, MessageSquare, Monitor, Send, Smartphone, Square, Undo2, X } from '@lucide/vue'
+import { ArrowLeft, Check, MessageSquare, Monitor, Smartphone, Undo2, X } from '@lucide/vue'
+import { ChatComposer, ChatThread, readChatEvents } from '@moluoxixi/ai-chat'
 import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, workspaceRequest } from '@moluoxixi/config-form-studio/client'
 import { ElMessageBox } from 'element-plus'
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import WorkbenchCommandHint from '../../../../components/WorkbenchCommandHint/index.vue'
 import { createWorkbenchPreviewSession } from '../../../../session'
+import { useWorkspaceStorage } from '../../../../storage'
 import { PreviewRuntimeHostFrame } from '../../../components'
 import { useWorkbenchUiStore } from '../../../composables'
 import { pageDesignPath } from '../../../navigation'
-import { discoverWorkspaceUrl, loadPreviewResourceUrls, openWorkbenchProjectRepository, prepareRevisionPreview, readAssistantEvents } from '../../../services'
+import { discoverWorkspaceUrl, loadPreviewResourceUrls, prepareRevisionPreview } from '../../../services'
 import ManagementShell from '../ManagementShell.vue'
+import '@moluoxixi/ai-chat/style.css'
 
 const route = useRoute()
 const router = useRouter()
 const ui = useWorkbenchUiStore()
+const storage = useWorkspaceStorage()
 const preview = createWorkbenchPreviewSession()
 const capture = shallowRef<RevisionPreviewCapture>()
 const state = shallowRef<LivePreviewSession>()
@@ -46,7 +51,26 @@ function syncPreviewDevice(event: MediaQueryListEvent): void {
 compactScreen.addEventListener('change', syncPreviewDevice)
 onBeforeUnmount(() => compactScreen.removeEventListener('change', syncPreviewDevice))
 const preset = ref<StudioPresetId>('studio')
-const messagesElement = useTemplateRef<HTMLElement>('messagesElement')
+const turns = computed(() => {
+  const result: ChatTurn[] = []
+  for (const message of state.value?.messages ?? []) {
+    if (message.role === 'user') {
+      result.push({ id: message.id, prompt: message.text, state: 'done' })
+    }
+    else {
+      const recent = result.at(-1)
+      if (recent && !recent.reply) {
+        recent.reply = message.text
+        recent.state = sending.value && message === state.value?.messages.at(-1) ? 'working' : 'done'
+      }
+      else {
+        result.push({ id: message.id, prompt: '', reply: message.text, state: 'done' })
+      }
+    }
+  }
+  return result
+})
+const turnStatus = (turn: ChatTurn) => turn.state === 'working' ? '正在生成…' : ''
 let events: EventSource | undefined
 let chatAbort: AbortController | undefined
 let disposed = false
@@ -78,11 +102,8 @@ async function accept(next: LivePreviewSession): Promise<void> {
   const signature = JSON.stringify([next.document.id, resources])
   let urls = resourceUrls
   if (next.savedRevision !== undefined && resourceSignature !== signature) {
-    const repository = await openWorkbenchProjectRepository()
-    try {
-      urls = await loadPreviewResourceUrls(next.document.id, resources, request => repository.readEmbedded(request))
-    }
-    finally { repository.close() }
+    const { projects } = await storage.ensureStorage()
+    urls = await loadPreviewResourceUrls(next.document.id, resources, request => projects.readEmbedded(request))
   }
   if (disposed || next.id !== state.value?.id || next.revision !== state.value.revision)
     return
@@ -159,7 +180,7 @@ async function send(): Promise<void> {
       throw new Error('本地服务没有返回对话内容，请重试。')
     let answerId = ''
     let answerText = ''
-    for await (const event of readAssistantEvents<AssistantChatEvent>(response.body)) {
+    for await (const event of readChatEvents<AssistantChatEvent>(response.body)) {
       if (event.type === 'started') {
         answerId = event.messageId
         await refresh()
@@ -173,9 +194,6 @@ async function send(): Promise<void> {
       }
       if (event.type === 'error')
         error.value = event.message
-      await nextTick()
-      if (messagesElement.value)
-        messagesElement.value.scrollTop = messagesElement.value.scrollHeight
     }
   }
   catch (reason) {
@@ -356,32 +374,21 @@ onBeforeUnmount(() => {
             <div class="assistant-chat-heading">
               <MessageSquare :size="16" /><strong>对话</strong><span class="ml-auto truncate">{{ status.configured ? status.model : 'MCP 可用' }}</span>
             </div>
-            <div ref="messagesElement" class="assistant-messages" aria-live="polite">
-              <div v-if="!state?.messages.length" class="assistant-welcome">
-                <h2>先描述你的表单</h2><p>字段、校验、布局都可以继续调整，每批修改会直接显示在右侧。</p><p class="text-xs">
-                  例如：做一个请假申请表，包含姓名、部门、请假日期和原因。
-                </p>
-              </div>
-              <article v-for="message in state?.messages" :key="message.id" class="assistant-message" :data-role="message.role">
-                <span class="assistant-message-role">{{ message.role === 'user' ? '你' : message.role === 'update' ? '预览已更新' : 'AI' }}</span><p>{{ message.text || '正在思考…' }}</p>
-              </article>
-              <p v-if="!status.configured" class="assistant-config-hint">
-                本地服务尚未配置 AI。设置 CONFIG_FORM_AI_API_FORMAT、CONFIG_FORM_AI_MODEL 和 CONFIG_FORM_AI_API_KEY 后重启；兼容网关还需 CONFIG_FORM_AI_BASE_URL。也可在 AI 客户端通过 MCP 生成，此界面会实时更新。
-              </p>
-            </div>
-            <form class="assistant-composer" @submit.prevent="send">
+            <ChatThread class="assistant-messages" :turns="turns" chinese actions :status-label="turnStatus">
+              <template #empty>
+                <div class="assistant-welcome">
+                  <h2>先描述你的表单</h2><p>字段、校验、布局都可以继续调整，每批修改会显示在右侧。</p>
+                </div>
+              </template>
+            </ChatThread>
+            <div class="assistant-composer">
               <label v-if="!state" class="flex items-center justify-between gap-2 text-xs">组件库<ElSelect v-model="preset" aria-label="组件库" class="max-w-48"><ElOption value="studio" label="内置组件" /><ElOption value="element-plus" label="Element Plus" /><ElOption value="antd-vue" label="Ant Design Vue" /></ElSelect></label>
-              <ElInput v-model="text" type="textarea" :rows="3" maxlength="8000" resize="none" aria-label="描述表单需求" placeholder="描述表单，或继续提出修改…" @keydown.ctrl.enter.prevent="send" @keydown.meta.enter.prevent="send" />
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs text-[var(--wb-muted)]">{{ connected ? '草稿可撤销' : '连接中断，正在重连…' }}</span><ElButton v-if="sending || state?.busy" @click="stop">
-                  <Square :size="14" />停止
-                </ElButton><WorkbenchCommandHint v-else detached label="发送需求" shortcut="Ctrl / ⌘ Enter" :disabled-reason="sendReason">
-                  <ElButton native-type="submit" type="primary" :disabled="Boolean(sendReason)">
-                    <Send :size="15" />发送
-                  </ElButton>
-                </WorkbenchCommandHint>
-              </div>
-            </form>
+              <ChatComposer v-model="text" label="描述表单需求" placeholder="描述表单，或继续提出修改…" chinese :busy="sending || state?.busy" :disabled-reason="sendReason" @submit="send" @stop="stop">
+                <template #start>
+                  <span class="text-xs text-[var(--wb-muted)]">{{ connected ? '草稿可撤销' : '连接中断，正在重连…' }}</span>
+                </template>
+              </ChatComposer>
+            </div>
           </section>
           <section class="assistant-preview" aria-label="实时表单预览">
             <div class="assistant-preview-heading">

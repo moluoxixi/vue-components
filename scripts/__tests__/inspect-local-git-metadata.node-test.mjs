@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { inspectLocalGitMetadata } from '../inspect-local-git-metadata.mjs'
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'inspect-git-metadata-'))
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'inspect-git-metadata-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const git = args => execFileSync('git', ['-C', root, ...args], {
     encoding: 'utf8',

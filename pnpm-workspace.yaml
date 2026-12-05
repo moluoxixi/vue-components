@@ -9,6 +9,7 @@ trustPolicyExclude:
 packages:
   - packages/*
   - packages/ConfigForm/*
+  - packages/utils/open-in-editor
   - packages/vitepress-theme-element-plus/fixtures/basic
   - packages/vitepress-theme-element-plus/fixtures/consumer
   - playgrounds/*
@@ -25,11 +26,13 @@ catalog:
   '@ai-sdk/google': ^4.0.56
   '@ai-sdk/openai': ^4.0.50
   '@ai-sdk/openai-compatible': ^3.0.39
-  '@ai-sdk/vue': ^4.0.83
   '@arethetypeswrong/cli': 0.18.5
   '@axe-core/playwright': ^4.13.0
   '@mdit-vue/shared': ^3.0.2
+  '@modelcontextprotocol/client': ^2.4.0
+  '@modelcontextprotocol/node': ^2.1.2
   '@modelcontextprotocol/sdk': ^1.32.1
+  '@modelcontextprotocol/server': ^2.4.0
   '@noble/hashes': ^2.3.0
   '@types/markdown-it': ^14.1.2
   '@types/markdown-it-container': ^2.0.6
@@ -42,10 +45,12 @@ catalog:
   ai: ^7.0.83
   fflate: ^0.8.2
   gray-matter: ^4.0.3
+  highlight.js: ^11.12.0
   immer: ^11.1.18
   lz-string: ^1.5.0
   markdown-it: ^14.1.0
   markdown-it-container: ^3.0.0
+  markstream-vue: 2.0.33
   monaco-editor: ^0.52.2
   nprogress: ^0.2.0
   postcss-prefix-selector: ^2.2.0
@@ -111,6 +116,8 @@ catalogs:
   conflicts_dev_h4_0_0:
     '@vitest/coverage-v8': ^4.0.0
     vitest: ^4.0.0
+  conflicts_dev_h4_2_0:
+    zod: ^4.2.0
   conflicts_dev_h5_6_3:
     typescript: ^5.6.3
   conflicts_dev_h5_7_2:
@@ -122,8 +129,8 @@ catalogs:
     # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- Vite 7 consumers retain this toolchain
     vite: ^7.3.1
   data:
-    '@orama/orama': ^3.1.18
     '@tanstack/vue-query': ^5.101.0
+    '@tanstack/vue-virtual': ^3.13.58
     vue-component-meta: 3.1.8
   dev:
     '@antfu/eslint-config': ^8.2.0
@@ -165,6 +172,7 @@ catalogs:
     # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- Vitest 3 consumers retain this toolchain
     vitest: ^3.1.1
     vue-tsc: ^2.2.8
+    # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- Existing consumers retain Zod 3 alongside the MCP SDK's Zod 4 range.
     zod: ^3.24.2
   type:
     '@types/json-schema': ^7.0.15

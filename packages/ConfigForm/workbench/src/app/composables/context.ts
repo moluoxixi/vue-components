@@ -4,8 +4,10 @@ import type {
   WorkbenchDesignSession,
   WorkbenchExportService,
 } from '../../session'
+import type { WorkspaceAccess } from '../../storage'
 import type { WorkbenchController, WorkbenchControllerProps, WorkbenchUiStore } from '../types'
 import { inject, provide } from 'vue'
+import { createWorkspaceAccess, provideWorkspaceStorage } from '../../storage'
 import { createWorkbenchController } from '../services'
 import { createWorkbenchUiStore } from '../state'
 
@@ -18,15 +20,18 @@ const WORKBENCH_EXPORT_SERVICE_KEY: InjectionKey<WorkbenchExportService> = Symbo
 export function provideWorkbenchController(props: Readonly<WorkbenchControllerProps>): {
   controller: WorkbenchController
   ui: WorkbenchUiStore
+  storage: WorkspaceAccess
 } {
-  const ui = createWorkbenchUiStore(props)
-  const controller = createWorkbenchController(props, ui)
+  const storage = createWorkspaceAccess()
+  const ui = createWorkbenchUiStore(props, storage)
+  const controller = createWorkbenchController(props, ui, storage)
+  provideWorkspaceStorage(storage)
   provide(WORKBENCH_UI_STORE_KEY, ui)
   provide(WORKBENCH_DESIGN_SESSION_KEY, controller.designSession)
   provide(WORKBENCH_PREVIEW_SESSION_KEY, controller.previewSession)
   provide(WORKBENCH_EXPORT_SERVICE_KEY, controller.exportService)
   provide(WORKBENCH_CONTROLLER_KEY, controller)
-  return { controller, ui }
+  return { controller, ui, storage }
 }
 
 export function useWorkbenchDesignSession(): WorkbenchDesignSession {

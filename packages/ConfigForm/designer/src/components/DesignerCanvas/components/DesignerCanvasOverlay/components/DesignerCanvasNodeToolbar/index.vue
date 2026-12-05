@@ -55,6 +55,7 @@ const locale = useDesignerLocale()
         <Copy :size="15" aria-hidden="true" />
       </button>
     </DesignerCommandHint>
+    <slot />
     <DesignerCommandHint :renderer="props.commandHint" :label="locale.t('node.deleteNode', 'Delete node')" shortcut="Delete" :disabled-reason="props.readonly ? locale.t('action.readonlyUnavailable', 'Editing is unavailable while the designer is read-only') : undefined">
       <button data-node-toolbar-button type="button" class="mx-config-form-designer__icon-button is-danger" :disabled="props.readonly" :aria-disabled="props.readonly ? 'true' : undefined" aria-keyshortcuts="Delete Backspace" :title="locale.t('node.delete', 'Delete')" :aria-label="locale.t('node.deleteNode', 'Delete node')" @click.stop="emit('action', 'remove')">
         <Trash2 :size="15" aria-hidden="true" />

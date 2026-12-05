@@ -310,11 +310,13 @@ export function localePath(locale: DocsLocale, path: string): string {
   return createLocalePath(locale, path)
 }
 
-export function getLocalizedComponentGroups(locale: DocsLocale): DocComponentGroup[] {
+export function getLocalizedComponentGroups(locale: DocsLocale, hiddenSlugs: readonly string[] = []): DocComponentGroup[] {
+  const hidden = new Set(hiddenSlugs)
+  const groups = hidden.size ? componentGroups.map(group => ({ ...group, items: group.items.filter(item => !hidden.has(item.slug)) })).filter(group => group.items.length) : componentGroups
   if (locale === 'zh-CN')
-    return componentGroups
+    return groups
 
-  return componentGroups.map(group => ({
+  return groups.map(group => ({
     ...group,
     ...englishGroups[group.id],
     items: group.items.map(component => ({

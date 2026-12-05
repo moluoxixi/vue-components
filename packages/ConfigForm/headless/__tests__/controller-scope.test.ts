@@ -114,6 +114,25 @@ function findInstance(
 }
 
 describe('configForm scoped controller', () => {
+  it('reconciles immutable model replacements and controller writes', () => {
+    const model = createModel(nestedInitial())
+    const controller = createConfigFormController<NestedValues>({
+      fields: () => nestedFields(),
+      model: { ...model.adapter, immutable: true },
+    })
+    const address = { nodeId: 'profile-name', scope: [] }
+    expect(controller.getInstanceValue(address)).toBe('Profile')
+    expect(controller.getInstanceMeta(address)).toEqual({ dirty: false, touched: false })
+
+    model.adapter.write({ ...model.read(), profile: { name: 'External' } })
+    expect(controller.getInstanceValue(address)).toBe('External')
+    expect(controller.getInstanceMeta(address)).toEqual({ dirty: true, touched: false })
+
+    controller.setInstanceValue(address, 'Profile')
+    expect(model.read().profile.name).toBe('Profile')
+    expect(controller.getInstanceMeta(address)).toEqual({ dirty: false, touched: false })
+  })
+
   it('derives object and two-level array ownership without merging equal field names', () => {
     const model = createModel(nestedInitial())
     const controller = createConfigFormController<NestedValues>({

@@ -30,8 +30,8 @@ const assistantReason = computed(() => controller.busy.value ? controller.workbe
     <div v-if="$slots.status" class="project-workspace-header__status">
       <slot name="status" />
     </div>
-    <div v-if="$slots.actions || controller.storageInfo.value.mode === 'local'" class="project-workspace-header__actions">
-      <WorkbenchCommandHint v-if="controller.storageInfo.value.mode === 'local'" detached :label="controller.workbenchLocale.value.t('assistant.edit', 'Edit with AI')" :disabled-reason="assistantReason">
+    <div v-if="$slots.actions || controller.storageInfo.value.mode === 'database'" class="project-workspace-header__actions">
+      <WorkbenchCommandHint v-if="controller.storageInfo.value.mode === 'database'" detached :label="controller.workbenchLocale.value.t('assistant.edit', 'Edit with AI')" :disabled-reason="assistantReason">
         <ElButton :disabled="Boolean(assistantReason)" @click="router.push({ path: '/assistant/new', query: { projectId: props.projectId } })">
           <MessageSquare :size="16" />{{ controller.workbenchLocale.value.t('assistant.edit', 'Edit with AI') }}
         </ElButton>

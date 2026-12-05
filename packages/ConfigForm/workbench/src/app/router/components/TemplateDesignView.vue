@@ -3,15 +3,15 @@ import type { ProjectTemplateCatalogEntry } from '../../../project'
 import { ElMessageBox } from 'element-plus'
 import { onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { createTemplateCatalogService, createUserTemplateStore } from '../../../project'
-import { useWorkbenchController } from '../../composables'
+import { createTemplateCatalogService } from '../../../project'
+import { useWorkbenchController, useWorkspaceTemplates } from '../../composables'
 import { templatesPath } from '../../navigation'
 import { TemplateEditorWorkspace } from './TemplateDesignView/components'
 
 const controller = useWorkbenchController()
 const route = useRoute()
 const router = useRouter()
-const store = createUserTemplateStore()
+const store = useWorkspaceTemplates()
 const entry = shallowRef<ProjectTemplateCatalogEntry>()
 const error = ref('')
 const editor = useTemplateRef<{ hasChanges: boolean, saving: boolean }>('editor')
@@ -72,7 +72,6 @@ onBeforeRouteUpdate(canLeave)
 onBeforeUnmount(() => {
   disposed = true
   request += 1
-  store.close()
 })
 </script>
 

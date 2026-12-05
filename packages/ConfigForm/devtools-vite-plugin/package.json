@@ -38,8 +38,8 @@
   },
   "dependencies": {
     "@babel/parser": "catalog:dev",
+    "@moluoxixi/open-in-editor": "workspace:^",
     "@vue/compiler-sfc": "catalog:dev",
-    "launch-editor": "catalog:dev",
     "magic-string": "catalog:dev"
   },
   "devDependencies": {

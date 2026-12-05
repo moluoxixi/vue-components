@@ -1,18 +1,22 @@
 {
   "extends": "./tsconfig.app.json",
   "compilerOptions": {
-    "types": ["node", "vite/client", "vitest"],
+    "incremental": false,
+    "composite": false,
+    "types": [
+      "node",
+      "vitest"
+    ],
     "noEmit": true
   },
   "include": [
     "src",
     "index.ts",
     "cli.ts",
-    "__tests__",
-    "__e2e__",
-    "playwright.config.ts",
-    "vite.config.ts",
-    "vitest.config.ts"
+    "__tests__/**/*.test.ts",
+    "vite.config.ts"
   ],
-  "exclude": ["__tests__/fixtures"]
+  "exclude": [
+    "__tests__/fixtures"
+  ]
 }

@@ -51,6 +51,14 @@ export async function openProperties(page: Page): Promise<Locator> {
   return inspector
 }
 
+export async function showWorkbenchDesign(page: Page): Promise<void> {
+  const design = page.locator('.workbench-topbar').getByRole('button', { name: 'Design', exact: true })
+  await expect(design).toBeVisible({ timeout: 20_000 })
+  if (await design.getAttribute('aria-pressed') !== 'true')
+    await design.click()
+  await expect(page.getByRole('region', { name: 'Design editor', exact: true })).toBeVisible({ timeout: 20_000 })
+}
+
 export async function createProject(page: Page, adapter: WorkbenchAdapter): Promise<void> {
   const dialog = page.locator('.project-creation-dialog:visible')
   const newProject = page.locator('[data-project-create]').first()
@@ -97,7 +105,7 @@ export async function createProject(page: Page, adapter: WorkbenchAdapter): Prom
   }
   await expect(pageCreation.getByRole('button', { name: 'Create page', exact: true })).toBeEnabled({ timeout: 15_000 })
   await pageCreation.getByRole('button', { name: 'Create page', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
 
   await expect(page.locator('.revision-state')).toContainText(/Saved|Autosaved/, { timeout: 60_000 })
   const profileName = page
@@ -110,7 +118,7 @@ export async function createProject(page: Page, adapter: WorkbenchAdapter): Prom
   // Reopen the persisted project so setup operations do not become part of the
   // local designer history observed by the interaction scenarios.
   await page.reload()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 30_000 })
+  await showWorkbenchDesign(page)
   await expect(profileName).toBeVisible({ timeout: 60_000 })
 }
 

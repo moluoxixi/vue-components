@@ -50,7 +50,7 @@ describe('runtime host design geometry', () => {
     stage.append(node)
     vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(rect(0, 0, 500, 400))
     vi.spyOn(form, 'getBoundingClientRect').mockReturnValue(rect(10, 20, 300, 200))
-    vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(rect(30, 40, 100, 50))
+    const readNodeRect = vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(rect(30, 40, 100, 50))
     const metadata: ConfigFormRuntimeNodeMetadata<Record<string, unknown>> = {
       component: 'element.button',
       kind: 'component',
@@ -82,6 +82,13 @@ describe('runtime host design geometry', () => {
       throw new Error('Expected a design pointer message.')
     expect(pointerMessage.surfaceId).toBe('home')
     expect(pointerMessage.payload).toMatchObject({ clientX: 50, clientY: 60, nodeId: 'submit', pointerId: 7 })
+    geometry.postDesignPointer('design.pointerMove', pointer(60, 70))
+    expect(readNodeRect).toHaveBeenCalledTimes(1)
+    readNodeRect.mockReturnValue(rect(200, 200, 100, 50))
+    window.dispatchEvent(new Event('scroll'))
+    geometry.postDesignPointer('design.pointerMove', pointer(60, 70))
+    expect(readNodeRect).toHaveBeenCalledTimes(2)
+    expect(messages.at(-1)).toMatchObject({ type: 'design.pointerMove', payload: { nodeId: undefined } })
 
     const designMessageCount = messages.length
     runtimeMode.value = 'experience'

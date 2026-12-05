@@ -83,13 +83,19 @@ describe('workbench topbar', () => {
     expect(wrapper.findAllComponents(WorkbenchCommandHint).find(hint => hint.props('label') === 'Redo')?.props('disabledReason')).toBe('No operation to redo')
     for (const [label, event] of [
       ['Properties inspector', 'toggleInspector'],
-      ['Full-screen preview', 'toggleFullscreen'],
+      ['Full-screen design', 'toggleFullscreen'],
     ]) {
       const button = actions.get(`button[aria-label="${label}"]`)
       expect(button.text()).toBe('')
       await button.trigger('click')
       expect(wrapper.emitted(event!)).toHaveLength(1)
     }
+    const fullscreen = actions.get('button[aria-label="Full-screen design"]')
+    expect(fullscreen.find('.lucide-scan').exists()).toBe(true)
+    await wrapper.setProps({ previewOpen: true })
+    expect(actions.get('button[aria-label="Full-screen preview"]').element).toBe(fullscreen.element)
+    await wrapper.setProps({ fullscreen: true })
+    expect(actions.get('button[aria-label="Exit full screen"]').attributes('aria-pressed')).toBe('true')
     wrapper.unmount()
   })
 

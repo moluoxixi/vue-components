@@ -101,11 +101,11 @@ describe('configForm dependency direction', () => {
 
   it('keeps Workbench lazy features independent of the app composition root', () => {
     const source = resolve(root, 'packages/ConfigForm/workbench/src')
-    const graph = createModuleGraph(source)
+    const graph = createModuleGraph(resolve(source, 'features'))
     const app = resolve(source, 'app')
     const hits = []
     for (const [file, module] of graph.modules) {
-      if (!inside(file, resolve(source, 'features')) || file.includes('__tests__'))
+      if (file.includes('__tests__'))
         continue
       for (const dependency of module.dependencies) {
         if (inside(dependency, app))

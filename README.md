@@ -31,6 +31,22 @@ ConfigForm 提供两条独立路径：开发者用 Runtime 编写 TypeScript 表
 
 ConfigForm runtime adapter 包不单独提供 playground，也不是 Vue `app.use()` 插件；需要接入 adapter 时，由对应 UI 示例或业务入口传给 `runtime.plugins`。
 
+## Component Intelligence 工作台
+
+扫描 Vue 3 项目后可浏览真实组件、类型、示例、关系和诊断，使用本地文件或 SQLite 保存独立示例资产。运行 `pnpm workbench:component-intelligence --root . --project packages/components --scan` 打开本地工作台。完整用法见 [Component Intelligence 工作台文档](./packages/component-intelligence-workbench/README.md)。
+
+### 从图谱打开源码
+
+在关系图谱中选中组件后，点击定义或成员源码旁的「在编辑器打开」。VS Code 和 WebStorm 可以直接定位到对应行列。
+
+![ConfigTable 关系图谱中的源码跳转入口](./packages/component-intelligence-workbench/review/open-in-editor.jpg)
+
+### 设置编辑器优先顺序
+
+在「项目配置 → 源码跳转」可以调整顺序、移除编辑器或加入 IntelliJ IDEA。默认依次尝试 VS Code、WebStorm、用户默认编辑器，设置保存在本地。
+
+![源码跳转设置中的默认编辑器优先顺序](./packages/component-intelligence-workbench/review/editor-priority.jpg)
+
 ## 开发
 
 ```bash

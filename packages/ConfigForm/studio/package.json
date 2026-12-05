@@ -36,6 +36,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@moluoxixi/ai-chat": "workspace:*",
     "@moluoxixi/config-form-model": "workspace:*",
     "@moluoxixi/config-form-source": "workspace:*"
   },

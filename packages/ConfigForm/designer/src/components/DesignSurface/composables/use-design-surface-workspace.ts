@@ -15,7 +15,7 @@ interface UseDesignSurfaceWorkspaceOptions {
   navigation: () => 'external' | 'internal'
   studio?: boolean
   overlay?: boolean
-  fullPreview?: () => boolean
+  panelsHidden?: () => boolean
   inspectorVisible?: () => boolean
 }
 
@@ -158,7 +158,7 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   function isSidePanelOpen(view: SidePanel): boolean {
-    if (options.fullPreview?.())
+    if (options.panelsHidden?.())
       return false
     if (options.overlay)
       return !canvasFocused.value && activeWorkspaceView.value === view
@@ -172,7 +172,7 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   function isWorkspacePanelHidden(view: WorkspaceView): boolean {
-    if (options.fullPreview?.())
+    if (options.panelsHidden?.())
       return view !== 'canvas'
     if (options.overlay)
       return view !== 'canvas' && !isSidePanelOpen(view)
@@ -242,7 +242,7 @@ export function useDesignSurfaceWorkspace(options: UseDesignSurfaceWorkspaceOpti
   }
 
   const openDrawer = computed<SidePanel | undefined>(() => {
-    if (options.fullPreview?.() || canvasFocused.value)
+    if (options.panelsHidden?.() || canvasFocused.value)
       return
     if (options.overlay)
       return activeWorkspaceView.value === 'canvas' ? undefined : activeWorkspaceView.value

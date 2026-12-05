@@ -75,9 +75,9 @@ describe('published package verifier helpers', () => {
 
   it('keeps component browser entries explicit', () => {
     expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/ai-doc-assistant'])
-      .toEqual(['./protocol', './api-contract'])
+      .toEqual(['./api-contract'])
     expect(browserJavaScriptEntrypointExclusions['@moluoxixi/ai-doc-assistant'])
-      .toEqual(['.', './plugin'])
+      .toEqual(['.', './mcp'])
     expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/config-form-antd-vue'])
       .toEqual(['.'])
     expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/config-form-element'])
@@ -86,6 +86,8 @@ describe('published package verifier helpers', () => {
       .toEqual(['./protocol'])
     expect(browserJavaScriptEntrypointExclusions['@moluoxixi/i18n-tool'])
       .toEqual(['.', './config', './core', './server'])
+    expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/open-in-editor']).toEqual(['./preferences'])
+    expect(browserJavaScriptEntrypointExclusions['@moluoxixi/open-in-editor']).toEqual(['.'])
     expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/components']).toEqual([
       '.',
       './auto-loaders',
@@ -107,9 +109,13 @@ describe('published package verifier helpers', () => {
       {
         name: '@moluoxixi/ai-doc-assistant',
         exports: {
-          './plugin': {
-            import: './dist/plugin.js',
-            types: './dist/src/server/plugin.d.ts',
+          '.': {
+            import: './dist/index.js',
+            types: './dist/index.d.ts',
+          },
+          './mcp': {
+            import: './dist/mcp.js',
+            types: './dist/src/mcp/index.d.ts',
           },
         },
       },
@@ -136,6 +142,13 @@ describe('published package verifier helpers', () => {
         },
       },
       {
+        name: '@moluoxixi/open-in-editor',
+        exports: {
+          '.': { import: './dist/index.js', types: './dist/index.d.ts' },
+          './preferences': { import: './dist/preferences.js', types: './dist/preferences.d.ts' },
+        },
+      },
+      {
         name: '@moluoxixi/vitepress-theme-element-plus',
         exports: {
           './node': {
@@ -149,7 +162,8 @@ describe('published package verifier helpers', () => {
         },
       },
     ])).toEqual([
-      '@moluoxixi/ai-doc-assistant/plugin',
+      '@moluoxixi/ai-doc-assistant',
+      '@moluoxixi/ai-doc-assistant/mcp',
       '@moluoxixi/config-form-local',
       '@moluoxixi/config-form-local/mcp',
       '@moluoxixi/config-form-studio',
@@ -157,6 +171,7 @@ describe('published package verifier helpers', () => {
       '@moluoxixi/i18n-tool/config',
       '@moluoxixi/i18n-tool/core',
       '@moluoxixi/i18n-tool/server',
+      '@moluoxixi/open-in-editor',
       '@moluoxixi/vitepress-theme-element-plus/node',
       '@moluoxixi/vitepress-theme-element-plus/repository/node',
     ])
@@ -337,31 +352,18 @@ describe('published package verifier helpers', () => {
 
   it('classifies packed browser apps and their server-only fragments', () => {
     const applications = getPackedBrowserApplications([
-      { name: '@moluoxixi/ai-doc-assistant' },
       { name: '@moluoxixi/i18n-tool' },
     ], {
-      '@moluoxixi/ai-doc-assistant': {
-        directory: 'dist/ui',
-        mountPath: '/__ai-doc/',
-        readySelector: '[data-testid="app-title"]',
-      },
       '@moluoxixi/i18n-tool': {
         directory: 'dist/ui',
         mountPath: '/',
         readySelector: '.app-shell',
       },
     }, {
-      '@moluoxixi/ai-doc-assistant': ['ServerContext', 'apiKey'],
       '@moluoxixi/i18n-tool': ['absolutePath', 'apiKeyEnv'],
     })
 
     expect(applications).toEqual([{
-      packageName: '@moluoxixi/ai-doc-assistant',
-      directory: 'dist/ui',
-      mountPath: '/__ai-doc/',
-      readySelector: '[data-testid="app-title"]',
-      forbiddenFragments: ['ServerContext', 'apiKey'],
-    }, {
       packageName: '@moluoxixi/i18n-tool',
       directory: 'dist/ui',
       mountPath: '/',

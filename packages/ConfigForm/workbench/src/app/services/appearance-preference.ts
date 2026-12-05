@@ -77,12 +77,3 @@ export function resolveWorkbenchTheme(
     return systemPrefersDark ? 'dark' : 'light'
   return preference
 }
-
-export function resolveWorkbenchAppearanceStorage(): AppearanceStorage | undefined {
-  try {
-    return typeof window === 'undefined' ? undefined : window.localStorage
-  }
-  catch {
-    return undefined
-  }
-}

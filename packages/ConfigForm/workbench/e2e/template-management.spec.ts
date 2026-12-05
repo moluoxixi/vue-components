@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { createProject, openPageCreation as openManagedPageCreation, openPageManagement, openProperties, openWorkspaceResource, restoreAppearance, returnToProjects, runWorkspaceAction, setAppearance, waitForPageCreation } from './helpers'
+import { createProject, openPageCreation as openManagedPageCreation, openPageManagement, openProperties, openWorkspaceResource, restoreAppearance, returnToProjects, runWorkspaceAction, setAppearance, showWorkbenchDesign, waitForPageCreation } from './helpers'
 
 const TEMPLATE_PREVIEW_FRAME = '.template-runtime-preview iframe[data-design-runtime-host][data-design-runtime-variant="canvas"]'
 
@@ -53,6 +53,7 @@ test('creates an editable project from an interactive multi-page template and ex
 
   await dialog.getByRole('button', { name: 'Create project from template', exact: true }).click()
   await expect(page).toHaveURL(/#\/projects\/[^/]+\/pages\/[^/]+\/design$/)
+  await showWorkbenchDesign(page)
   await openWorkspaceResource(page, 'Pages')
   await expect(page.getByRole('listbox', { name: 'Pages', exact: true }).getByRole('option')).toHaveCount(2)
   await openWorkspaceResource(page, 'Layers')
@@ -106,6 +107,7 @@ for (const framework of ['Element Plus', 'Ant Design Vue']) {
     await dialog.getByRole('button', { name: 'Start designing', exact: true }).click()
     await expect(page).toHaveURL(/#\/projects\/[^/]+\/pages\/[^/]+\/design$/)
     const designUrl = page.url()
+    await showWorkbenchDesign(page)
     const runtime = page.frameLocator('iframe[data-design-runtime-variant="canvas"]')
     const requiredLabel = runtime.locator('[data-config-form-label][data-required]').first()
     await expect(requiredLabel).toBeVisible()
@@ -116,7 +118,7 @@ for (const framework of ['Element Plus', 'Ant Design Vue']) {
 
     await page.reload()
     await expect(page).toHaveURL(designUrl)
-    await expect(page.getByRole('region', { name: 'Design editor', exact: true })).toBeVisible()
+    await showWorkbenchDesign(page)
     await expect(requiredLabel).toBeVisible()
     await returnToProjects(page)
     await expect(page.locator('.project-card')).toHaveCount(1)
@@ -681,6 +683,7 @@ test('saves a project page to the template library and reuses an independent cop
   await expect(workspace.getByRole('option', { name: /Ant Design Vue/ })).toHaveCount(0)
   await workspace.getByRole('option', { name: /Reusable profile/ }).click()
   await workspace.getByRole('button', { name: 'Create page', exact: true }).click()
+  await showWorkbenchDesign(page)
   const copied = page.frameLocator('iframe[data-design-runtime-variant="canvas"]').locator('[data-config-node-id]').first()
   await expect(copied).toBeVisible()
   expect(await copied.getAttribute('data-config-node-id')).not.toBe(firstNode)

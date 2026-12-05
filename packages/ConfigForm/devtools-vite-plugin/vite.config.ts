@@ -53,6 +53,7 @@ export default defineConfig({
     rollupOptions: {
       external: [
         '@babel/parser',
+        '@moluoxixi/open-in-editor',
         '@vue/compiler-sfc',
         'magic-string',
         'node:buffer',

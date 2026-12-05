@@ -1,4 +1,5 @@
 export * from './src/constants'
 export * from './src/schemas'
 export * from './src/services'
+export * from './src/storage'
 export type * from './src/types'

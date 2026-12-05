@@ -1,12 +1,7 @@
-import type {
-  EditorCommand,
-  EditorCommandInput,
-  LaunchEditorArgumentResolver,
-  LaunchEditorCommandResolver,
-} from '../types'
-import { createRequire } from 'node:module'
+import type { EditorCommand, EditorCommandInput } from '../types'
 import { basename, win32 } from 'node:path'
 import process from 'node:process'
+import { editorPositionArgs, guessEditorCommand } from '@moluoxixi/open-in-editor'
 import { ConfigFormDevtoolsHttpError } from '../errors'
 
 const ALLOWED_EDITOR_COMMANDS = new Set([
@@ -26,10 +21,6 @@ const ALLOWED_EDITOR_COMMANDS = new Set([
   'webstorm',
   'webstorm64',
 ])
-
-const require = createRequire(import.meta.url)
-const getArgumentsForPosition = require('launch-editor/get-args') as LaunchEditorArgumentResolver
-const guessEditorCommand = require('launch-editor/guess') as LaunchEditorCommandResolver
 
 function isEditorLauncher(editor: string): boolean {
   return editor.includes('\\')
@@ -80,10 +71,6 @@ function resolveEditorExecutable(editor?: string): Pick<EditorCommand, 'args' | 
   }
 }
 
-export function formatEditorCommand(command: EditorCommand): string {
-  return [command.command, ...command.args].join(' ')
-}
-
 export function createEditorCommand(input: EditorCommandInput): EditorCommand {
   if (input.editor && typeof input.editor === 'object') {
     assertAllowedEditorCommand(input.editor.command)
@@ -98,12 +85,7 @@ export function createEditorCommand(input: EditorCommandInput): EditorCommand {
 
   const executable = resolveEditorExecutable(input.editor)
   assertAllowedEditorCommand(executable.command)
-  const locationArgs = getArgumentsForPosition(
-    getEditorArgumentResolverName(executable.command),
-    input.file,
-    String(input.line),
-    String(input.column),
-  )
+  const locationArgs = editorPositionArgs(executable.command, input)
 
   return {
     ...executable,

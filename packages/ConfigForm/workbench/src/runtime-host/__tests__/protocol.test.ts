@@ -1,4 +1,5 @@
 import type { ProjectCompilation, SurfaceCompilation } from '@moluoxixi/config-form-compiler'
+import type { ProjectDocument } from '@moluoxixi/config-form-model'
 import type { PrototypeSessionV1 } from '@moluoxixi/config-form-prototype-runtime/session'
 import {
   CANONICAL_PROJECT_IR_VERSION,
@@ -6,6 +7,7 @@ import {
   compileCanonicalSurface,
   CONFIG_FORM_COMPILER_VERSION,
 } from '@moluoxixi/config-form-compiler'
+import { createProjectSnapshot } from '@moluoxixi/config-form-model'
 import {
   createPrototypeProjectContext,
   initializePrototypeProjectSession,
@@ -23,8 +25,7 @@ import { createCompilerFixture } from './compiler-fixture'
 const base = { channel: RUNTIME_HOST_CHANNEL, version: RUNTIME_HOST_PROTOCOL_VERSION, hostId: 'runtime-host', projectId: 'project', revision: 'revision-1', sequence: 1 }
 const emptyState = { fields: [], touched: [], validation: {}, values: {} }
 
-async function compilations(): Promise<{ project: ProjectCompilation, surface: SurfaceCompilation }> {
-  const fixture = createCompilerFixture(3)
+async function compilations(fixture = createCompilerFixture(3)): Promise<{ project: ProjectCompilation, surface: SurfaceCompilation }> {
   const project = compileCanonicalProject(fixture)
   const surface = compileCanonicalSurface({ ...fixture, surfaceId: fixture.snapshot.document.homeSurfaceId })
   if (!project.success || !surface.success)
@@ -38,13 +39,13 @@ function session(surfaceId = 'home', projectId = base.projectId): PrototypeSessi
   } }
 }
 
-async function designSync() {
-  const { surface } = await compilations()
+async function designSync(fixture?: ReturnType<typeof createCompilerFixture>) {
+  const { surface } = await compilations(fixture)
   return { ...base, type: 'design.sync', surfaceId: surface.key.surfaceId, payload: { adapter: 'element-plus', breakpoint: 'desktop', compilation: surface, locale: 'zh-CN', runtimeSessionKey: 'runtime-project:home:design', runtimeState: emptyState, variant: 'canvas' } }
 }
 
-async function experienceSync() {
-  const { project } = await compilations()
+async function experienceSync(fixture?: ReturnType<typeof createCompilerFixture>) {
+  const { project } = await compilations(fixture)
   const initialized = initializePrototypeProjectSession({
     compilation: project,
     homeInstanceId: 'page-1',
@@ -64,6 +65,23 @@ describe('runtime host v7 protocol', () => {
   it('accepts structured-cloned Surface and Project compilation contracts', async () => {
     expect(isParentToRuntimeHostMessage(structuredClone(await designSync()))).toBe(true)
     expect(isParentToRuntimeHostMessage(structuredClone(await experienceSync()))).toBe(true)
+  })
+
+  it('accepts a 1,000-node design and preview with bounded geometry messages', async () => {
+    const fixture = createCompilerFixture()
+    const document = structuredClone(fixture.snapshot.document) as ProjectDocument
+    const graph = document.surfacesById.home!.graph
+    const ids = Array.from({ length: 1000 }, (_, index) => `node-${index}`)
+    graph.root = ids.map(nodeId => ({ nodeId, placement: {} }))
+    graph.nodesById = Object.fromEntries(ids.map(id => [id, { id, kind: 'element', component: 'element.action', props: {} }]))
+    const large = { ...fixture, snapshot: createProjectSnapshot(document, fixture.snapshot.editVersion) }
+    expect(isParentToRuntimeHostMessage(structuredClone(await designSync(large)))).toBe(true)
+    expect(isParentToRuntimeHostMessage(structuredClone(await experienceSync(large)))).toBe(true)
+    const nodes = ids.map((nodeId, order) => ({ depth: 1, nodeId, order, path: `root.${order}`, rect }))
+    const geometry = child({ type: 'design.geometry', surfaceId: 'home', payload: { nodes, surfaceRect: rect, viewport: { height: 600, width: 900 } } })
+    expect(isRuntimeHostToParentMessage(structuredClone(geometry))).toBe(true)
+    const oversized = Array.from({ length: 10_001 }).fill(nodes[0])
+    expect(isRuntimeHostToParentMessage({ ...geometry, payload: { ...geometry.payload, nodes: oversized } })).toBe(false)
   })
 
   it('requires exact v7 base keys and rejects Page-era identity', async () => {

@@ -1,6 +1,5 @@
 /**
- * 组件契约领域模型：extractor 的产出、generator/indexer 的输入。
- * 字段口径以组件源码为权威来源。
+ * 组件 API 表格的兼容契约，沿用文档生成器所需的字段。
  */
 
 /** 单个 Prop 定义。 */
@@ -117,8 +116,4 @@ export interface ComponentContract {
    * `defineExpose` / 组件实例对外暴露的成员（来自 meta.exposed）。空或 undefined 表示无对外暴露。
    */
   exposed?: ExposeDef[]
-  /** 知识库来源；缺省为 internal，外部导入固定为 external。 */
-  knowledgeSource?: 'internal' | 'external'
-  /** 来源维度唯一键，格式为 source:package:name。缺省时由调用方按来源计算。 */
-  knowledgeKey?: string
 }

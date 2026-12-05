@@ -9,13 +9,15 @@
 }
 
 .workbench-app--design {
-  grid-template: 'rail toolbar' 52px 'rail workspace' minmax(0, 1fr) / 52px minmax(0, 1fr);
+  --wb-rail-width: 52px;
+  --wb-toolbar-height: 52px;
+  grid-template: 'rail toolbar' var(--wb-toolbar-height) 'rail workspace' minmax(0, 1fr) / var(--wb-rail-width) minmax(0, 1fr);
 }
 
 @media (width < 768px) {
   .workbench-app--design {
-    grid-template-columns: 48px minmax(0, 1fr);
-    grid-template-rows: 48px minmax(0, 1fr);
+    --wb-rail-width: 48px;
+    --wb-toolbar-height: 48px;
   }
 }
 

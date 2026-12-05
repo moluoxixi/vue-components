@@ -1,4 +1,5 @@
 import type { ProjectSurface } from '@moluoxixi/config-form-model'
+import { createWorkspaceRecords } from '@moluoxixi/config-form-model'
 import { describe, expect, it } from 'vitest'
 import {
   analyzeTemplateEligibility,
@@ -10,12 +11,14 @@ import {
   templateFromSurface,
 } from '..'
 import { loadWorkbenchAdapter } from '../../adapters'
+import { createIndexedDBWorkspaceRecordStore } from '../persistence/adapters/indexed-db-record-store'
 import 'fake-indexeddb/auto'
 
 describe('user template library', () => {
   it('stores editable templates independently and makes reusable copies with new node identities', async () => {
     const db = `template-test-${crypto.randomUUID()}`
-    const store = createUserTemplateStore(db)
+    const storage = createIndexedDBWorkspaceRecordStore({ dbName: db })
+    const store = createUserTemplateStore(async () => createWorkspaceRecords(storage))
     const adapter = await loadWorkbenchAdapter('element-plus')
     const blank = createBlankTemplate('element-plus', 'dialog')
     const surface = structuredClone(blank.surface)
@@ -23,9 +26,10 @@ describe('user template library', () => {
     surface.graph.root = [{ nodeId: 'customer', placement: {} }]
     const entry = templateFromSurface({ surface, name: 'Customer details', description: 'Reusable dialog', registryLock: adapter.componentRegistry.lock })
     await store.put(entry)
-    store.close()
+    storage.close()
 
-    const reopened = createUserTemplateStore(db)
+    const reopenedStorage = createIndexedDBWorkspaceRecordStore({ dbName: db })
+    const reopened = createUserTemplateStore(async () => createWorkspaceRecords(reopenedStorage))
     const catalog = await createTemplateCatalogService([reopened.provider]).load()
     expect(catalog.diagnostics).toEqual([])
     const stored = catalog.templates[0]!
@@ -40,11 +44,12 @@ describe('user template library', () => {
     expect((await reopened.list())[0]).toMatchObject({ surface: { graph: { nodesById: { customer: { props: {} } } } } })
     await reopened.remove(stored.manifest.id)
     expect(await reopened.list()).toEqual([])
-    reopened.close()
+    reopenedStorage.close()
   })
 
   it('keeps built-in templates read-only and creates a detached personal copy', async () => {
-    const store = createUserTemplateStore(`template-test-${crypto.randomUUID()}`)
+    const storage = createIndexedDBWorkspaceRecordStore({ dbName: `template-test-${crypto.randomUUID()}` })
+    const store = createUserTemplateStore(async () => createWorkspaceRecords(storage))
     const builtIn = createBlankTemplate('antd-vue', 'drawer')
     await expect(store.put(builtIn)).rejects.toThrow('read-only')
     await expect(store.remove(builtIn.manifest.id)).rejects.toThrow('read-only')
@@ -53,7 +58,7 @@ describe('user template library', () => {
     personal.surface.graph.form.labelWidth = 140
     expect(builtIn.surface.graph.form.labelWidth).not.toBe(140)
     expect(await store.list()).toHaveLength(1)
-    store.close()
+    storage.close()
   })
 
   it('rejects references to source-project surfaces before persisting a template', async () => {

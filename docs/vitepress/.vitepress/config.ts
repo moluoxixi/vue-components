@@ -9,6 +9,7 @@ import {
 import { elementPlusDocsProjectMarkdownPlugin } from '@moluoxixi/vitepress-theme-element-plus/markdown'
 import { createStableChunksPlugin } from '../../../scripts/vite-chunks'
 import projectConfig from '../element-plus-docs.config.ts'
+import { hiddenComponentSlugs, readComponentDelivery } from '../scripts/component-delivery.mts'
 import { getDocsMessages, getLocalizedComponentGroups, getLocalizedUtilityGroups, localePath } from './catalog'
 import {
   defaultDocsLocale,
@@ -24,13 +25,16 @@ import {
   resolveDocsRepositoryDefaultBranch,
 } from './site/repository/config'
 
-function createThemeConfig(locale: DocsLocale): DefaultTheme.Config & Pick<ElementPlusDocsThemeConfig, 'repositoryLabel'> {
+const hiddenComponents = hiddenComponentSlugs(readComponentDelivery())
+
+function createThemeConfig(locale: DocsLocale): DefaultTheme.Config & Pick<ElementPlusDocsThemeConfig, 'repositoryLabel'> & { hiddenComponents: string[] } {
   const messages = getDocsMessages(locale)
-  const componentGroups = getLocalizedComponentGroups(locale)
+  const componentGroups = getLocalizedComponentGroups(locale, hiddenComponents)
   const utilityGroups = getLocalizedUtilityGroups(locale)
   const localPath = (path: string) => localePath(locale, path)
 
   return {
+    hiddenComponents,
     logo: docsSite.logo.src,
     siteTitle: docsSite.siteTitle,
     returnToTopLabel: messages.theme.returnToTop,
@@ -166,7 +170,7 @@ export default defineElementPlusDocs({
   search: 'local',
   vitepress: {
     rewrites: createElementPlusDocsContentRewrites(projectConfig),
-    srcDir: '.generated/content',
+    srcDir: process.env.ELEMENT_PLUS_DOCS_CONTENT_ROOT || '.generated/content',
     head: [
       ['link', { rel: 'icon', type: 'image/svg+xml', href: docsLogoHref }],
     ],

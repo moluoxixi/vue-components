@@ -29,7 +29,7 @@
   --mx-designer-overlay: var(--wb-surface-raised);
   --mx-designer-subtle: var(--wb-elevated);
   --mx-designer-hover: var(--wb-hover);
-  --mx-designer-canvas: var(--wb-workspace-bg);
+  --mx-designer-canvas: var(--wb-canvas-backdrop);
   --mx-designer-canvas-sheet: #fff;
   --mx-designer-text: var(--wb-text);
   --mx-designer-accent: var(--wb-accent);

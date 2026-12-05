@@ -2,6 +2,7 @@ import type { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import type {
   ProjectDocument,
   ProjectEmbeddedResourceWrite,
+  ProjectRecoveryDraftStore,
   ProjectRepository,
   ProjectVersionSummary,
 } from '@moluoxixi/config-form-model'
@@ -12,7 +13,6 @@ import type {
   ProjectPersistenceSession,
 } from '../../project'
 import type { WorkbenchRecoveryDraftSummary, WorkbenchUiStore } from '../types'
-import { createWorkbenchRecoveryDraftStore } from './workspace-repository'
 
 async function readEmbeddedSnapshot(
   repository: ProjectRepository,
@@ -45,6 +45,7 @@ export function createWorkbenchPersistenceCommands(options: {
   disposeProjectPersistence: () => Promise<void>
   getPersistenceSession: () => ProjectPersistenceSession | undefined
   openProject: (id: string, surfaceId?: string) => Promise<void>
+  openRecoveryDraftStore: () => Promise<ProjectRecoveryDraftStore | undefined>
   projectSession: ShallowRef<ProjectEditorSession | undefined>
   recoveryDrafts: ShallowRef<WorkbenchRecoveryDraftSummary[]>
   refreshProjects: () => Promise<void>
@@ -201,15 +202,7 @@ export function createWorkbenchPersistenceCommands(options: {
     }
   }
 
-  async function openRecoveryDraftStore() {
-    const activeRepository = repository.value
-    if (!activeRepository)
-      return undefined
-    const store = createWorkbenchRecoveryDraftStore(activeRepository)
-    if ('open' in store)
-      await store.open()
-    return store
-  }
+  const { openRecoveryDraftStore } = options
 
   async function listRecoveryDrafts(): Promise<WorkbenchRecoveryDraftSummary[]> {
     const store = await openRecoveryDraftStore()

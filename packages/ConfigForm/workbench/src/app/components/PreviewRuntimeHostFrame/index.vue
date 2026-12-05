@@ -9,7 +9,7 @@ import {
   createPrototypeProjectContext,
   readPrototypeSession,
 } from '@moluoxixi/config-form-prototype-runtime/session'
-import { inject, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { acceptsRuntimeHostMessageEvent, isRuntimeHostToParentMessage, RUNTIME_HOST_CHANNEL, RUNTIME_HOST_PROTOCOL_VERSION, runtimeResourceUrlsKey } from '../../../runtime-host'
 import { cloneWorkbenchJson } from '../../../utils'
 
@@ -17,6 +17,7 @@ const props = defineProps<ExperienceRuntimeHostFrameProps>()
 const emit = defineEmits<ExperienceRuntimeHostFrameEmits>()
 const resourceUrls = inject(runtimeResourceUrlsKey, undefined)
 const frame = useTemplateRef<HTMLIFrameElement>('frame')
+const prototypeContext = computed(() => createPrototypeProjectContext(props.compilation))
 const frameSource = `${import.meta.env.BASE_URL}runtime-host.html`
 const targetOrigin = window.location.origin
 const hostId = typeof crypto.randomUUID === 'function'
@@ -87,7 +88,7 @@ function handleLoad(): void {
 }
 
 function isExperienceRuntimeMessage(value: unknown): value is RuntimeHostToParentMessageV7 {
-  const context = createPrototypeProjectContext(props.compilation)
+  const context = prototypeContext.value
   return context.success && isRuntimeHostToParentMessage(value, context.data)
 }
 
@@ -117,7 +118,7 @@ function handleMessage(event: MessageEvent<unknown>): void {
       || message.transition.session.projectId !== props.compilation.key.projectId) {
       return
     }
-    const context = createPrototypeProjectContext(props.compilation)
+    const context = prototypeContext.value
     if (!context.success)
       return
     const session = readPrototypeSession(message.transition.session, context.data)

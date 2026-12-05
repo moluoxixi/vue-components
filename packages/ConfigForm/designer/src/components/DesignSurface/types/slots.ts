@@ -22,6 +22,7 @@ export interface DesignSurfaceSlots {
   inspectorHeader?: () => unknown
   emptyCanvas?: () => unknown
   canvasOverlay?: () => unknown
+  nodeActions?: (scope: { nodeId: string }) => unknown
   runtime: (scope: DesignerRuntimeSlotScope) => unknown
   dragVisual: (scope: DesignerDragVisualSlotScope) => unknown
 }

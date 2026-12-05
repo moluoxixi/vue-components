@@ -9,6 +9,7 @@ import type { ComputedRef, Ref, ShallowRef } from 'vue'
 import type { WorkbenchAdapter, WorkbenchAdapterId } from '../../adapters'
 import type { ProjectEditorSessionSnapshot, ProjectRecoveryDraftSummary } from '../../project'
 import type { createWorkbenchDesignSession, createWorkbenchExportService, PreviewSession } from '../../session'
+import type { WorkspaceStorageMode } from '../../storage'
 import type { StudioLayerEntry } from '../../studio'
 import type { createWorkbenchAssetCommands } from '../services/controller-assets'
 import type { createWorkbenchCreationCommands } from '../services/controller-creation'
@@ -76,7 +77,7 @@ export interface WorkbenchController extends
   dirty: ComputedRef<boolean>
   getCurrentAdapterId: () => WorkbenchAdapterId
   initialized: Ref<boolean>
-  storageInfo: Ref<{ mode: 'browser' | 'local', name: string, connected: boolean }>
+  storageInfo: Ref<{ mode: WorkspaceStorageMode, name: string, connected: boolean }>
   localeOptions: ComputedRef<DesignerLocaleOptions>
   previewState: ComputedRef<{ label: string, tone: 'error' | 'live' }>
   readEmbeddedResource: (input: ProjectEmbeddedResourceRead) => Promise<Uint8Array | undefined>

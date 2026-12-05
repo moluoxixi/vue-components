@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import { Buffer } from 'node:buffer'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openPageManagement, returnToProjects, runWorkspaceAction, selectDatasetView } from './helpers'
+import { createProject, openPageManagement, openWorkspaceResource, returnToProjects, runWorkspaceAction, selectDatasetView } from './helpers'
 
 async function expectFitsViewport(locator: Locator): Promise<void> {
   await expect(locator).toBeInViewport({ ratio: 1 })
@@ -465,7 +465,10 @@ test('resizes, pins and hides data columns, restores the layout and resets it wi
   await page.reload()
   await expect(resizer).toHaveAttribute('aria-valuenow', String(original + 160))
   await expect(table.locator('thead .dataset-column-sort')).toHaveText(['name', 'id', 'email'])
+  await page.getByRole('button', { name: 'Record view', exact: true }).click()
+  await page.getByRole('button', { name: 'Table view', exact: true }).click()
   await page.setViewportSize({ width: 900, height: 768 })
+  await expect(table).toHaveAttribute('data-view', 'table')
   await table.evaluate(node => node.scrollLeft = node.scrollWidth)
   const sticky = await table.evaluate(node => ({
     table: node.getBoundingClientRect().left,
@@ -511,54 +514,41 @@ test('reads and edits complete records on a narrow screen with a reachable save 
   await expect(note).toContainText('Ready to follow up.')
 })
 
-test('focuses the canvas, restores panels and uses the full workspace for experience preview', async ({ page }) => {
+test('shares full screen between the editable canvas and the experience preview', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('moluoxixi.config-form.workbench.locale', 'en-US'))
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/')
   await createProject(page, 'element')
-  const palette = page.locator('[data-workspace-panel="palette"]')
-  const properties = page.locator('[data-workspace-panel="properties"]')
+  const rail = page.getByRole('navigation', { name: 'Designer navigation', exact: true })
+  const resources = page.getByRole('region', { name: 'Resources drawer', exact: true })
   const canvas = page.locator('[data-workspace-panel="canvas"]')
-  await expect(palette).toBeVisible()
-  await expect(properties).toBeVisible()
-  const initialWidth = (await canvas.boundingBox())!.width
-  const paletteWidth = (await palette.boundingBox())!.width
-  const agentWidth = (await properties.boundingBox())!.width
-  await page.locator('[data-canvas-focus]').click()
-  await expect(palette).not.toBeVisible()
-  await expect(properties).not.toBeVisible()
-  await expect.poll(async () => (await canvas.boundingBox())!.width - initialWidth).toBeCloseTo(paletteWidth + agentWidth, 0)
-  await page.locator('[data-canvas-focus]').click()
-  await expect(palette).toBeVisible()
+  await openWorkspaceResource(page, 'Layers')
+  await expect(resources).toBeVisible()
+  await runWorkspaceAction(page, 'Full-screen design')
+  await expect(rail).toBeHidden()
+  await expect(resources).toBeHidden()
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBe(1366)
   const input = page.frameLocator('iframe[data-design-runtime-variant="canvas"]').locator('input').first()
   const bounds = (await input.boundingBox())!
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
-  await expect(properties).toBeVisible()
-  await page.locator('[data-canvas-focus]').click()
-  await expect(properties).not.toBeVisible()
-  await page.locator('[data-canvas-focus]').click()
-  await expect(properties).toBeVisible()
-  await page.reload()
-  await expect(properties).toBeVisible()
+  await expect(page.locator('[data-editor-focus-node-id]')).toBeVisible()
   await page.getByRole('button', { name: 'Show preview', exact: true }).click()
   const preview = page.locator('.preview-pane')
   await expect(preview).toBeVisible()
-  await expect(palette).toBeVisible()
-  await expect(properties).toBeVisible()
-  await runWorkspaceAction(page, 'Full-screen preview')
-  await expect(palette).not.toBeVisible()
-  await expect(properties).not.toBeVisible()
+  await expect(rail).toBeHidden()
   expect((await preview.boundingBox())!.width).toBe(1366)
   await expect(preview.locator('.experience-inspector')).toHaveCount(0)
   await runWorkspaceAction(page, 'Experience state')
   await expect(preview.locator('.experience-inspector')).toBeVisible()
   await expectNoPageOverflow(page)
   await page.setViewportSize({ width: 320, height: 568 })
-  await expect(page.getByRole('navigation', { name: 'Designer navigation', exact: true })).not.toBeVisible()
+  await expect(rail).toBeHidden()
   expect((await preview.boundingBox())!.height).toBeGreaterThan(350)
   await runWorkspaceAction(page, 'Exit full screen')
+  await expect(preview).toBeVisible()
   await page.getByRole('button', { name: 'Design', exact: true }).click()
-  await expect(page.getByRole('navigation', { name: 'Designer navigation', exact: true })).toBeVisible()
+  await expect(rail).toBeVisible()
+  await expect(resources).toBeVisible()
   await expectNoPageOverflow(page)
 })
 

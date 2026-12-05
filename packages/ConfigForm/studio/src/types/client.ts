@@ -11,6 +11,7 @@ export interface WorkspaceChange {
 }
 
 export interface HttpProjectRepository extends ProjectRepository {
+  readonly storage?: 'database'
   readonly workspaceName: string
   readonly workspaceId: string
   subscribeChanges: (listener: (change: WorkspaceChange) => void) => () => void

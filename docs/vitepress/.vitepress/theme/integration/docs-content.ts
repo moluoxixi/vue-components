@@ -24,6 +24,7 @@ import {
   resolveRepositoryComponentMeta,
   resolveRepositoryContributors,
 } from '@moluoxixi/vitepress-theme-element-plus'
+import { useData } from 'vitepress'
 import { getLocalizedComponentGroups } from '../../catalog/i18n'
 import { docsProject, getDocumentedComponent } from '../../catalog/manifests'
 import {
@@ -177,7 +178,8 @@ export const docsContent = createElementPlusDocsContent({
     siteTitle: docsSite.siteTitle,
   },
   resolveCatalog({ link, locale }) {
-    return getLocalizedComponentGroups(locale as DocsLocale).map(group => ({
+    const { theme } = useData<{ hiddenComponents?: string[] }>()
+    return getLocalizedComponentGroups(locale as DocsLocale, theme.value.hiddenComponents).map(group => ({
       description: group.description,
       items: group.items.map(component => ({
         desc: component.description,

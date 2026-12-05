@@ -73,6 +73,7 @@ export function createConfigFormController<TValues extends ConfigFormValues = Co
   let lifecycleDepth = 0
   let operationLifetime = new AbortController()
   let synchronizingModel = false
+  let synchronizedHostValues: TValues | undefined
   let validationService: ReturnType<typeof createControllerValidationService<TValues>> | undefined
   let metaService: ControllerMetaService | undefined
 
@@ -196,10 +197,15 @@ export function createConfigFormController<TValues extends ConfigFormValues = Co
     if (!scopeService || synchronizingModel || disposed)
       return
     const hostValues = options.model.read()
+    if (options.model.immutable && hostValues === synchronizedHostValues)
+      return
     const observation = modelObserver?.prepare(hostValues)
     const ownedValues = scopeService.store.getValues() as unknown as TValues
-    if (!observation?.changed && equalControllerValues(hostValues, ownedValues))
+    if (!observation?.changed && equalControllerValues(hostValues, ownedValues)) {
+      synchronizedHostValues = options.model.immutable ? hostValues : undefined
       return
+    }
+    synchronizedHostValues = undefined
 
     synchronizingModel = true
     try {
@@ -242,7 +248,8 @@ export function createConfigFormController<TValues extends ConfigFormValues = Co
   }
 
   function getInstanceKey(address: ConfigFormFieldAddress): string {
-    return getInternalInstance(address).instanceKey
+    synchronizeScopedModel()
+    return scopeService ? scopeService.getInstanceKey(address) : getFlatInstance(address).instanceKey
   }
 
   function listFieldInstances(nodeId?: string): readonly ConfigFormFieldInstance[] {
@@ -316,7 +323,7 @@ export function createConfigFormController<TValues extends ConfigFormValues = Co
     listInstances: listInternalInstances,
     onMetaChange: options.onMetaChange,
     readResetValues: createResetValues,
-    readValues: getValues,
+    readValues: () => scopeService ? getValues() : options.model.read(),
     get scoped() { return Boolean(scopeService) },
   })
   metaService = meta
@@ -506,6 +513,7 @@ export function createConfigFormController<TValues extends ConfigFormValues = Co
 
   function optionsModelWrite(values: TValues): void {
     const wasSynchronizing = synchronizingModel
+    synchronizedHostValues = undefined
     synchronizingModel = true
     try {
       options.model.write(cloneControllerValue(values))
@@ -846,6 +854,7 @@ export function createConfigFormController<TValues extends ConfigFormValues = Co
       : []
 
     scopeService = candidate.scopeService
+    synchronizedHostValues = undefined
     schemaSnapshot = nextSchema
     initialValues = candidate.resetValues
     reactionProjection = projection
@@ -995,11 +1004,14 @@ export function createConfigFormController<TValues extends ConfigFormValues = Co
   }
 
   function getFieldMeta(field: string) {
-    return meta.getFieldMeta(resolveRootInstanceKey(field))
+    synchronizeScopedModel()
+    const instance = resolveRootInstance(field)
+    return meta.getFieldMeta(instance?.instanceKey ?? field, instance)
   }
 
   function getInstanceMeta(address: ConfigFormFieldAddress) {
-    return meta.getFieldMeta(getInstanceKey(address))
+    const instance = getInternalInstance(address)
+    return meta.getFieldMeta(instance.instanceKey, instance)
   }
 
   function setTouched(): void

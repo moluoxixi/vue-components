@@ -13,6 +13,7 @@ const wrappers: VueWrapper[] = []
 afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
+  vi.unstubAllGlobals()
 })
 
 function project(name: string, updatedAt: string, adapter = 'element-plus'): ProjectSummary {
@@ -29,7 +30,7 @@ function project(name: string, updatedAt: string, adapter = 'element-plus'): Pro
   }
 }
 
-function render(projects: ProjectSummary[]) {
+function render(projects: ProjectSummary[], readProjectHome?: (id: string) => Promise<undefined>) {
   document.body.innerHTML = '<div id="workbench-overlays"></div>'
   const controller = {
     projects: ref(projects),
@@ -49,7 +50,7 @@ function render(projects: ProjectSummary[]) {
   } satisfies ProjectManagerController
   const wrapper = mount(ProjectManager, {
     attachTo: document.body,
-    props: { controller, ui: { message: ref(''), clearMessage: vi.fn(), paletteFamily: ref('ink'), resolvedTheme: ref('light') } },
+    props: { controller, readProjectHome, ui: { message: ref(''), clearMessage: vi.fn(), paletteFamily: ref('ink'), resolvedTheme: ref('light') } },
     global: { stubs: { ElDialog: true } },
   })
   wrappers.push(wrapper)
@@ -57,6 +58,30 @@ function render(projects: ProjectSummary[]) {
 }
 
 describe('project discovery and opening', () => {
+  it('loads covers when their cards enter the viewport', async () => {
+    const disconnect = vi.fn()
+    let notify!: IntersectionObserverCallback
+    vi.stubGlobal('IntersectionObserver', class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = disconnect
+      constructor(callback: IntersectionObserverCallback) {
+        notify = callback
+      }
+    })
+    const readHome = vi.fn(async () => undefined)
+    const projects = [project('Profile', '2026-10-09T10:00:00Z'), project('Draft', '2026-10-08T10:00:00Z')]
+    const { wrapper } = render(projects, readHome)
+    const [visible, hidden] = wrapper.findAll('.project-card__preview')
+    expect(readHome).not.toHaveBeenCalled()
+    notify([
+      { target: visible!.element, isIntersecting: true },
+      { target: hidden!.element, isIntersecting: false },
+    ] as IntersectionObserverEntry[], {} as IntersectionObserver)
+    await nextTick()
+    expect(readHome.mock.calls).toEqual([['Profile']])
+  })
+
   it('sorts by recent updates or natural project names without rearranging the repository list', async () => {
     const projects = [project('Project 10', '2026-10-09T10:00:00Z'), project('Project 2', '2026-10-08T10:00:00Z')]
     const { wrapper, controller } = render(projects)

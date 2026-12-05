@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openWorkspaceResource, readDownloadText, selectDatasetView } from './helpers'
+import { createProject, openWorkspaceResource, readDownloadText, selectDatasetView, showWorkbenchDesign } from './helpers'
 
 async function openAssetManager(page: import('@playwright/test').Page): Promise<import('@playwright/test').Locator> {
   await openWorkspaceResource(page, 'Data')
@@ -398,7 +398,7 @@ test('authors Dataset and Resource assets, then applies a project theme across D
   await expect(page.locator('.revision-state')).toContainText('Autosaved', { timeout: 60_000 })
   await page.reload()
   // The theme is read back from the restored design route.
-  await expect(page.getByRole('region', { name: 'Design editor', exact: true })).toBeVisible({ timeout: 15_000 })
+  await showWorkbenchDesign(page)
   await expect.poll(() => runtimeThemeFontSize(page, designFrame), { timeout: 15_000 }).toBe('19px')
 })
 

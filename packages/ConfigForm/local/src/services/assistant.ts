@@ -3,44 +3,23 @@ import type { AssistantChatEvent, AssistantStatus } from '@moluoxixi/config-form
 import type { LanguageModel } from 'ai'
 import type { PreviewSessions, WorkspaceAssistantOptions } from '../types'
 import { randomUUID } from 'node:crypto'
-import { createAnthropic } from '@ai-sdk/anthropic'
-import { createGoogle } from '@ai-sdk/google'
-import { createOpenAI } from '@ai-sdk/openai'
+import { configuredChatProviders, createChatModelRegistry } from '@moluoxixi/ai-chat/server'
 import { createStudioNode, getStudioCatalog, isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { isStepCount, streamText, tool } from 'ai'
 import { z } from 'zod'
 import { PreviewSessionError } from './preview-sessions'
 
-/** Product environment parsing only; requests use official SDK provider models directly. */
+export function assistantModelsFromEnvironment(env: Record<string, string | undefined>): ReturnType<typeof createChatModelRegistry> {
+  return createChatModelRegistry(configuredChatProviders(env, 'CONFIG_FORM_AI'))
+}
+
 export function assistantModelFromEnvironment(env: Record<string, string | undefined>): Exclude<LanguageModel, string> | undefined {
-  const format = env.CONFIG_FORM_AI_API_FORMAT
-  if (!format) {
-    if (env.CONFIG_FORM_AI_MODEL || env.CONFIG_FORM_AI_API_KEY || env.CONFIG_FORM_AI_BASE_URL)
-      throw new Error('Set CONFIG_FORM_AI_API_FORMAT explicitly when configuring AI.')
-    return undefined
-  }
-  const apiKey = env.CONFIG_FORM_AI_API_KEY?.trim()
-  const model = env.CONFIG_FORM_AI_MODEL?.trim()
-  if (!apiKey || !model)
-    throw new Error('CONFIG_FORM_AI_API_KEY and CONFIG_FORM_AI_MODEL are required.')
-  const baseURL = env.CONFIG_FORM_AI_BASE_URL?.trim()
-  if (baseURL) {
-    const url = new URL(baseURL)
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
-      throw new Error('CONFIG_FORM_AI_BASE_URL must be an HTTP(S) URL without credentials, query or fragment.')
-  }
-  switch (format) {
-    case 'openai-responses': return createOpenAI({ apiKey, baseURL }).responses(model)
-    case 'openai-chat-completions': return createOpenAI({ apiKey, baseURL }).chat(model)
-    case 'anthropic-messages': return createAnthropic({ apiKey, baseURL })(model)
-    case 'gemini': return createGoogle({ apiKey, baseURL })(model)
-    default: throw new Error('CONFIG_FORM_AI_API_FORMAT must be openai-responses, openai-chat-completions, anthropic-messages or gemini.')
-  }
+  return assistantModelsFromEnvironment(env).resolve()?.model
 }
 
 export function createWorkspaceAssistant(sessions: PreviewSessions, options: WorkspaceAssistantOptions = {}) {
-  const model = options.model
-  const status: AssistantStatus = { configured: Boolean(model), ...(model ? { provider: model.provider, model: model.modelId } : {}) }
+  const model = options.models?.resolve()?.model ?? options.model
+  const status: AssistantStatus = { configured: Boolean(model), ...(model ? { provider: model.provider, model: model.modelId } : {}), profiles: options.models?.profiles() }
   async function chat(input: { sessionId: string, message: string, expectedSessionRevision: number }, send: (event: AssistantChatEvent) => void, signal: AbortSignal): Promise<void> {
     if (!model)
       throw new PreviewSessionError('AI_NOT_CONFIGURED', '本地服务尚未配置 AI。配置服务商、模型和密钥并重启后即可对话；MCP 实时预览仍可使用。')

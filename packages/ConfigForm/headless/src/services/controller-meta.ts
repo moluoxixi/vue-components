@@ -32,11 +32,20 @@ export function createControllerMetaService<TValues extends ConfigFormValues>(
     return cloneMeta(createMeta())
   }
 
-  function getFieldMeta(instanceKey: string): ConfigFormFieldMeta {
-    return cloneFieldMeta(createMeta().fields[instanceKey] ?? {
-      dirty: false,
-      touched: touchedFields.has(instanceKey),
-    })
+  function getFieldMeta(instanceKey: string, instance?: ConfigFormFieldInstance): ConfigFormFieldMeta {
+    const touched = touchedFields.has(instanceKey)
+    const baseline = baselineByInstance.get(instanceKey)
+    if (options.scoped) {
+      return {
+        dirty: instance !== undefined && isValueDirty({ hasValue: instance.value !== undefined, value: instance.value }, baseline),
+        touched,
+      }
+    }
+    const path = instance?.valuePath ?? [instanceKey]
+    return {
+      dirty: isValueDirty(readPath(options.readValues(), path), baseline ?? readPath(options.readResetValues(), path)),
+      touched,
+    }
   }
 
   function refreshMeta(): ConfigFormMeta {
@@ -150,6 +159,10 @@ export function createControllerMetaService<TValues extends ConfigFormValues>(
     const current = readPath(values, instance.valuePath)
     const baseline = baselineByInstance.get(instance.instanceKey)
       ?? (options.scoped ? undefined : readPath(resetValues, instance.valuePath))
+    return isValueDirty(current, baseline)
+  }
+
+  function isValueDirty(current: BaselineEntry, baseline: BaselineEntry | undefined): boolean {
     if (!baseline)
       return current.hasValue
     if (current.hasValue !== baseline.hasValue)

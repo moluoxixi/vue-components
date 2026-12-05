@@ -7,6 +7,7 @@ import type {
   ProjectEmbeddedResource,
   ProjectEmbeddedResourceRead,
   ProjectEmbeddedResourceWrite,
+  ProjectListQuery,
   ProjectRepository,
   ProjectRepositoryCommitInput,
   ProjectRepositoryCommitResult,
@@ -480,6 +481,23 @@ export function summarizePersistedProject(
   }
 }
 
+export function queryProjectSummaries(projects: ProjectSummary[], query?: ProjectListQuery): ProjectSummary[] {
+  projects.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
+  if (query === undefined)
+    return projects
+  if (!query || typeof query !== 'object' || Array.isArray(query)
+    || (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 256))) {
+    throw new TypeError('Invalid project search.')
+  }
+  const offset = query.offset ?? 0
+  const limit = query.limit ?? 100
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 250)
+    throw new RangeError('Invalid project page bounds.')
+  const text = query.search?.trim().toLocaleLowerCase()
+  const matches = text ? projects.filter(project => project.name.toLocaleLowerCase().includes(text)) : projects
+  return matches.slice(offset, offset + limit)
+}
+
 function publishedResources(stored: StoredProject, resourceId: string): ProjectResource[] {
   const resources: ProjectResource[] = []
   const current = stored.resources.get(resourceId)?.value
@@ -533,11 +551,9 @@ export class MemoryProjectRepository implements ProjectRepository {
     return stored ? await assembleProject(stored) : undefined
   }
 
-  async list(): Promise<ProjectSummary[]> {
+  async list(query?: ProjectListQuery): Promise<ProjectSummary[]> {
     const projects = await Promise.all([...this.projects.values()].map(stored => assembleProject(stored)))
-    return projects
-      .map(summarizePersistedProject)
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.name.localeCompare(right.name))
+    return queryProjectSummaries(projects.map(summarizePersistedProject), query)
   }
 
   async create(input: ProjectRepositoryCreateInput): Promise<PersistedProjectEnvelope> {

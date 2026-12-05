@@ -2,7 +2,7 @@ import type { CDPSession, FrameLocator, Locator, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { createProject, openPageCreation, openProperties, openWorkspaceResource, readDownloadText, restoreAppearance, runWorkspaceAction, selectDatasetView, setAppearance, setWorkbenchDevice } from './helpers'
+import { createProject, openPageCreation, openProperties, openWorkspaceResource, readDownloadText, restoreAppearance, runWorkspaceAction, selectDatasetView, setAppearance, setWorkbenchDevice, showWorkbenchDesign } from './helpers'
 
 interface DragGeometry {
   height: number
@@ -486,7 +486,7 @@ test('authors, persists, restores, and executes a primary interaction through St
   const createDialog = creation.getByRole('button', { name: 'Create dialog', exact: true })
   await expect(createDialog).toBeEnabled({ timeout: 15_000 })
   await createDialog.click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
 
   const drawerCreation = await openPageCreation(page, 'drawer')
   await expect(drawerCreation).toBeVisible()
@@ -494,6 +494,7 @@ test('authors, persists, restores, and executes a primary interaction through St
   const createDrawer = drawerCreation.getByRole('button', { name: 'Create drawer', exact: true })
   await expect(createDrawer).toBeEnabled({ timeout: 15_000 })
   await createDrawer.click()
+  await showWorkbenchDesign(page)
   await expect(page.getByRole('region', { name: 'Drawer title', exact: true })).toBeVisible()
 
   await openWorkspaceResource(page, 'Pages')
@@ -573,7 +574,7 @@ test('authors, persists, restores, and executes a primary interaction through St
 
   await page.reload()
   // The design route lives in the URL, so a reload restores the same Surface.
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 15_000 })
+  await showWorkbenchDesign(page)
   await openWorkspaceResource(page, 'Layers')
   await page.getByRole('tree', { name: 'Page layers', exact: true })
     .getByRole('button', { name: 'Button', exact: true })
@@ -1240,7 +1241,7 @@ for (const adapter of [
     await page.reload()
 
     // Reloading a deep link restores the same project and Surface.
-    await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 15_000 })
+    await showWorkbenchDesign(page)
     await expect(page.locator('.workspace-context')).toContainText(persistedProjectName)
     await expect(designRuntime(page).locator('[data-config-node-id^="profile-name-"]')).toBeVisible({ timeout: 15_000 })
     await openWorkspaceResource(page, 'Layers')
@@ -1274,7 +1275,7 @@ for (const adapter of [
     await page.reload()
 
     // Reloading a deep link restores the same project and Surface.
-    await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 15_000 })
+    await showWorkbenchDesign(page)
     await openWorkspaceResource(page, 'Layers')
     await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
     await openProperties(page)

@@ -1,37 +1,31 @@
-import { ref, watch } from 'vue'
+import { computed } from 'vue'
+import { useWorkspacePreference } from '../../../../storage'
 
 const key = 'config-form.studio.material-preferences.v1'
 
 export function useMaterialPreferences() {
-  const recent = ref<string[]>([])
-  const favorites = ref<string[]>([])
-  try {
-    const value = JSON.parse(localStorage.getItem(key) ?? '{}')
-    recent.value = Array.isArray(value.recent)
-      ? value.recent.filter((key: unknown) => typeof key === 'string').slice(0, 16)
+  const preference = useWorkspacePreference(key, (raw) => {
+    const values = (items: unknown, maximum: number): string[] => Array.isArray(items)
+      ? items.filter((item): item is string => typeof item === 'string').slice(0, maximum)
       : []
-    favorites.value = Array.isArray(value.favorites)
-      ? value.favorites.filter((key: unknown) => typeof key === 'string').slice(0, 128)
-      : []
-  }
-  catch {
-    /* Optional preferences must not prevent opening the editor. */
-  }
-  watch([recent, favorites], () => {
     try {
-      localStorage.setItem(key, JSON.stringify({ recent: recent.value, favorites: favorites.value }))
+      const stored = JSON.parse(raw ?? '{}')
+      return { recent: values(stored.recent, 16), favorites: values(stored.favorites, 128) }
     }
     catch {
-      /* Keep session preferences when storage is unavailable. */
+      return { recent: [], favorites: [] }
     }
   })
+  const recent = computed(() => preference.value.recent)
+  const favorites = computed(() => preference.value.favorites)
   function remember(key: string): void {
-    recent.value = [key, ...recent.value.filter(item => item !== key)].slice(0, 16)
+    preference.value = { ...preference.value, recent: [key, ...recent.value.filter(item => item !== key)].slice(0, 16) }
   }
   function toggleFavorite(key: string): void {
-    favorites.value = favorites.value.includes(key)
+    const next = favorites.value.includes(key)
       ? favorites.value.filter(item => item !== key)
       : [...favorites.value, key]
+    preference.value = { ...preference.value, favorites: next }
   }
   return { recent, favorites, remember, toggleFavorite }
 }

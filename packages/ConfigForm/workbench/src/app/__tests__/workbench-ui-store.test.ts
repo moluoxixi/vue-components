@@ -3,6 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createWorkbenchUiStore } from '..'
+import { createWorkspaceAccess } from '../../storage'
+import { AGENT_APPROVAL_PREFERENCE } from '../services/agent-approval'
+import 'fake-indexeddb/auto'
 
 function installColorScheme(initiallyDark = false) {
   const listeners = new Set<(event: MediaQueryListEvent) => void>()
@@ -89,18 +92,52 @@ describe('workbench UI store', () => {
       themePreference: 'dark',
       paletteFamily: 'glass',
     }))
-    const ui = createWorkbenchUiStore({})
-    expect(ui.themePreference.value).toBe('dark')
-    expect(ui.paletteFamily.value).toBe('glass')
+    const workspace = createWorkspaceAccess()
+    const adapter = await workspace.ensureStorage()
+    try {
+      const ui = createWorkbenchUiStore({}, workspace)
+      expect(ui.themePreference.value).toBe('dark')
+      expect(ui.paletteFamily.value).toBe('glass')
 
-    ui.setThemePreference('system')
-    ui.setPaletteFamily('cyber')
-    await nextTick()
-    expect(JSON.parse(localStorage.getItem('moluoxixi.config-form.workbench.appearance')!)).toEqual({
-      version: 1,
-      themePreference: 'system',
-      paletteFamily: 'cyber',
-    })
+      ui.setThemePreference('system')
+      ui.setPaletteFamily('cyber')
+      await nextTick()
+      await workspace.flush()
+      const saved = await adapter.records.get<string>('preferences', 'moluoxixi.config-form.workbench.appearance')
+      expect(JSON.parse(saved!)).toEqual({
+        version: 1,
+        themePreference: 'system',
+        paletteFamily: 'cyber',
+      })
+      expect(localStorage.getItem('moluoxixi.config-form.workbench.appearance')).toContain('glass')
+    }
+    finally {
+      adapter.close()
+    }
+  })
+
+  it('stores the approval level in workspace preferences and restores it', async () => {
+    const workspace = createWorkspaceAccess()
+    const adapter = await workspace.ensureStorage()
+    try {
+      await workspace.setPreference(AGENT_APPROVAL_PREFERENCE, 'invalid')
+      const ui = createWorkbenchUiStore({}, workspace)
+      expect(ui.agentApprovalMode.value).toBe('review')
+      ui.setAgentApprovalMode('automatic')
+      await workspace.flush()
+      expect(await adapter.records.get('preferences', AGENT_APPROVAL_PREFERENCE)).toBe('automatic')
+      const reopened = createWorkspaceAccess()
+      const reopenedAdapter = await reopened.ensureStorage()
+      try {
+        expect(createWorkbenchUiStore({}, reopened).agentApprovalMode.value).toBe('automatic')
+      }
+      finally {
+        reopenedAdapter.close()
+      }
+    }
+    finally {
+      adapter.close()
+    }
   })
 
   it('retains the selected resource panel across handoff', () => {

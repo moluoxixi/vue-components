@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { isHttpWorkbenchRepository, loadRevisionPreview, openWorkbenchProjectRepository, PreviewRuntimeHostFrame } from '../../..'
+import { loadRevisionPreview, PreviewRuntimeHostFrame } from '../../..'
 import { createWorkbenchPreviewSession } from '../../../../session'
+import { useWorkspaceStorage } from '../../../../storage'
 import { pageDesignPath, projectsPath } from '../../../navigation'
 import './style/index.css'
 
 const route = useRoute()
+const storage = useWorkspaceStorage()
 const preview = createWorkbenchPreviewSession()
 const capture = shallowRef<Awaited<ReturnType<typeof loadRevisionPreview>>>()
 const error = ref('')
@@ -24,17 +26,12 @@ watch(() => route.fullPath, async () => {
   capture.value = undefined
   error.value = ''
   try {
-    const repository = await openWorkbenchProjectRepository()
-    try {
-      if (!isHttpWorkbenchRepository(repository))
-        throw new Error('版本预览需要连接本地工作区。请从本地服务或 MCP 打开预览链接。')
-      const next = await loadRevisionPreview(repository, { projectId: String(route.params.projectId), repositoryRevision: Number(route.params.revision), surfaceId: String(route.params.surfaceId) })
-      if (request === requestId) {
-        capture.value = next
-        preview.accept(next)
-      }
+    const { projects } = await storage.ensureStorage()
+    const next = await loadRevisionPreview(projects, { projectId: String(route.params.projectId), repositoryRevision: Number(route.params.revision), surfaceId: String(route.params.surfaceId) })
+    if (request === requestId) {
+      capture.value = next
+      preview.accept(next)
     }
-    finally { repository.close() }
   }
   catch (failure) {
     if (request === requestId)

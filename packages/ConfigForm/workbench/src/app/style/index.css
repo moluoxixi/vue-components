@@ -6,9 +6,20 @@
   min-height: 0;
   grid-area: workspace;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
 }
+
+.workbench-layout[data-agent-page='true'] > .studio-assistant-dock { grid-area: 1 / 1; z-index: 2; }
+
+.workbench-layout[data-agent-page='true'] > :is(.editor-pane, .source-pane) { visibility: hidden; }
+
+@media (width < 1360px) {
+  .workbench-layout[data-drawer-open='true'] > .studio-assistant-dock[data-layout='bottom'] { visibility: hidden; }
+}
+
+.workbench-layout > .studio-review-outlet { z-index: 4; grid-area: 1 / 1; min-height: 0; min-width: 0; pointer-events: none; }
+.studio-review-outlet > section { pointer-events: auto; }
 
 .editor-pane {
   display: grid;
@@ -38,8 +49,10 @@
   top: calc(var(--wb-visual-top, 0px) + var(--wb-safe-top, 0px));
 }
 
-.workbench-app[data-full-preview='true'] {
-  grid-template: 'toolbar' 44px 'workspace' minmax(0, 1fr) / minmax(0, 1fr);
+.workbench-app[data-fullscreen='true'] {
+  --wb-rail-width: 0px;
+  --wb-toolbar-height: 44px;
+  grid-template: 'toolbar' var(--wb-toolbar-height) 'workspace' minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .editor-pane .preview-workspace {
@@ -48,13 +61,25 @@
   inset: 0;
 }
 
-.studio-assistant-dock {
-  position: relative;
-  z-index: 2;
-  grid-area: 2 / 1;
-  min-width: 0;
-  border-top: 1px solid var(--wb-separator);
-  background: var(--wb-surface);
+.editor-pane[data-annotation-mode='true'] .mx-config-form-designer__editor-overlay {
+  visibility: hidden;
+}
+
+.studio-annotation-mode-hint {
+  position: absolute;
+  z-index: 11;
+  inset-block-start: 8px;
+  inset-inline-start: 50%;
+  max-width: calc(100% - 16px);
+  @apply m-0 px-3 py-1;
+  transform: translateX(-50%);
+  border: 1px solid var(--wb-control-border);
+  border-radius: 8px;
+  color: var(--wb-accent-text);
+  background: var(--wb-surface-raised);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
 }
 
 .studio-drawer-close {
@@ -194,15 +219,22 @@
 }
 
 .workbench-toast.el-alert {
-  z-index: 3;
+  z-index: 6;
   grid-area: 1 / 1;
-  align-self: end;
+  align-self: start;
   justify-self: end;
   @apply m-3;
   width: fit-content;
   max-width: min(440px, calc(100% - 28px));
   border: 1px solid var(--wb-positive);
   box-shadow: var(--wb-shadow-toast);
+}
+
+.workbench-layout[data-agent-page='true'] > .workbench-toast.el-alert {
+  position: absolute;
+  inset-block-start: 44px;
+  inset-inline: 0;
+  @apply mx-auto;
 }
 @media (max-width: 700px) {
   .workbench-message.el-alert {

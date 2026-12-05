@@ -13,6 +13,7 @@ import { DesignRuntimeHostFrame, StudioDesignRuntime, StudioDesignToolbar, Workb
 import { useWorkbenchUiStore } from '../../../../../composables'
 import { evaluateStudioExpression } from '../../../../../services'
 import { useTemplateDesigner } from './composables'
+import '@moluoxixi/config-form-designer/design-surface/style'
 
 const props = defineProps<{
   template: ProjectTemplateCatalogEntry

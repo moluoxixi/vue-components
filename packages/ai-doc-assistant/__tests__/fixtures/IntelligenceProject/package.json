@@ -1,0 +1,19 @@
+{
+  "name": "@fixture/inventory",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./widgets/*": {
+      "source": "./src/widgets/*.vue"
+    },
+    "./ambiguous": "./src/ambiguous.ts",
+    "./missing": "./src/missing.ts"
+  },
+  "dependencies": {
+    "vue": "catalog:build"
+  }
+}

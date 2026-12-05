@@ -15,18 +15,20 @@ import type {
   ProjectPersistenceSnapshot,
 } from '../../project'
 import type { PreviewSession, WorkbenchDesignSession, WorkbenchExportService } from '../../session'
+import type { WorkspaceAccess, WorkspaceStorageMode } from '../../storage'
 import type { WorkbenchRecoveryDraftSummary, WorkbenchUiStore } from '../types'
 import { compileCanonicalProject } from '@moluoxixi/config-form-compiler'
 import { createProjectSnapshot } from '@moluoxixi/config-form-model'
 import { initializePrototypeProjectSession } from '@moluoxixi/config-form-prototype-runtime/session'
 import { isStudioPresetId } from '@moluoxixi/config-form-studio'
+import { watch } from 'vue'
 import { loadWorkbenchAdapter } from '../../adapters'
 import {
   createProjectCoordinationChannel,
   createProjectEditorSession,
   createProjectPersistenceSession,
 } from '../../project'
-import { createWorkbenchRecoveryDraftStore, discoverWorkspaceUrl, isHttpWorkbenchRepository, openWorkbenchProjectRepository } from './workspace-repository'
+import { isHttpWorkbenchRepository } from './workspace-repository'
 
 export function createWorkbenchProjectBinding(options: {
   configError: Ref<string>
@@ -47,7 +49,8 @@ export function createWorkbenchProjectBinding(options: {
   repository: ShallowRef<ProjectRepository | undefined>
   ui: WorkbenchUiStore
   workbenchLocale: ComputedRef<ReturnType<typeof createDesignerLocale>>
-  storageInfo: Ref<{ mode: 'browser' | 'local', name: string, connected: boolean }>
+  storageInfo: Ref<{ mode: WorkspaceStorageMode, name: string, connected: boolean }>
+  workspace: WorkspaceAccess
 }) {
   const {
     configError,
@@ -76,6 +79,7 @@ export function createWorkbenchProjectBinding(options: {
   let persistenceSession: ProjectPersistenceSession | undefined
   let projectSessionIdSequence = 0
   let previewSessionSequence = 0
+  let previewedSnapshot: { projectId: string, surfaceId: string, editVersion: number, contentHash: string } | undefined
   let projectedSurfaceId = ''
 
   function resolveCurrentSurfaceId(
@@ -114,6 +118,22 @@ export function createWorkbenchProjectBinding(options: {
       return
 
     designSession.accept(snapshot, nextSurfaceId, changeSet)
+    if (pageChanged)
+      designSession.selectedIds.value = []
+    if (ui.previewOpen.value)
+      preparePreview(snapshot, nextSurfaceId)
+    else if (previewSession.compilation.value)
+      previewSession.clear()
+  }
+
+  function preparePreview(snapshot: ProjectEditorSessionSnapshot, surfaceId: string): void {
+    if (previewSession.compilation.value
+      && previewedSnapshot?.projectId === snapshot.document.id
+      && previewedSnapshot.surfaceId === surfaceId
+      && previewedSnapshot.editVersion === snapshot.editVersion
+      && previewedSnapshot.contentHash === snapshot.contentHash) {
+      return
+    }
     // A project may start with a dialog or drawer. Its design can be saved
     // before a navigable home page exists for the project experience.
     if (!snapshot.document.homeSurfaceId) {
@@ -128,11 +148,11 @@ export function createWorkbenchProjectBinding(options: {
       return
     }
 
-    const previewSurface = snapshot.document.surfacesById[nextSurfaceId]
+    const previewSurface = snapshot.document.surfacesById[surfaceId]
     let compilation = capture.compilation
-    if (previewSurface?.kind === 'page' && nextSurfaceId !== snapshot.document.homeSurfaceId) {
+    if (previewSurface?.kind === 'page' && surfaceId !== snapshot.document.homeSurfaceId) {
       const selected = compileCanonicalProject({
-        snapshot: createProjectSnapshot({ ...snapshot.document, homeSurfaceId: nextSurfaceId }, snapshot.editVersion),
+        snapshot: createProjectSnapshot({ ...snapshot.document, homeSurfaceId: surfaceId }, snapshot.editVersion),
         registry: capture.compilation.registry,
       })
       if (!selected.success) {
@@ -169,9 +189,19 @@ export function createWorkbenchProjectBinding(options: {
       sessionId: `${snapshot.document.id}:preview:${sequence}`,
     })
 
-    if (pageChanged)
-      designSession.selectedIds.value = []
+    previewedSnapshot = {
+      projectId: snapshot.document.id,
+      surfaceId,
+      editVersion: snapshot.editVersion,
+      contentHash: snapshot.contentHash,
+    }
   }
+
+  watch(ui.previewOpen, (open) => {
+    const snapshot = projectSessionSnapshot.value
+    if (open && snapshot)
+      preparePreview(snapshot, currentSurfaceId.value)
+  })
 
   async function disposeProjectPersistence(): Promise<void> {
     unsubscribePersistenceSession?.()
@@ -192,12 +222,12 @@ export function createWorkbenchProjectBinding(options: {
   ): Promise<boolean> {
     const nextSurfaceId = resolveCurrentSurfaceId(session.snapshot, preferredSurfaceId)
     const sessionId = `${session.snapshot.document.id}:workbench:${++projectSessionIdSequence}:${Date.now().toString(36)}`
-    const draftStore = createWorkbenchRecoveryDraftStore(activeRepository)
+    const draftStore = await openRecoveryDraftStore()
+    if (!draftStore)
+      throw new Error('Workspace recovery storage is unavailable.')
     let coordination: ReturnType<typeof createProjectCoordinationChannel> | undefined
     let nextPersistenceSession: ProjectPersistenceSession | undefined
     try {
-      if ('open' in draftStore)
-        await draftStore.open()
       if (!canActivate()) {
         draftStore.close()
         return false
@@ -385,17 +415,18 @@ export function createWorkbenchProjectBinding(options: {
   }
 
   async function initializeRepository(): Promise<void> {
-    const workspaceUrl = await discoverWorkspaceUrl()
-    if (workspaceUrl)
-      options.storageInfo.value = { mode: 'local', name: new URL(workspaceUrl).host, connected: false }
-    const openedRepository = await openWorkbenchProjectRepository()
+    const pending = options.workspace.ensureStorage()
+    const selected = options.workspace.configuration.value
+    options.storageInfo.value = { mode: selected.mode, name: selected.endpoint ?? 'IndexedDB', connected: false }
+    const storage = await pending
     if (isDisposed()) {
-      openedRepository.close()
+      storage.close()
       return
     }
+    const openedRepository = storage.projects
     repository.value = openedRepository
+    options.storageInfo.value = { mode: storage.mode, name: storage.name, connected: true }
     if (isHttpWorkbenchRepository(openedRepository)) {
-      options.storageInfo.value = { mode: 'local', name: openedRepository.workspaceName, connected: true }
       openedRepository.subscribeConnection(connected => options.storageInfo.value = { ...options.storageInfo.value, connected })
       let changes: Promise<void> = Promise.resolve()
       openedRepository.subscribeChanges((change) => {
@@ -426,11 +457,20 @@ export function createWorkbenchProjectBinding(options: {
       })
     }
     await refreshProjects()
-    if (isDisposed() || repository.value !== openedRepository)
-      return
-    const first = projects.value[0]
-    if (first)
-      await openProject(first.id)
+  }
+
+  async function openRecoveryDraftStore() {
+    const store = options.workspace.adapter.value?.drafts()
+    if (store && 'open' in store && typeof store.open === 'function') {
+      try {
+        await store.open()
+      }
+      catch (error) {
+        store.close()
+        throw error
+      }
+    }
+    return store
   }
 
   function invalidateOpenRequests(): void {
@@ -455,6 +495,7 @@ export function createWorkbenchProjectBinding(options: {
     initializeRepository,
     invalidateOpenRequests,
     openProject,
+    openRecoveryDraftStore,
     refreshProjects,
     requestOpenProject,
     selectCurrentSurface,

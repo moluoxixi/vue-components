@@ -1,6 +1,7 @@
 import type { DesignerLocaleOptions, DesignSurfaceToolbarScope } from '@moluoxixi/config-form-designer'
 import type { ProjectSurface, ReadonlyProjectDocument } from '@moluoxixi/config-form-model'
 import type { WorkbenchLocaleId } from '../../locale'
+import type { WorkspaceStorageMode } from '../../storage'
 import type { PreviewViewport } from '../../studio'
 
 export type WorkbenchExportMode = 'source' | 'config'
@@ -17,14 +18,13 @@ export interface WorkbenchTopbarProps {
   localeId: WorkbenchLocaleId
   inspectorOpen?: boolean
   inspectorPanelId?: string
-  canvasFocused?: boolean
   draftPreview?: boolean
-  fullPreview?: boolean
+  fullscreen?: boolean
   previewOpen?: boolean
   sourceOpen?: boolean
   repositoryRevision?: number
   statusLabel: string
-  storageInfo?: { mode: 'browser' | 'local', name: string, connected: boolean }
+  storageInfo?: { mode: WorkspaceStorageMode, name: string, connected: boolean }
   viewport?: PreviewViewport
   zoom?: number
 }

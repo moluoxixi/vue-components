@@ -2,21 +2,38 @@
 import type { ExperienceRuntimeHostIdentityEvent } from '../../../runtime-host'
 import type { PreviewWorkspaceEmits, PreviewWorkspaceProps } from '../../../studio'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { STUDIO_FRAME_WIDTHS } from '../../../studio'
 import PreviewRuntimeHostFrame from '../PreviewRuntimeHostFrame/index.vue'
 import StudioExperienceInspector from './components/StudioExperienceInspector.vue'
 
-const props = defineProps<PreviewWorkspaceProps>()
-const emit = defineEmits<PreviewWorkspaceEmits>()
+const props = defineProps<PreviewWorkspaceProps & { annotating?: boolean }>()
+const emit = defineEmits<PreviewWorkspaceEmits & {
+  cancelAnnotation: []
+}>()
 const workspace = useTemplateRef<HTMLElement>('workspace')
 const previewCanvas = useTemplateRef<HTMLElement>('previewCanvas')
 const stageWidth = ref(0)
 let stageObserver: ResizeObserver | undefined
 let returnFocus: HTMLElement | undefined
-onMounted(() => {
+
+function focusPreview(): void {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-  workspace.value?.focus()
+  void nextTick(() => {
+    if (props.open)
+      workspace.value?.focus()
+  })
+}
+
+function restoreFocus(): void {
+  if (workspace.value?.contains(document.activeElement) && returnFocus?.isConnected)
+    returnFocus.focus()
+}
+
+watch(() => props.open, open => open ? focusPreview() : restoreFocus())
+onMounted(() => {
+  if (props.open)
+    focusPreview()
   const element = previewCanvas.value
   if (element) {
     stageObserver = new ResizeObserver(([entry]) => stageWidth.value = entry?.contentRect.width ?? 0)
@@ -24,8 +41,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
-  if (workspace.value?.contains(document.activeElement) && returnFocus?.isConnected)
-    returnFocus.focus()
+  restoreFocus()
   stageObserver?.disconnect()
 })
 
@@ -47,7 +63,9 @@ const frameStyle = computed(() => ({
   '--studio-preview-height': `${100 / frameScale.value}%`,
 }))
 function closeWithEscape(): void {
-  if (props.full)
+  if (props.annotating)
+    emit('cancelAnnotation')
+  else if (props.full)
     emit('toggleFullscreen')
   else
     emit('close')
@@ -61,7 +79,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
 
 <template>
   <section
-    v-if="props.open"
+    v-show="props.open"
     ref="workspace"
     class="preview-workspace"
     :aria-label="locale.t('preview.page', 'Page preview')"
@@ -75,6 +93,9 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
     >
       <div class="preview-body" :class="{ 'has-inspector': props.inspect && !props.draft }">
         <div ref="previewCanvas" class="preview-canvas">
+          <p v-if="props.annotating" class="preview-annotation-hint" role="status">
+            {{ locale.locale === 'zh-CN' ? '点击元素或拖框选择多个组件。按 Esc 退出。' : 'Click an element or drag to annotate a group. Press Esc to exit.' }}
+          </p>
           <p v-if="runtimeAvailable && !props.draft && props.state.tone === 'error'" class="preview-diagnostics" role="alert">
             {{ props.state.label }}
           </p>
@@ -108,3 +129,14 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
     </aside>
   </section>
 </template>
+
+<style scoped>
+@reference "../../../styles/tailwind.css";
+
+.preview-annotation-hint {
+  flex: none;
+  @apply mt-0 mb-2 mx-auto;
+  color: var(--wb-muted);
+  font-size: 12px;
+}
+</style>

@@ -66,6 +66,7 @@ export function useRendererController<TValues extends ConfigFormValues>(
     // attribute and slot callback types are never invoked at this boundary.
     fields: () => props.fields as unknown as ControllerNode<TValues>[],
     model: {
+      get immutable() { return props.model.immutable },
       read: () => props.model.read(),
       write: (values) => {
         writingModel = true

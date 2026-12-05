@@ -1,5 +1,6 @@
 import { createElementPlusDocsTheme } from '@moluoxixi/vitepress-theme-element-plus'
 import { VueQueryPlugin } from '@tanstack/vue-query'
+import { defineAsyncComponent } from 'vue'
 import { SiteHome } from './components'
 import { docsContent } from './integration'
 import '@moluoxixi/rich-text-editor/styles'
@@ -12,6 +13,7 @@ const theme = createElementPlusDocsTheme({
     app.use(VueQueryPlugin)
     app.use(docsContent)
     app.component('SiteHome', SiteHome)
+    app.component('WorkbenchExamplePreview', defineAsyncComponent(() => import('./components/WorkbenchExamplePreview.vue')))
   },
 })
 

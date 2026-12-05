@@ -1,3 +1,4 @@
+import type { ChatAnnotation, ChatAttachment, ChatHistorySummary, ChatModelProfile, ChatProgressEvent, ChatReference } from '@moluoxixi/ai-chat/protocol'
 import type { ProjectDocument, ProjectOperation } from '@moluoxixi/config-form-model'
 
 export interface AssistantMessage {
@@ -23,6 +24,7 @@ export interface AssistantStatus {
   configured: boolean
   provider?: string
   model?: string
+  profiles?: ChatModelProfile[]
 }
 
 export type AssistantChatEvent
@@ -40,7 +42,24 @@ export interface StudioEditProposal {
   surfaceId?: string
 }
 
+export interface StudioProposalGuidance {
+  id: string
+  message: string
+  annotations?: ChatAnnotation<StudioLayerChatTarget>[]
+  references?: ChatReference<StudioLayerChatTarget>[]
+  attachments?: ChatAttachment[]
+}
+
+export interface StudioLayerChatTarget {
+  surfaceId: string
+  nodeId: string
+  relatedNodeIds?: string[]
+}
+
 export type StudioProposalEvent
   = { type: 'progress', stage: 'context' | 'changes', count?: number }
+    | ChatProgressEvent
+    | { type: 'history-summary', summary: ChatHistorySummary }
+    | { type: 'guidance', ids: string[] }
     | { type: 'proposal', data: StudioEditProposal }
-    | { type: 'error', message: string }
+    | { type: 'error', message: string, code?: string }

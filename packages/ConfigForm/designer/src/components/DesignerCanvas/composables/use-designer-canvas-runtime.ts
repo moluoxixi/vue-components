@@ -8,7 +8,7 @@ import type {
   DesignerRuntimePointerPayload,
   DesignerRuntimeRect,
 } from '../types'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 
 interface UseDesignerCanvasRuntimeOptions {
   beginNodeDragFromRuntime: (nodeId: string, point: { x: number, y: number }, pointerId: number) => void
@@ -37,8 +37,9 @@ function finiteRect(rect: DesignerRuntimeRect): boolean {
 }
 
 export function useDesignerCanvasRuntime(options: UseDesignerCanvasRuntimeOptions) {
-  const externalGeometry = ref<DesignerRuntimeGeometrySnapshot>()
+  const externalGeometry = shallowRef<DesignerRuntimeGeometrySnapshot>()
   const externalGeometryAnchor = ref<{ left: number, scale: number, top: number }>()
+  const geometryById = computed(() => new Map(externalGeometry.value?.nodes.map(node => [node.nodeId, node])))
   const pointerHandlers: DesignerRuntimePointerHandlers = {}
 
   const surfaceModel = computed<ModelJsonObject>({
@@ -59,41 +60,39 @@ export function useDesignerCanvasRuntime(options: UseDesignerCanvasRuntimeOption
     return new Set(selectedIds ?? (selectedId ? [selectedId] : []))
   }
 
-  function currentExternalRect(rect: DesignerRuntimeRect): DesignerRuntimeRect {
+  function projectRuntimeRect(): ((rect: DesignerRuntimeRect) => DesignerRuntimeRect) | undefined {
     const sheetRect = options.sheetRef.value?.getBoundingClientRect()
     const anchor = externalGeometryAnchor.value
     if (!sheetRect || !anchor)
-      return rect
+      return undefined
     const scale = options.cameraScale() / anchor.scale
-    const left = sheetRect.left + (rect.left - anchor.left) * scale
-    const top = sheetRect.top + (rect.top - anchor.top) * scale
-    const width = rect.width * scale
-    const height = rect.height * scale
-    return {
-      bottom: top + height,
-      height,
-      left,
-      right: left + width,
-      top,
-      width,
+    return (rect) => {
+      const left = sheetRect.left + (rect.left - anchor.left) * scale
+      const top = sheetRect.top + (rect.top - anchor.top) * scale
+      const width = rect.width * scale
+      const height = rect.height * scale
+      return { bottom: top + height, height, left, right: left + width, top, width }
     }
   }
 
   function runtimeNodeGeometry(): DesignerRuntimeNodeGeometry[] {
     void options.elementVersion.value
-    return externalGeometry.value?.nodes.map(node => ({
-      ...node,
-      rect: currentExternalRect(node.rect),
-    })) ?? []
+    const project = projectRuntimeRect()
+    return externalGeometry.value?.nodes.map(node => project ? { ...node, rect: project(node.rect) } : node) ?? []
   }
 
   function runtimeNodeGeometryById(nodeId: string): DesignerRuntimeNodeGeometry | undefined {
-    return runtimeNodeGeometry().find(node => node.nodeId === nodeId)
+    void options.elementVersion.value
+    const node = geometryById.value.get(nodeId)
+    if (!node)
+      return undefined
+    const project = projectRuntimeRect()
+    return project ? { ...node, rect: project(node.rect) } : node
   }
 
   function runtimeLayoutRect(): DesignerRuntimeRect | undefined {
     const rect = externalGeometry.value?.layoutRect
-    return rect ? currentExternalRect(rect) : undefined
+    return rect ? (projectRuntimeRect()?.(rect) ?? rect) : undefined
   }
 
   function updateRuntimeGeometry(snapshot: DesignerRuntimeGeometrySnapshot): void {

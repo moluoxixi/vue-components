@@ -12,8 +12,7 @@ import { createChecker } from 'vue-component-meta'
  *
  * 取代旧的 vue-docgen-api + 手写 type-resolver/external-type-resolver：
  * checker 直接解析 defineProps<导入接口>() / Omit/Pick 别名 / 第三方类型，prop 类型不再退化 unknown。
- * 类型展开由 meta 的嵌套 schema 树承载，本模块把它拍平回项目既有的扁平 TypeDefInfo 结构，
- * 保持下游（generator/indexer/DetailView/protocol）零改动。
+ * 此处把 meta 的嵌套 schema 转为既有文档表格使用的 TypeDefInfo 结构。
  *
  * 设计取舍：
  * - schema.ignore 在第三方 / DOM 类型边界停止展开（实证：不设则单组件 schema 达 66MB~191MB），

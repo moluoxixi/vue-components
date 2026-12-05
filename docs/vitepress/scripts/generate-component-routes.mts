@@ -1,9 +1,12 @@
+import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { documentationKey } from '../../../packages/component-intelligence-workbench/src/shared/services/documentation-feed.ts'
 import { docsProject, getLocalizedComponents } from '../.vitepress/catalog/index.ts'
 import { docsLocales } from '../.vitepress/site/config/index.ts'
+import { readComponentDelivery } from './component-delivery.mts'
 import {
   createComponentRouteLocaleOptions,
   createComponentRoutePaths,
@@ -17,6 +20,7 @@ export function generateComponentRoutes(
   contentRoot = resolve(
     process.env.ELEMENT_PLUS_DOCS_CONTENT_ROOT ?? resolve(docsRoot, '.generated/content'),
   ),
+  delivery = readComponentDelivery(),
 ): number {
   let generatedCount = 0
 
@@ -30,7 +34,13 @@ export function generateComponentRoutes(
     const sourceDocIncludePrefix = `${relative(outputDirectory, root).replaceAll('\\', '/')}/`
     const result = createComponentRoutePaths({
       root,
-      components: getLocalizedComponents(locale),
+      components: getLocalizedComponents(locale).flatMap((component) => {
+        const entry = delivery.get(documentationKey(component))
+        if (entry?.provided === false)
+          return []
+        const examplePreview = entry?.examples.length ? Buffer.from(JSON.stringify(entry.examples)).toString('base64') : undefined
+        return [{ ...component, examplePreview }]
+      }),
       locale: createComponentRouteLocaleOptions(locale, sourceDocIncludePrefix),
     })
     const generatedNames = new Set(result.paths.map(route => `${route.params.slug}.md`))

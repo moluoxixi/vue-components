@@ -116,10 +116,10 @@ describe('component discovery（公共入口扫描）', () => {
       .toEqual([expect.objectContaining({ exportName: 'ElementLikeForm' })])
   })
 
-  it('未配置且多个 package public entry 都导出组件时直接 FAIL，要求显式配置入口', async () => {
-    await expect(discoverComponentSources({ root }))
+  it('报告缺失的文档源码入口', async () => {
+    await expect(discoverComponentSources({ root, componentEntries: ['packages/missing/index.ts'] }))
       .rejects
-      .toThrow(/multiple component package entries found/)
+      .toThrow(/component entry not found/)
   })
 
   it('配置入口没有公共 Vue 组件时直接 FAIL', async () => {
@@ -186,23 +186,6 @@ describe('component discovery（公共入口扫描）', () => {
     expect(components).toEqual([
       expect.objectContaining({ exportName: 'NamedButton', packageName: '@scope/ui' }),
     ])
-  })
-
-  it('未配置且只有一个 package public entry 导出组件时可自动识别', async () => {
-    const singleRoot = join(root, 'single')
-    const packageDir = join(singleRoot, 'packages', 'single-ui')
-    await writePackage(packageDir, '@scope/single-ui')
-    await mkdir(join(packageDir, 'src'), { recursive: true })
-    await writeFile(join(packageDir, 'index.ts'), `export { default as OnlyButton } from './src/index.vue'\n`, 'utf8')
-    await writeFile(join(packageDir, 'src', 'index.vue'), SFC, 'utf8')
-
-    const components = await discoverComponentSources({ root: singleRoot })
-
-    expect(components).toHaveLength(1)
-    expect(components[0]).toMatchObject({
-      exportName: 'OnlyButton',
-      packageName: '@scope/single-ui',
-    })
   })
 
   it('仅有 default 的公共入口仍能发现组件', async () => {

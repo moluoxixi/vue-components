@@ -1,33 +1,41 @@
 <script setup lang="ts">
-import { Folder, Monitor, Unplug } from '@lucide/vue'
+import type { WorkspaceStorageMode } from '../../../storage'
+import { Monitor, Server, Unplug } from '@lucide/vue'
 import { computed, useTemplateRef } from 'vue'
+import { useOptionalWorkspaceStorage } from '../../../storage'
 import './style/index.css'
 
-const props = defineProps<{ storage: { mode: 'browser' | 'local', name: string, connected: boolean }, locale?: string }>()
+const props = defineProps<{ storage: { mode: WorkspaceStorageMode, name: string, connected: boolean }, locale?: string }>()
+const workspace = useOptionalWorkspaceStorage()
 const storageTooltip = useTemplateRef<{ hide: () => void, onOpen: (event?: Event) => void, onClose: (event?: Event) => void }>('storageTooltip')
 const chinese = computed(() => props.locale !== 'en-US')
 const label = computed(() => !props.storage.connected
   ? chinese.value ? '存储：工作区已断开' : 'Storage: disconnected'
-  : props.storage.mode === 'local'
-    ? chinese.value ? '存储：本地工作区' : 'Storage: workspace'
-    : chinese.value ? '存储：浏览器本地' : 'Storage: browser')
+  : props.storage.mode === 'database'
+    ? chinese.value ? '存储：数据库' : 'Storage: database'
+    : chinese.value ? '存储：本地 IndexedDB' : 'Storage: local IndexedDB')
 const details = computed(() => {
   if (!props.storage.connected) {
     return chinese.value
-      ? [`本地工作区「${props.storage.name}」连接已断开。`, '请启动或恢复本地工作区服务，连接恢复后再继续保存。']
-      : [`The connection to local workspace “${props.storage.name}” was lost.`, 'Start or restore the local workspace service, then resume saving once connected.']
+      ? [`存储「${props.storage.name}」未连接。`, '恢复连接后可继续保存。点击查看工作区存储设置。']
+      : [`Storage “${props.storage.name}” is disconnected.`, 'Restore the connection to resume saving. Open workspace storage settings for details.']
   }
-  if (props.storage.mode === 'local') {
+  if (props.storage.mode === 'database') {
     return chinese.value
-      ? [`项目保存在本机工作区「${props.storage.name}」。`, '连接此工作区的浏览器和 AI 工具可读取同一份项目。']
-      : [`Projects are stored in local workspace “${props.storage.name}” on this computer.`, 'Browsers and AI tools connected to this workspace can access the same projects.']
+      ? [`数据保存在「${props.storage.name}」的数据库中。`, '点击查看迁移和备份。']
+      : [`Data is stored in the “${props.storage.name}” database.`, 'Open workspace storage for transfers and backups.']
   }
   return chinese.value
-    ? ['项目保存在当前浏览器，刷新或重新打开后仍可使用。', '不会自动同步到其他浏览器或设备；清除网站数据会移除本地项目。', '备份或迁移：通过项目操作导出 JSON，再导入目标浏览器。']
-    : ['Projects stay in this browser after a refresh or reopening.', 'They do not sync automatically to other browsers or devices. Clearing site data removes these projects.', 'To back up or move a project, export JSON from its actions menu, then import it in the destination browser.']
+    ? ['数据保存在当前浏览器的 IndexedDB。点击查看迁移和备份。']
+    : ['Data stays in this browser’s IndexedDB. Open workspace storage for transfers and backups.']
 })
 
 function openDetails(event: MouseEvent): void {
+  if (workspace) {
+    storageTooltip.value?.hide()
+    workspace.settingsOpen.value = true
+    return
+  }
   // Safari does not focus buttons after a tap; keep Escape and blur available.
   ;(event.currentTarget as HTMLButtonElement).focus({ preventScroll: true })
   storageTooltip.value?.onOpen(event)
@@ -62,7 +70,7 @@ function openDetails(event: MouseEvent): void {
       @keydown.esc.stop="storageTooltip?.hide()"
     >
       <Unplug v-if="!props.storage.connected" :size="16" aria-hidden="true" />
-      <Folder v-else-if="props.storage.mode === 'local'" :size="16" aria-hidden="true" />
+      <Server v-else-if="props.storage.mode === 'database'" :size="16" aria-hidden="true" />
       <Monitor v-else :size="16" aria-hidden="true" />
       <span class="sr-only" role="status" aria-live="polite">{{ label }}</span>
     </button>

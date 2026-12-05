@@ -1,5 +1,6 @@
 export type * from './appearance'
 export type * from './assets'
+export type * from './canvas-annotations'
 export type * from './controller'
 export type * from './route-sync'
 export type * from './topbar'

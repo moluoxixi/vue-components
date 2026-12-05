@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { createProject, openPageManagement, openWorkspaceResource, runWorkspaceAction, selectDatasetView } from './helpers'
+import { createProject, openPageManagement, openWorkspaceResource, runWorkspaceAction, selectDatasetView, showWorkbenchDesign } from './helpers'
 
 const phones = [
   { width: 320, height: 568 },
@@ -33,6 +33,39 @@ async function noOverflow(page: Page): Promise<void> {
   }))
   expect(overflow).toEqual({ x: 0, y: 0, uncompiled: false })
 }
+
+test('touch creates and reopens a preview annotation without activating the page button', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('[data-project-create]').click()
+  const project = page.locator('.project-creation-dialog:visible')
+  await project.getByRole('textbox', { name: 'Project name', exact: true }).fill('Touch annotations')
+  await project.locator('[data-project-create-submit]').click()
+  await showWorkbenchDesign(page)
+  await openWorkspaceResource(page, 'Components')
+  await page.locator('[data-material-key="native.button"]').click()
+  const close = page.getByRole('button', { name: 'Close resources', exact: true })
+  if (await close.isVisible())
+    await close.click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const agent = page.getByRole('complementary', { name: 'Agent', exact: true })
+  await page.getByRole('button', { name: 'Show preview', exact: true }).tap()
+  const runtime = page.frameLocator('iframe[data-preview-runtime-host]')
+  const button = runtime.getByRole('button', { name: 'Button', exact: true })
+  await button.evaluate(element => element.addEventListener('click', () => element.setAttribute('data-activated', 'true')))
+  await agent.getByRole('button', { name: 'Annotate preview', exact: true }).tap()
+  await button.tap()
+  await expect(button).not.toHaveAttribute('data-activated')
+  const note = page.getByRole('textbox', { name: 'Annotation text', exact: true })
+  await fits(note)
+  await note.fill('Increase the button size.')
+  await page.getByRole('button', { name: 'Add to Agent', exact: true }).tap()
+  await agent.getByRole('button', { name: 'Exit annotation mode', exact: true }).tap()
+  await agent.getByText('1 annotation', { exact: true }).tap()
+  await agent.getByRole('button', { name: 'Locate annotation for Button', exact: true }).tap()
+  await runtime.getByRole('button', { name: 'Edit annotation 1 · Button', exact: true }).tap()
+  await expect(note).toHaveValue('Increase the button size.')
+  await noOverflow(page)
+})
 
 test('phone layouts retain readable controls, rem spacing and reachable data actions across rotation', async ({ page }) => {
   test.setTimeout(120_000)
@@ -121,6 +154,7 @@ test('preview and source use the remaining phone space without shrinking the run
     expect((await page.locator('.project-theme-tabs > .el-tabs__content').boundingBox())!.height).toBeGreaterThan(44)
   }
   await page.getByRole('button', { name: 'Show preview', exact: true }).click()
+  const agent = page.getByRole('complementary', { name: 'Agent', exact: true })
   for (const viewport of phones) {
     await page.setViewportSize(viewport)
     const preview = page.getByRole('complementary', { name: 'Page preview', exact: true })
@@ -128,7 +162,11 @@ test('preview and source use the remaining phone space without shrinking the run
     const frame = preview.locator('iframe')
     await fits(frame)
     expect((await frame.boundingBox())!.height).toBeGreaterThan(160)
-    await fits(page.getByRole('textbox', { name: 'Message Agent', exact: true }))
+    const launcher = agent.getByRole('button', { name: 'Expand Agent', exact: true })
+    if (await launcher.isVisible())
+      await launcher.tap()
+    await fits(agent.getByRole('textbox', { name: 'Message Agent', exact: true }))
+    await agent.getByRole('button', { name: 'Collapse Agent', exact: true }).tap()
     await noOverflow(page)
   }
   await runWorkspaceAction(page, 'Handoff')
@@ -157,31 +195,34 @@ test('preview and source use the remaining phone space without shrinking the run
 })
 
 for (const locale of ['zh-CN', 'en-US'] as const) {
-  test(`${locale} browser storage explanation opens by touch and stays readable in narrow navigation`, async ({ page }) => {
+  test(`${locale} workspace storage opens by touch and stays reachable in narrow navigation`, async ({ page }) => {
     await page.addInitScript(value => localStorage.setItem('moluoxixi.config-form.workbench.locale', value), locale)
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/#/projects')
-    const label = locale === 'zh-CN' ? '存储：浏览器本地' : 'Storage: browser'
+    const label = locale === 'zh-CN' ? '存储：本地 IndexedDB' : 'Storage: local IndexedDB'
     const status = page.getByRole('button', { name: label, exact: true })
-    const tooltip = page.getByRole('tooltip')
+    const storage = page.getByRole('dialog', { name: locale === 'zh-CN' ? '工作区存储' : 'Workspace storage', exact: true })
+    const backup = storage.getByRole('button', { name: locale === 'zh-CN' ? '备份' : 'Back up', exact: true })
     await fits(status)
     await status.tap()
-    await expect(tooltip).toContainText(locale === 'zh-CN' ? '清除网站数据会移除本地项目' : 'Clearing site data removes these projects')
-    await expect(tooltip).toContainText('JSON')
-    await fits(tooltip)
+    await expect(storage).toContainText(locale === 'zh-CN' ? '本地模式使用 IndexedDB' : 'Local mode uses IndexedDB')
+    await expect(storage).toHaveCSS('transform', 'none')
+    await fits(storage)
+    await fits(backup)
     await noOverflow(page)
     await page.keyboard.press('Escape')
-    await expect(tooltip).not.toBeVisible()
+    await expect(storage).not.toBeVisible()
     await page.getByRole('link', { name: locale === 'zh-CN' ? '模板管理' : 'Template management', exact: true }).tap()
     // The destination creates a new navigation shell. Do not tap the old
     // storage button while the lazy route is still replacing it.
     await expect(page.getByRole('main', { name: locale === 'zh-CN' ? '模板管理' : 'Template management', exact: true })).toBeVisible()
     await fits(status)
     await status.tap()
-    await fits(tooltip)
-    await expect(tooltip).toContainText(locale === 'zh-CN' ? '不会自动同步' : 'do not sync automatically')
-    await page.locator('.management-navigation').tap({ position: { x: 1, y: 1 } })
-    await expect(tooltip).not.toBeVisible()
+    await expect(storage).toHaveCSS('transform', 'none')
+    await fits(storage)
+    await fits(backup)
+    await storage.getByRole('button', { name: 'Close this dialog', exact: true }).tap()
+    await expect(storage).not.toBeVisible()
     await noOverflow(page)
   })
 }

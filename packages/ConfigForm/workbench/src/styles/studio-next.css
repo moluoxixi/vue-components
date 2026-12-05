@@ -92,12 +92,6 @@
   box-shadow: none;
 }
 
-.embedded-designer .mx-config-form-designer__canvas-viewport,
-.preview-workspace .preview-canvas {
-  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--wb-muted) 23%, transparent) 0.8px, transparent 1px);
-  background-size: 16px 16px;
-}
-
 .workbench-app .embedded-designer .mx-config-form-designer__canvas-viewport {
   @apply pt-4;
 }
@@ -200,20 +194,6 @@
 .embedded-designer .mx-config-form-designer__workspace-panel.is-canvas {
   position: relative;
   isolation: isolate;
-}
-
-.studio-review-outlet:not(:empty) {
-  position: absolute;
-  z-index: 11;
-  inset: 0;
-}
-
-.studio-review-outlet {
-  pointer-events: none;
-}
-
-.studio-review-outlet > section {
-  pointer-events: auto;
 }
 
 .embedded-designer .mx-config-form-designer__workspace-panel.is-canvas:has(.studio-assistant-review[data-open='true']) > .mx-config-form-designer__canvas {

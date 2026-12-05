@@ -55,6 +55,12 @@ export interface ProjectSummary {
   updatedAt: string
 }
 
+export interface ProjectListQuery {
+  search?: string
+  offset?: number
+  limit?: number
+}
+
 export interface ProjectRepositorySeed {
   repositoryRevision: number
   createdAt: string
@@ -118,7 +124,7 @@ export interface ProjectRepository {
   delete: (id: string) => Promise<void>
   get: (id: string) => Promise<PersistedProjectEnvelope | undefined>
   getVersion: (projectId: string, revision: number) => Promise<PersistedProjectEnvelope | undefined>
-  list: () => Promise<ProjectSummary[]>
+  list: (query?: ProjectListQuery) => Promise<ProjectSummary[]>
   listVersions: (projectId: string) => Promise<ProjectVersionSummary[]>
   pruneVersions: (projectId: string, policy?: ProjectVersionRetentionPolicy) => Promise<void>
   readEmbedded: (input: ProjectEmbeddedResourceRead) => Promise<Uint8Array | undefined>

@@ -35,7 +35,7 @@ const {
   runtimeSessionKey,
   updateModel,
 } = protocol
-const model = { read: () => modelValue.value, write: updateModel }
+const model = { immutable: true, read: () => modelValue.value, write: updateModel }
 const runtimeErrorTitle = computed(
   () => WORKBENCH_MESSAGES[
     runtimeLocale.value === 'zh-CN' ? 'zh-CN' : 'en-US'

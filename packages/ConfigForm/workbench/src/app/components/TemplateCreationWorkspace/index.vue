@@ -27,10 +27,10 @@ import {
   analyzeTemplateEligibility,
   builtInTemplateCatalogProvider,
   createTemplateCatalogService,
-  createUserTemplateStore,
   prepareTemplatePreview,
 } from '../../../project'
 import { useWorkbenchController, useWorkbenchUiStore } from '../../composables'
+import { useWorkspaceTemplates } from '../../composables/use-workspace-templates'
 import DesignRuntimeHostFrame from '../DesignRuntimeHostFrame/index.vue'
 import SurfacePresentationFrame from '../SurfacePresentationFrame.vue'
 import WorkbenchAppearancePopover from '../WorkbenchAppearancePopover.vue'
@@ -43,7 +43,7 @@ const emit = defineEmits<TemplateCreationWorkspaceEmits>()
 const controller = useWorkbenchController()
 const ui = useWorkbenchUiStore()
 const locale = computed(() => createDesignerLocale(props.locale))
-const templateStore = createUserTemplateStore()
+const templateStore = useWorkspaceTemplates()
 const catalogService = createTemplateCatalogService([builtInTemplateCatalogProvider, templateStore.provider])
 const catalogDrawerTrigger = useTemplateRef<{ $el?: HTMLButtonElement }>('catalogDrawerTrigger')
 const drawerCatalog = useTemplateRef<{ focusSearch: () => void }>('drawerCatalog')
@@ -459,7 +459,6 @@ onBeforeUnmount(() => {
   disposed = true
   catalogRequest += 1
   previewRequest += 1
-  templateStore.close()
   document.removeEventListener('keydown', handleEscape)
   document.removeEventListener('keydown', handleCatalogDrawerKeydown, true)
 })

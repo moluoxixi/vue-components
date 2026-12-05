@@ -13,6 +13,7 @@ export interface ComponentRoute {
   slug: string
   description: string
   searchAliases?: readonly string[]
+  examplePreview?: string
 }
 
 export interface ComponentRoutePath {
@@ -40,6 +41,7 @@ export interface ComponentRouteLocaleOptions {
   headings: {
     api: string
     contributors: string
+    examples?: string
   }
 }
 
@@ -65,6 +67,7 @@ export function createComponentRouteLocaleOptions(
     headings: {
       api: messages.route.api,
       contributors: messages.route.contributors,
+      examples: locale === 'en-US' ? 'Saved usage examples' : '已保存的使用示例',
     },
   }
 }
@@ -189,6 +192,8 @@ export function renderComponentRoute(
     ))
   }
 
+  if (component.examplePreview)
+    content.push(`## ${locale.headings.examples ?? '已保存的使用示例'}\n\n<WorkbenchExamplePreview payload="${component.examplePreview}" />`)
   content.push(`## ${locale.headings.api}\n\n<ApiDocs name="${component.name}" />`)
   content.push(`## ${locale.headings.contributors}\n\n<DocContributors name="${component.name}" />`)
 

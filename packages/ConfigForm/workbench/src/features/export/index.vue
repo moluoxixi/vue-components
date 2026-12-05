@@ -20,7 +20,7 @@ import {
 } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { ConfigFormSourceViewer } from '@moluoxixi/config-form-source/viewer'
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
 import {
   createExportSession,
@@ -230,6 +230,10 @@ watch(
 )
 
 onBeforeUnmount(unsubscribeSession)
+onActivated(() => {
+  if (exportSession.sync().stale)
+    void refreshSnapshot()
+})
 
 async function refreshSnapshot(preservePinnedInput = false): Promise<void> {
   if (actionsBusy.value)

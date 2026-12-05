@@ -11,8 +11,9 @@ import type {
   ProjectEditorSession,
   ProjectEditorSessionSnapshot,
   ProjectPersistenceSnapshot,
-  ProjectSourceInput,
+  ProjectSourceInputOptions,
 } from '../../project'
+import type { WorkspaceStorageMode } from '../../storage'
 import type { StudioLayerEntry } from '../../studio'
 import type {
   WorkbenchController,
@@ -34,14 +35,11 @@ import {
   createWorkbenchLocaleOptions,
 } from '../../locale'
 import {
-  createProjectSourceInput,
-  downloadGeneratedSourceArchive,
-} from '../../project'
-import {
   createWorkbenchDesignSession,
   createWorkbenchExportService,
   createWorkbenchPreviewSession,
 } from '../../session'
+import { createWorkspaceAccess } from '../../storage'
 import { useWorkbenchControllerLifecycle } from '../composables/use-workbench-controller-lifecycle'
 import { createWorkbenchAssetCommands } from './controller-assets'
 import { createWorkbenchCreationCommands } from './controller-creation'
@@ -54,6 +52,7 @@ import { createWorkbenchThemeCommands } from './controller-theme-commands'
 export function createWorkbenchController(
   props: Readonly<WorkbenchControllerProps>,
   ui: WorkbenchUiStore,
+  workspace = createWorkspaceAccess(),
 ): WorkbenchController {
   const repository = shallowRef<ProjectRepository>()
   const currentAdapter = shallowRef<WorkbenchAdapter>()
@@ -66,7 +65,7 @@ export function createWorkbenchController(
   const configError = ref('')
   const busy = ref(false)
   const initialized = ref(false)
-  const storageInfo = ref({ mode: 'browser' as 'browser' | 'local', name: '', connected: true })
+  const storageInfo = ref({ mode: 'local' as WorkspaceStorageMode, name: '', connected: false })
   let disposed = false
   const previewSession = createWorkbenchPreviewSession()
   const designSession = createWorkbenchDesignSession({
@@ -177,16 +176,16 @@ export function createWorkbenchController(
       ?? await repository.value?.readEmbedded(input)
   }
 
-  async function sourceInputForProject(
+  async function sourceOptionsForProject(
     projectId: string,
     surfaceId?: string,
-  ): Promise<ProjectSourceInput> {
+  ): Promise<ProjectSourceInputOptions> {
     const activeRepository = repository.value
     if (!activeRepository)
       throw new TypeError('Project repository is unavailable.')
     const current = currentProject.value?.id === projectId ? currentProject.value : undefined
     if (current && currentAdapter.value) {
-      const source = createProjectSourceInput({
+      return {
         document: current,
         editVersion: projectSessionSnapshot.value?.editVersion,
         registry: currentAdapter.value.registrySnapshot,
@@ -205,8 +204,7 @@ export function createWorkbenchController(
                 }],
               }
         },
-      })
-      return source
+      }
     }
     const persisted = await activeRepository.get(projectId)
     if (!persisted)
@@ -215,7 +213,7 @@ export function createWorkbenchController(
     if (!isStudioPresetId(adapterId))
       throw new TypeError(`Unsupported Workbench adapter: ${adapterId}`)
     const adapter = await loadWorkbenchAdapter(adapterId)
-    return createProjectSourceInput({
+    return {
       document: persisted.document,
       editVersion: persisted.repositoryRevision,
       registry: adapter.registrySnapshot,
@@ -234,7 +232,7 @@ export function createWorkbenchController(
               }],
             }
       },
-    })
+    }
   }
 
   async function exportSource(
@@ -247,7 +245,11 @@ export function createWorkbenchController(
     busy.value = true
     ui.clearMessage()
     try {
-      const source = await sourceInputForProject(projectId, surfaceId)
+      const [options, { createProjectSourceInput, downloadGeneratedSourceArchive }] = await Promise.all([
+        sourceOptionsForProject(projectId, surfaceId),
+        import('../../project/export'),
+      ])
+      const source = createProjectSourceInput(options)
       const filename = await downloadGeneratedSourceArchive({
         document: source.document,
         source: source.source,
@@ -345,6 +347,7 @@ export function createWorkbenchController(
 
   let listRecoveryDraftsPort = async (): Promise<WorkbenchRecoveryDraftSummary[]> => []
   const projectBinding = createWorkbenchProjectBinding({
+    workspace,
     storageInfo,
     configError,
     currentAdapter,
@@ -392,6 +395,7 @@ export function createWorkbenchController(
     currentProject,
     disposeProjectPersistence: projectBinding.disposeProjectPersistence,
     getPersistenceSession: projectBinding.getPersistenceSession,
+    openRecoveryDraftStore: projectBinding.openRecoveryDraftStore,
     openProject: projectBinding.openProject,
     projectSession,
     recoveryDrafts,
@@ -437,7 +441,7 @@ export function createWorkbenchController(
     beforeUnloadRequired: () => persistenceSnapshot.value?.beforeUnloadRequired ?? false,
     dispose: async () => {
       await projectBinding.disposeProjectPersistence()
-      repository.value?.close()
+      workspace.adapter.value?.close()
     },
     handleVisibilityHidden: () => projectBinding.getPersistenceSession()?.handleVisibilityHidden(),
     initialize: projectBinding.initializeRepository,

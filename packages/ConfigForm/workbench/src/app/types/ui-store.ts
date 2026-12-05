@@ -1,6 +1,8 @@
 import type { DesignerLocaleOptions } from '@moluoxixi/config-form-designer'
 import type { createWorkbenchUiStore } from '../state/ui-store'
 
+export type AgentApprovalMode = 'review' | 'smart' | 'automatic'
+
 export interface WorkbenchUiStoreOptions {
   locale?: DesignerLocaleOptions
 }

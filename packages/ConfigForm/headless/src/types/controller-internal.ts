@@ -49,7 +49,7 @@ export interface ControllerValidationResult<TValues extends ConfigFormValues> {
 export interface ControllerMetaService {
   clearTouched: (instanceKeys?: readonly string[]) => void
   commitMeta: () => ConfigFormMeta
-  getFieldMeta: (instanceKey: string) => ConfigFormMeta['fields'][string]
+  getFieldMeta: (instanceKey: string, instance?: ConfigFormFieldInstance) => ConfigFormMeta['fields'][string]
   getMeta: () => ConfigFormMeta
   recaptureBaseline: () => void
   reconcileInstances: (instances: readonly ConfigFormFieldInstance[]) => void

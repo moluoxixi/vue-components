@@ -33,7 +33,7 @@ export default defineConfig({
     }),
   ],
   test: {
-    include: ['src/**/__tests__/**/*.test.ts'],
+    include: ['src/**/__tests__/**/*.test.ts', 'tests/**/*.test.ts'],
     server: {
       deps: {
         inline: [/element-plus\/(?:es\/components\/.*\/style\/index|theme-chalk)/],

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProjectSummary } from '@moluoxixi/config-form-model'
 import type { DropdownInstance, UploadFile } from 'element-plus'
+import type { ObjectDirective } from 'vue'
 import type { ProjectImageInput, ProjectManagerEmits, ProjectManagerProps } from './types'
 import {
   Code2,
@@ -23,9 +24,10 @@ import {
   Upload,
 } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, useTemplateRef, watch } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
 import WorkbenchCommandHint from '../../components/WorkbenchCommandHint/index.vue'
+import { useWorkspacePreference } from '../../storage'
 import { createPagePreviewDataUrl } from '../pages'
 
 const props = defineProps<ProjectManagerProps>()
@@ -34,13 +36,15 @@ const locale = computed(() => createDesignerLocale(props.controller.localeOption
 const query = ref('')
 const scope = ref<'all' | 'recent'>('all')
 const recentStorageKey = 'configform.workbench.recent-projects.v1'
-const recentProjectIds = ref<string[]>([])
-try {
-  const saved: unknown = JSON.parse(localStorage.getItem(recentStorageKey) ?? '[]')
-  if (Array.isArray(saved))
-    recentProjectIds.value = saved.filter((id): id is string => typeof id === 'string').slice(0, 20)
-}
-catch {}
+const recentProjectIds = useWorkspacePreference<string[]>(recentStorageKey, (data) => {
+  try {
+    const saved: unknown = JSON.parse(data ?? '[]')
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string').slice(0, 20) : []
+  }
+  catch {
+    return []
+  }
+})
 const scopes = computed(() => [
   { value: 'all', label: locale.value.t('projects.all', 'All projects') },
   { value: 'recent', label: locale.value.t('projects.recent', 'Recently opened') },
@@ -62,6 +66,30 @@ const deleteTarget = ref<ProjectSummary>()
 const renameInput = useTemplateRef<{ focus?: () => void }>('renameInput')
 const projectImageSources = ref<Record<string, string>>({})
 const projectImageKeys = ref<Record<string, string>>({})
+const visibleCovers = shallowReactive(new Set<string>())
+const coverObserver = typeof IntersectionObserver === 'undefined'
+  ? undefined
+  : new IntersectionObserver((entries) => {
+      for (const { isIntersecting, target } of entries) {
+        const id = target.closest<HTMLElement>('[data-project-id]')?.dataset.projectId
+        if (isIntersecting && id) {
+          visibleCovers.add(id)
+          coverObserver?.unobserve(target)
+        }
+      }
+    }, { rootMargin: '100px 0px' })
+const vProjectCover: ObjectDirective<HTMLElement, string> = {
+  mounted(element, { value }) {
+    if (coverObserver)
+      coverObserver.observe(element)
+    else
+      visibleCovers.add(value)
+  },
+  unmounted(element, { value }) {
+    coverObserver?.unobserve(element)
+    visibleCovers.delete(value)
+  },
+}
 
 const filteredProjects = computed(() => {
   const normalized = query.value.trim().toLocaleLowerCase()
@@ -99,7 +127,7 @@ async function syncProjectImages(projects: readonly ProjectSummary[]): Promise<v
     if (!activeIds.has(projectId))
       revokeProjectImage(projectId)
   }
-  await Promise.all(projects.map(async (project) => {
+  await Promise.all(projects.filter(project => visibleCovers.has(project.id)).map(async (project) => {
     const image = project.projectImage
     const key = image?.kind === 'embedded'
       ? `${image.id}:${image.contentHash}`
@@ -133,11 +161,12 @@ async function syncProjectImages(projects: readonly ProjectSummary[]): Promise<v
   }))
 }
 
-watch(() => props.controller.projects.value, (projects) => {
+watch([() => props.controller.projects.value, () => [...visibleCovers]], ([projects]) => {
   void syncProjectImages(projects)
 }, { immediate: true })
 
 onBeforeUnmount(() => {
+  coverObserver?.disconnect()
   for (const projectId of Object.keys(projectImageKeys.value))
     revokeProjectImage(projectId)
 })
@@ -165,10 +194,6 @@ function adapterLabel(adapter: string): string {
 
 function rememberProject(projectId: string): void {
   recentProjectIds.value = [projectId, ...recentProjectIds.value.filter(id => id !== projectId)].slice(0, 20)
-  try {
-    localStorage.setItem(recentStorageKey, JSON.stringify(recentProjectIds.value))
-  }
-  catch {}
 }
 
 async function openProject(project: ProjectSummary, target?: 'pages'): Promise<void> {
@@ -344,7 +369,7 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
             <ControlHint class="project-card__open" :reason="busyReason">
               <button type="button" class="project-row__main project-card__main" :aria-label="project.name" :aria-busy="openingId === project.id" :disabled="!!busyReason" data-project-open @click="openProject(project)">
                 <span class="project-card__identity">
-                  <span class="project-card__preview management-gallery__cover" :data-custom-cover="Boolean(project.projectImage)" aria-hidden="true">
+                  <span v-project-cover="project.id" class="project-card__preview management-gallery__cover" :data-custom-cover="Boolean(project.projectImage)" aria-hidden="true">
                     <img v-if="projectImageSource(project)" :src="projectImageSource(project)" alt="" loading="lazy" decoding="async">
                     <FolderOpen v-else :size="30" />
                   </span>

@@ -2,9 +2,10 @@ import type {
   PersistedProjectEnvelope,
   ProjectRepositoryErrorCode,
   ProjectSummary,
+  WorkspaceStorageErrorCode,
 } from '@moluoxixi/config-form-model'
 import type { HttpProjectRepository, RepositoryMethod, WorkspaceChange } from '../types'
-import { ProjectRepositoryError } from '@moluoxixi/config-form-model'
+import { ProjectRepositoryError, WorkspaceStorageError } from '@moluoxixi/config-form-model'
 import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER } from '../constants'
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -47,6 +48,8 @@ export async function workspaceRequest<T>(url: string, input: unknown, fetcher: 
     const error = body.error ?? { code: 'WORKSPACE_HTTP_ERROR', message: `Workspace request failed: ${response.status}` }
     if (error.code.startsWith('PROJECT_'))
       throw new ProjectRepositoryError(error.code as ProjectRepositoryErrorCode, error.message)
+    if (error.code.startsWith('STORAGE_'))
+      throw new WorkspaceStorageError(error.code as WorkspaceStorageErrorCode, error.message)
     throw Object.assign(new Error(error.message), error)
   }
   return body.data as T
@@ -59,7 +62,7 @@ export async function openHttpProjectRepository(options: {
   const base = options.url.replace(/\/$/, '')
   const clientId = globalThis.crypto.randomUUID()
   const fetcher = options.fetch ?? fetch
-  const health = await workspaceRequest<{ workspaceName: string, workspaceId: string, protocol: 1 }>(`${base}${WORKSPACE_API_PATH}/health`, {}, fetcher)
+  const health = await workspaceRequest<{ workspaceName: string, workspaceId: string, protocol: 1, storage?: 'database' }>(`${base}${WORKSPACE_API_PATH}/health`, {}, fetcher)
   if (health.protocol !== 1)
     throw new Error('Unsupported workspace service protocol.')
   const changes = new Set<(change: WorkspaceChange) => void>()
@@ -72,7 +75,6 @@ export async function openHttpProjectRepository(options: {
     stream.onopen = () => {
       connected = true
       connection.forEach(listener => listener(true))
-      changes.forEach(listener => listener({ kind: 'reset' }))
     }
     stream.onerror = () => {
       connected = false
@@ -94,11 +96,12 @@ export async function openHttpProjectRepository(options: {
     persistence: 'durable',
     workspaceName: health.workspaceName,
     workspaceId: health.workspaceId,
+    storage: health.storage,
     create: input => rpc('create', input),
     commit: input => rpc('commit', input),
     delete: id => rpc('delete', id),
     get: id => rpc<PersistedProjectEnvelope | undefined>('get', id),
-    list: () => rpc<ProjectSummary[]>('list'),
+    list: query => query === undefined ? rpc<ProjectSummary[]>('list') : rpc<ProjectSummary[]>('list', query),
     getVersion: (id, revision) => rpc('getVersion', id, revision),
     listVersions: id => rpc('listVersions', id),
     pruneVersions: (id, policy) => rpc('pruneVersions', id, policy ?? {}),

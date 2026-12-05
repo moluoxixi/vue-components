@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import type { PreviewViewport } from '../../studio'
 import type { WorkbenchExportCommand, WorkbenchTopbarProps } from '../types'
-import { BookmarkPlus, ChevronDown, CircleCheck, Code2, Columns2, Files, FolderKanban, History, Languages, Maximize2, Minimize2, Monitor, MoreHorizontal, MousePointer2, PanelsTopLeft, Play, Redo2, Scan, Search, Settings2, SlidersHorizontal, Smartphone, Sparkles, Tablet, Undo2, ZoomIn } from '@lucide/vue'
+import { BookmarkPlus, ChevronDown, CircleCheck, Code2, Columns2, Files, FolderKanban, History, Languages, Minimize2, Monitor, MoreHorizontal, MousePointer2, PanelsTopLeft, Play, Redo2, Scan, Search, Settings2, SlidersHorizontal, Smartphone, Sparkles, Tablet, Undo2, ZoomIn } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, nextTick, useTemplateRef } from 'vue'
 import WorkbenchCommandHint from '../../components/WorkbenchCommandHint/index.vue'
 import { STUDIO_FRAME_WIDTHS } from '../../studio'
 import WorkspaceStatus from './WorkspaceStatus/index.vue'
 
-const props = defineProps<WorkbenchTopbarProps>()
+const props = defineProps<WorkbenchTopbarProps & {
+  conversationOpen?: boolean
+}>()
 const emit = defineEmits<{
   export: [command: WorkbenchExportCommand]
   openAppearance: []
@@ -18,7 +20,6 @@ const emit = defineEmits<{
   openCommands: []
   createCheckpoint: []
   showDesign: []
-  toggleCanvasFocus: []
   toggleFullscreen: []
   toggleInspector: []
   toggleLocale: []
@@ -35,8 +36,8 @@ const emit = defineEmits<{
 const menuTrigger = useTemplateRef<HTMLButtonElement>('menuTrigger')
 const locale = computed(() => createDesignerLocale(props.locale))
 const chinese = computed(() => locale.value.locale === 'zh-CN')
-const designing = computed(() => Boolean(props.controls) && !props.previewOpen && !props.sourceOpen)
-const showCanvasControls = computed(() => Boolean(props.viewport) && !props.sourceOpen)
+const designing = computed(() => Boolean(props.controls) && !props.previewOpen && !props.sourceOpen && !props.conversationOpen)
+const showCanvasControls = computed(() => Boolean(props.viewport) && !props.sourceOpen && !props.conversationOpen)
 const devices = computed(() => [
   { id: 'desktop' as const, icon: Monitor, label: locale.value.t('canvas.desktop', 'Desktop') },
   { id: 'tablet' as const, icon: Tablet, label: locale.value.t('canvas.tablet', 'Tablet') },
@@ -48,14 +49,18 @@ const deviceDescription = computed(() => `${deviceLabel.value} · ${device.value
 const zoomLabel = computed(() => chinese.value ? '缩放' : 'Zoom')
 const fitLabel = computed(() => chinese.value ? '适应画布' : 'Fit canvas')
 const zoomPercent = computed(() => typeof props.zoom === 'number' ? `${Math.round(props.zoom * 100)}%` : undefined)
-const fullscreenLabel = computed(() => props.fullPreview
-  ? (chinese.value ? '退出全屏' : 'Exit full screen')
-  : (chinese.value ? '全屏预览' : 'Full-screen preview'))
+const fullscreenLabel = computed(() => {
+  if (props.fullscreen)
+    return chinese.value ? '退出全屏' : 'Exit full screen'
+  if (props.previewOpen)
+    return chinese.value ? '全屏预览' : 'Full-screen preview'
+  return chinese.value ? '全屏编辑' : 'Full-screen design'
+})
 const inspectorLabel = computed(() => chinese.value ? '属性检查器' : 'Properties inspector')
+const inspectorHint = computed(() => props.fullscreen
+  ? (chinese.value ? '退出全屏并打开属性检查器' : 'Exit full screen and open the properties inspector')
+  : inspectorLabel.value)
 const draftLabel = computed(() => chinese.value ? 'Agent 草稿预览' : 'Agent draft preview')
-const focusLabel = computed(() => props.canvasFocused
-  ? (chinese.value ? '退出画布专注' : 'Exit canvas focus')
-  : locale.value.t('designer.focusCanvas', 'Focus canvas'))
 const historyUnavailableReason = computed(() => props.configError
   || (props.busy ? locale.value.t('action.busyUnavailable', 'Wait for the current operation to finish') : undefined))
 const draftResetReason = computed(() => props.draftPreview
@@ -75,8 +80,6 @@ const actions = {
   createCheckpoint: () => emit('createCheckpoint'),
   openVersions: () => emit('openVersions'),
   inspector: () => emit('toggleInspector'),
-  focus: () => emit('toggleCanvasFocus'),
-  fullscreen: () => emit('toggleFullscreen'),
   source: () => emit('export', 'source'),
   compare: () => emit('compare'),
   history: () => emit('showHistory'),
@@ -107,9 +110,9 @@ function handleMenuVisibility(visible: boolean): void {
 </script>
 
 <template>
-  <header class="workbench-topbar" :data-full="props.fullPreview || undefined">
+  <header class="workbench-topbar">
     <div class="topbar-start">
-      <div v-if="props.project && !props.fullPreview" class="workspace-context" role="group" :aria-label="locale.t('workbench.context', 'Current project and page')">
+      <div v-if="props.project && !props.fullscreen" class="workspace-context" role="group" :aria-label="locale.t('workbench.context', 'Current project and page')">
         <WorkbenchCommandHint :label="locale.t('pages.manage', 'Manage pages')">
           <button type="button" class="workspace-context__current" :aria-label="locale.t('pages.manage', 'Manage pages')" :title="props.currentSurface?.name ?? props.project.name" @click="emit('openSurfaces')">
             <span v-if="props.currentSurface && props.currentSurface.name !== props.project.name" class="workspace-context__project">
@@ -122,7 +125,7 @@ function handleMenuVisibility(visible: boolean): void {
         </WorkbenchCommandHint>
         <WorkspaceStatus v-if="props.storageInfo" :storage="props.storageInfo" :locale="props.localeId" />
       </div>
-      <div v-else-if="!props.fullPreview" class="brand-lockup">
+      <div v-else-if="!props.fullscreen" class="brand-lockup">
         <PanelsTopLeft :size="16" aria-hidden="true" />
         <strong>ConfigForm</strong>
       </div>
@@ -136,7 +139,7 @@ function handleMenuVisibility(visible: boolean): void {
           </button>
         </WorkbenchCommandHint>
       </template>
-      <span v-if="props.project && !props.fullPreview" class="revision-state" :class="{ 'is-dirty': props.dirty }" :data-repository-revision="props.repositoryRevision" role="status" aria-live="polite">
+      <span v-if="props.project && !props.fullscreen" class="revision-state" :class="{ 'is-dirty': props.dirty }" :data-repository-revision="props.repositoryRevision" role="status" aria-live="polite">
         <CircleCheck v-if="!props.dirty && !props.busy && !props.configError" :size="14" aria-hidden="true" />
         <span>{{ props.statusLabel }}</span>
       </span>
@@ -181,7 +184,7 @@ function handleMenuVisibility(visible: boolean): void {
           </ElDropdown>
         </WorkbenchCommandHint>
       </template>
-      <div v-if="props.project && !props.fullPreview" class="workbench-view-switch" role="group" :aria-label="locale.t('workbench.views', 'Workspace view')">
+      <div v-if="props.project" class="workbench-view-switch" role="group" :aria-label="locale.t('workbench.views', 'Workspace view')">
         <WorkbenchCommandHint :label="chinese ? '设计 · 添加组件，编辑布局和交互' : 'Design · add fields and edit layout and interactions'">
           <button
             type="button"
@@ -205,23 +208,18 @@ function handleMenuVisibility(visible: boolean): void {
           </button>
         </WorkbenchCommandHint>
       </div>
-      <WorkbenchCommandHint v-if="designing" :label="inspectorLabel">
+      <WorkbenchCommandHint v-if="designing" :label="inspectorHint">
         <button type="button" class="topbar-icon topbar-extra" :aria-label="inspectorLabel" :aria-expanded="Boolean(props.inspectorOpen)" :aria-controls="props.inspectorPanelId" data-sidebar-trigger="properties" @click="emit('toggleInspector')">
           <SlidersHorizontal :size="16" aria-hidden="true" />
         </button>
       </WorkbenchCommandHint>
-      <WorkbenchCommandHint v-if="designing" :label="focusLabel">
-        <button type="button" class="topbar-icon topbar-extra" :aria-label="focusLabel" :aria-pressed="Boolean(props.canvasFocused)" @click="emit('toggleCanvasFocus')">
-          <Scan :size="16" aria-hidden="true" />
+      <WorkbenchCommandHint v-if="showCanvasControls" :label="fullscreenLabel" :shortcut="props.fullscreen ? 'Esc' : undefined">
+        <button type="button" class="topbar-icon" :aria-label="fullscreenLabel" :aria-pressed="Boolean(props.fullscreen)" @click="emit('toggleFullscreen')">
+          <Minimize2 v-if="props.fullscreen" :size="17" aria-hidden="true" />
+          <Scan v-else :size="17" aria-hidden="true" />
         </button>
       </WorkbenchCommandHint>
-      <WorkbenchCommandHint v-if="showCanvasControls" :label="fullscreenLabel">
-        <button type="button" class="topbar-icon" :class="{ 'topbar-extra': !props.fullPreview }" :aria-label="fullscreenLabel" @click="emit('toggleFullscreen')">
-          <Minimize2 v-if="props.fullPreview" :size="17" aria-hidden="true" />
-          <Maximize2 v-else :size="17" aria-hidden="true" />
-        </button>
-      </WorkbenchCommandHint>
-      <WorkbenchCommandHint v-if="props.project && !props.fullPreview" :label="chinese ? '源码交付 · 查看、复制或下载源码' : 'Handoff · inspect, copy or download source code'">
+      <WorkbenchCommandHint v-if="props.project && !props.fullscreen" :label="chinese ? '源码交付 · 查看、复制或下载源码' : 'Handoff · inspect, copy or download source code'">
         <button type="button" class="topbar-icon topbar-extra" :aria-label="locale.t('workbench.code', 'Handoff')" :aria-pressed="props.sourceOpen === true" @click="emit('export', 'source')">
           <Code2 :size="17" aria-hidden="true" />
         </button>
@@ -251,10 +249,7 @@ function handleMenuVisibility(visible: boolean): void {
                   </WorkbenchCommandHint>
                 </ElDropdownItem>
                 <ElDropdownItem command="inspector" class="topbar-small-menu-item">
-                  <SlidersHorizontal :size="15" aria-hidden="true" />{{ inspectorLabel }}
-                </ElDropdownItem>
-                <ElDropdownItem command="focus" class="topbar-small-menu-item">
-                  <Scan :size="15" aria-hidden="true" />{{ focusLabel }}
+                  <SlidersHorizontal :size="15" aria-hidden="true" />{{ inspectorHint }}
                 </ElDropdownItem>
                 <ElDropdownItem command="compare">
                   <Columns2 :size="15" aria-hidden="true" />{{ chinese ? '响应式对照' : 'Compare responsive layouts' }}
@@ -266,7 +261,7 @@ function handleMenuVisibility(visible: boolean): void {
                   {{ chinese ? '查看设计问题' : 'Show design issues' }}
                 </ElDropdownItem>
               </template>
-              <template v-if="props.previewOpen">
+              <template v-if="props.previewOpen && !props.conversationOpen">
                 <ElDropdownItem command="resetPreview" :disabled="Boolean(draftResetReason)">
                   <WorkbenchCommandHint :label="chinese ? '重置体验' : 'Reset experience'" :disabled-reason="draftResetReason">
                     <span>{{ chinese ? '重置体验' : 'Reset experience' }}</span>
@@ -283,11 +278,8 @@ function handleMenuVisibility(visible: boolean): void {
                 <ElDropdownItem command="normalZoom" class="topbar-small-menu-item">
                   {{ chinese ? '实际大小' : 'Actual size' }} · 100%
                 </ElDropdownItem>
-                <ElDropdownItem v-if="!props.fullPreview" command="fullscreen" class="topbar-small-menu-item">
-                  <Maximize2 :size="15" aria-hidden="true" />{{ fullscreenLabel }}
-                </ElDropdownItem>
               </template>
-              <template v-if="!props.fullPreview">
+              <template v-if="!props.fullscreen">
                 <ElDropdownItem v-if="props.project" command="source" class="topbar-small-menu-item">
                   <Code2 :size="15" aria-hidden="true" />{{ locale.t('workbench.code', 'Handoff') }}
                 </ElDropdownItem>

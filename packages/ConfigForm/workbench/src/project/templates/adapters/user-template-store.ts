@@ -1,17 +1,13 @@
+import type { WorkspaceRecords } from '@moluoxixi/config-form-model'
 import type { ProjectTemplateCatalogEntry, ProjectTemplateSeed, TemplateCatalogProvider } from '../types'
-import { IndexDBStorage } from '@moluoxixi/indexed-db'
+import { listAllWorkspaceRecords } from '@moluoxixi/config-form-model'
 import { parseProjectTemplateSeed, pickProjectTemplateSeed } from '../services/catalog'
 import { copyTemplate } from '../services/library'
 import { parseTemplateArchive } from '../services/transfer'
 
-/** Templates have their own store and never appear as projects. */
-export function createUserTemplateStore(dbName = 'moluoxixi-config-form-template-library') {
-  const storage = new IndexDBStorage({ dbName, storeName: 'templates' })
-
+export function createUserTemplateStore(records: () => Promise<WorkspaceRecords>) {
   async function list(): Promise<unknown[]> {
-    const keys = await storage.keys()
-    const values = await storage.getItems(keys)
-    return keys.map(key => values[key]).filter(value => value !== null)
+    return (await listAllWorkspaceRecords(await records(), 'templates')).map(entry => entry.value)
   }
 
   async function put(template: ProjectTemplateSeed): Promise<ProjectTemplateCatalogEntry> {
@@ -20,24 +16,23 @@ export function createUserTemplateStore(dbName = 'moluoxixi-config-form-template
     const parsed = parseProjectTemplateSeed(pickProjectTemplateSeed(template), 'personal')
     if ('code' in parsed)
       throw new TypeError(parsed.message)
-    await storage.setItem(parsed.manifest.id, parsed)
+    await (await records()).write('templates', [{ key: parsed.manifest.id, value: parsed }])
     return { ...parsed, providerId: 'personal' }
   }
 
   async function remove(id: string): Promise<void> {
     if (!id.startsWith('custom-'))
       throw new TypeError('Built-in templates are read-only.')
-    await storage.removeItem(id)
+    await (await records()).write('templates', [{ key: id, value: null }])
   }
 
   async function importArchive(input: unknown): Promise<ProjectTemplateCatalogEntry[]> {
-    // Validate the entire archive first. New IDs preserve existing templates,
-    // and one IndexedDB transaction prevents partial imports on quota failure.
+    // A single batch prevents a partial template import on a failed write.
     const entries = parseTemplateArchive(input).map(entry => copyTemplate(entry, entry.manifest.displayName))
-    await storage.setItems(entries.map(entry => ({ key: entry.manifest.id, value: pickProjectTemplateSeed(entry) })))
+    await (await records()).write('templates', entries.map(entry => ({ key: entry.manifest.id, value: pickProjectTemplateSeed(entry) })))
     return entries
   }
 
   const provider: TemplateCatalogProvider = { id: 'personal', list }
-  return { close: () => storage.close(), importArchive, list, provider, put, remove }
+  return { importArchive, list, provider, put, remove }
 }

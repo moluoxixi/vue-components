@@ -20,6 +20,7 @@ const docsVitepressConfig = readFileSync(
 )
 const declarationFinalizer = resolve(repositoryRoot, 'scripts/finalize-published-declarations.mjs')
 const declarationFinalizerPackages = [
+  '@moluoxixi/ai-chat',
   '@moluoxixi/ai-doc-assistant',
   '@moluoxixi/components',
   '@moluoxixi/config-form',
@@ -94,17 +95,17 @@ describe('repository path conventions', () => {
     const workspaceBuild = docsManifest.scripts['build:workspace-packages']
     const workspaceContentBuild = docsManifest.scripts['build:workspace-content-packages']
     const componentBuild = workspaceContentBuild.indexOf('pnpm build:workspace-components')
-    const aiDocBuild = workspaceContentBuild.indexOf('pnpm build:workspace-ai-doc')
+    const intelligenceBuild = workspaceContentBuild.indexOf('pnpm build:workspace-component-intelligence')
     const extractBuild = docsManifest.scripts['preextract-api']
     const extractComponentBuild = extractBuild.indexOf('pnpm build:workspace-components')
-    const extractAiDocBuild = extractBuild.indexOf('pnpm --filter @moluoxixi/ai-doc-assistant build')
+    const extractIntelligenceBuild = extractBuild.indexOf('pnpm --filter @moluoxixi/ai-doc-assistant build')
 
     expect(componentBuild).toBeGreaterThanOrEqual(0)
-    expect(aiDocBuild).toBeGreaterThan(componentBuild)
+    expect(intelligenceBuild).toBeGreaterThan(componentBuild)
     expect(workspaceBuild).toContain('pnpm build:workspace-content-packages')
     expect(workspaceBuild).toContain('pnpm build:workspace-theme')
     expect(extractComponentBuild).toBeGreaterThanOrEqual(0)
-    expect(extractAiDocBuild).toBeGreaterThan(extractComponentBuild)
+    expect(extractIntelligenceBuild).toBeGreaterThan(extractComponentBuild)
   })
 
   it('waits for workspace dependencies before the documentation build', () => {
@@ -128,7 +129,7 @@ describe('repository path conventions', () => {
     expect(docsManifest.scripts).not.toHaveProperty('sync-local-metadata:staged')
     expect(rootManifest.scripts['build:docs']).toBe('pnpm -C docs/vitepress build')
     expect(rootManifest.scripts['pre-commit']).not.toContain('metadata')
-    expect(docsVitepressConfig).toContain(`srcDir: '.generated/content'`)
+    expect(docsVitepressConfig).toContain(`srcDir: process.env.ELEMENT_PLUS_DOCS_CONTENT_ROOT || '.generated/content'`)
     expect(docsVitepressConfig).toContain('createElementPlusDocsContentRewrites(projectConfig)')
 
     for (const directory of [

@@ -54,6 +54,19 @@ describe('indexDBStorage', () => {
     })
   })
 
+  it('rolls back earlier puts when a later batch value cannot be cloned', async () => {
+    const storage = createStorage('storage-batch-rollback')
+    await storage.setItem('existing', 'original')
+
+    await expect(storage.setItems<unknown>([
+      { key: 'existing', value: 'changed' },
+      { key: 'new', value: 'also queued' },
+      { key: 'invalid', value: () => 'functions cannot be stored' },
+    ])).rejects.toMatchObject({ name: 'DataCloneError' })
+
+    await expect(storage.getItems(['existing', 'new', 'invalid'])).resolves.toEqual({ existing: 'original', new: null, invalid: null })
+  })
+
   it('throws for invalid contracts instead of falling back silently', async () => {
     expect(() => new IndexDBStorage({ dbName: '', storeName: 'kv' })).toThrow('[indexed-db] dbName must be a non-empty string')
 

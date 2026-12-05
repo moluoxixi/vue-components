@@ -63,7 +63,7 @@ const {
   navigation: () => props.workspaceNavigation,
   studio: Boolean(props.panelLayout),
   overlay: props.panelLayout?.overlay,
-  fullPreview: () => props.previewMode === 'full',
+  panelsHidden: () => Boolean(props.panelsHidden) || props.previewMode === 'full',
   inspectorVisible: () => Boolean(props.showInspector),
 })
 const { widths, minimums, maximum, panelStyle, resizing, startResize, resizeWithKeyboard, resetWidth }
@@ -572,6 +572,9 @@ defineExpose<DesignSurfaceExpose>({
         >
           <template v-if="$slots.emptyCanvas" #empty>
             <slot name="emptyCanvas" />
+          </template>
+          <template v-if="$slots.nodeActions" #nodeActions="scope">
+            <slot name="nodeActions" v-bind="scope" />
           </template>
           <template #runtime="scope">
             <slot name="runtime" v-bind="scope" />

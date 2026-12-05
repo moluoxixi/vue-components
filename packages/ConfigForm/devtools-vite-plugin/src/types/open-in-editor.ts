@@ -1,10 +1,6 @@
-import type { ChildProcess } from 'node:child_process'
+import type { EditorCommand, SpawnEditorProcess } from '@moluoxixi/open-in-editor'
 
-export interface EditorCommand {
-  command: string
-  args: string[]
-  shell?: boolean
-}
+export type { EditorCommand, SpawnEditorProcess } from '@moluoxixi/open-in-editor'
 
 export interface OpenInEditorPayload {
   file: string
@@ -15,12 +11,6 @@ export interface OpenInEditorPayload {
 export interface EditorCommandInput extends OpenInEditorPayload {
   editor?: string | EditorCommand
 }
-
-export type SpawnEditorProcess = (
-  command: string,
-  args: string[],
-  options: { detached: boolean, shell?: boolean, stdio: 'ignore' },
-) => ChildProcess
 
 export interface OpenInEditorOptions {
   root: string
@@ -34,12 +24,3 @@ export interface ResolveAllowedFileInput {
   root: string
   allowRoots?: string[]
 }
-
-export type LaunchEditorArgumentResolver = (
-  editor: string,
-  fileName: string,
-  lineNumber: string,
-  columnNumber: string,
-) => string[]
-
-export type LaunchEditorCommandResolver = (specifiedEditor?: string) => [string | null, ...string[]]

@@ -1,6 +1,6 @@
 import type { PersistedProjectEnvelope } from '@moluoxixi/config-form-model'
 import type { LivePreviewSession } from '@moluoxixi/config-form-studio/client'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -13,6 +13,34 @@ import { startLocalWorkspace } from '../src/services/server'
 import { cleanup, temporaryWorkspace } from './helpers'
 
 describe('shared workspace HTTP and MCP', () => {
+  it('compresses text assets and caches fingerprinted files without caching the workspace entry', async () => {
+    const directory = await temporaryWorkspace()
+    const staticDirectory = join(directory, 'designer')
+    const script = 'export const material = "button";\n'.repeat(100)
+    await mkdir(join(staticDirectory, 'assets'), { recursive: true })
+    await writeFile(join(staticDirectory, 'assets', 'app-AbCd1234.js'), script)
+    await writeFile(join(staticDirectory, 'index.html'), '<html><head></head><body>Designer</body></html>')
+    const service = await startLocalWorkspace({ directory, staticDirectory, port: 0, allowOrigins: ['https://workbench.test'] })
+    cleanup(() => service.close())
+
+    const entry = await fetch(service.url)
+    expect(entry.headers.get('cache-control')).toBe('no-cache')
+    expect(await entry.text()).toContain(`name="config-form-workspace" content="${service.url}"`)
+
+    const url = `${service.url}/assets/app-AbCd1234.js`
+    const gzip = await fetch(url, { headers: { 'Accept-Encoding': 'gzip' } })
+    expect(gzip.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(gzip.headers.get('content-encoding')).toBe('gzip')
+    expect(gzip.headers.get('vary')).toBe('Accept-Encoding')
+    expect(Number(gzip.headers.get('content-length'))).toBeLessThan(script.length)
+    expect(await gzip.text()).toBe(script)
+
+    const identity = await fetch(url, { headers: { 'Accept-Encoding': 'gzip;q=0, identity', 'Origin': 'https://workbench.test' } })
+    expect(identity.headers.get('content-encoding')).toBeNull()
+    expect(identity.headers.get('vary')).toBe('Origin, Accept-Encoding')
+    expect(await identity.text()).toBe(script)
+  })
+
   it('shares browser repository contracts, resource encoding and revision conflicts between clients', async () => {
     const directory = await temporaryWorkspace()
     const service = await startLocalWorkspace({ directory, port: 0 })

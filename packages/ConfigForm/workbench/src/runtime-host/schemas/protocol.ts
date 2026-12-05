@@ -37,6 +37,8 @@ import { isRuntimeHostJson as isJsonValue } from './json'
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 const MAX_STRING_LENGTH = 16_384
 const BASE_KEYS = ['channel', 'version', 'hostId', 'projectId', 'revision', 'sequence']
+const LARGE_MESSAGE_TYPES = new Set(['design.sync', 'design.state', 'design.geometry', 'design.runtimeState', 'experience.sync', 'experience.session', 'experience.instanceState'])
+const MAX_LARGE_MESSAGE_VALUES = 250_000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -78,7 +80,10 @@ function hasExactKeys(
 }
 
 function hasMessageBase(value: unknown): value is RuntimeHostMessageBaseV7 & Record<string, unknown> {
-  if (!isRecord(value) || !isJsonValue(value))
+  if (!isRecord(value))
+    return false
+  const type = Object.getOwnPropertyDescriptor(value, 'type')?.value
+  if (!isJsonValue(value, LARGE_MESSAGE_TYPES.has(type) ? MAX_LARGE_MESSAGE_VALUES : undefined))
     return false
   return BASE_KEYS.every(key => Object.hasOwn(value, key))
     && value.channel === RUNTIME_HOST_CHANNEL
@@ -134,7 +139,7 @@ function isSurfaceKey(value: unknown, projectId: string, surfaceId: string): boo
 }
 
 function isSurfaceCompilation(value: unknown): value is SurfaceCompilation {
-  if (!isRecord(value) || !isJsonValue(value)
+  if (!isRecord(value)
     || !hasExactKeys(value, ['snapshotIdentity', 'registryUsage', 'key', 'surface', 'theme', 'datasetsById'])
     || !isRecord(value.surface) || !isRecord(value.key) || !isRecord(value.snapshotIdentity)) {
     return false
@@ -151,8 +156,8 @@ function isSurfaceCompilation(value: unknown): value is SurfaceCompilation {
     && key.projectId === snapshotIdentity.projectId
     && key.surfaceId === snapshotIdentity.surfaceId
     && hasOnlyCurrentCanonicalSurfaceKeys(surface)
-    && isJsonRecord(value.theme)
-    && isJsonRecord(value.datasetsById)
+    && isRecord(value.theme)
+    && isRecord(value.datasetsById)
     && Array.isArray(value.registryUsage)
     && (value.registryUsage as unknown[]).every(item => isRecord(item)
       && hasExactKeys(item, ['key', 'contractVersion', 'fingerprint'])
@@ -185,7 +190,7 @@ function isProjectIr(value: unknown, projectId: string): value is ProjectCompila
   const identity = isRecord(value) && isRecord(value.identity)
     ? value.identity
     : undefined
-  if (!isRecord(value) || !isJsonValue(value)
+  if (!isRecord(value)
     || !hasExactKeys(value, [
       'version',
       'identity',
@@ -206,13 +211,13 @@ function isProjectIr(value: unknown, projectId: string): value is ProjectCompila
     || !isSafeText(value.name)
     || !isSafeText(value.homeSurfaceId)
     || !Array.isArray(value.surfaceOrder)
-    || !isJsonRecord(value.surfacesById)
+    || !isRecord(value.surfacesById)
     || !Array.isArray(value.datasetOrder)
-    || !isJsonRecord(value.datasetsById)
-    || !isJsonRecord(value.resources)
-    || !isJsonRecord(value.theme)
-    || !isJsonRecord(value.settings)
-    || !isJsonRecord(value.environment)) {
+    || !isRecord(value.datasetsById)
+    || !isRecord(value.resources)
+    || !isRecord(value.theme)
+    || !isRecord(value.settings)
+    || !isRecord(value.environment)) {
     return false
   }
   const surfaceOrder = value.surfaceOrder
@@ -241,10 +246,10 @@ function hasMatchingProjectIdentity(
 }
 
 function isProjectCompilation(value: unknown): value is ProjectCompilation {
-  if (!isRecord(value) || !isJsonValue(value)
+  if (!isRecord(value)
     || !hasExactKeys(value, ['snapshot', 'registry', 'origin', 'key', 'ir'])
     || !isRecord(value.key) || !isRecord(value.ir) || !isRecord(value.origin)
-    || !isRecord(value.snapshot) || !isJsonRecord(value.registry)) {
+    || !isRecord(value.snapshot) || !isRecord(value.registry)) {
     return false
   }
   const snapshotResult = parseProjectCompilationSnapshot(value.snapshot)
@@ -363,10 +368,10 @@ function isProjection(value: unknown): boolean {
   })
 }
 
-export function isRuntimeHostRuntimeState(value: unknown): value is RuntimeHostFormStateSnapshotV7 {
-  if (!isRecord(value) || !isJsonValue(value)
+function isRuntimeHostRuntimeState(value: unknown): value is RuntimeHostFormStateSnapshotV7 {
+  if (!isRecord(value)
     || !hasExactKeys(value, ['fields', 'touched', 'validation', 'values'])
-    || !isJsonRecord(value.values) || !isRuntimeHostFieldInstances(value.fields)
+    || !isRecord(value.values) || !isRuntimeHostFieldInstances(value.fields)
     || !Array.isArray(value.touched) || !isRecord(value.validation)) {
     return false
   }
@@ -383,7 +388,7 @@ export function isRuntimeHostRuntimeState(value: unknown): value is RuntimeHostF
 }
 
 function isRuntimeHostRect(value: unknown): value is RuntimeHostRectPayload {
-  return isRecord(value) && isJsonValue(value)
+  return isRecord(value)
     && hasExactKeys(value, ['bottom', 'height', 'left', 'right', 'top', 'width'])
     && isFiniteNumber(value.bottom) && isFiniteNumber(value.height)
     && isFiniteNumber(value.left) && isFiniteNumber(value.right)
@@ -393,7 +398,7 @@ function isRuntimeHostRect(value: unknown): value is RuntimeHostRectPayload {
 }
 
 function isRuntimeHostGeometry(value: unknown): value is RuntimeHostGeometryPayload {
-  return isRecord(value) && isJsonValue(value)
+  return isRecord(value)
     && hasExactKeys(value, ['nodes', 'surfaceRect', 'viewport'], ['layoutRect'])
     && isRuntimeHostRect(value.surfaceRect)
     && (value.layoutRect === undefined || isRuntimeHostRect(value.layoutRect))
@@ -402,7 +407,7 @@ function isRuntimeHostGeometry(value: unknown): value is RuntimeHostGeometryPayl
     && value.viewport.height >= 0 && value.viewport.width >= 0
     && Array.isArray(value.nodes)
     && value.nodes.every((item) => {
-      if (!isRecord(item) || !isJsonValue(item)
+      if (!isRecord(item)
         || !hasExactKeys(item, ['depth', 'nodeId', 'order', 'path', 'rect'], ['slot'])) {
         return false
       }
@@ -430,7 +435,7 @@ function isTransition(
   value: unknown,
   context: PrototypeProjectContextV1 | undefined,
 ): value is PrototypeTransitionSnapshotV1 {
-  if (!isRecord(value) || !isJsonValue(value) || !hasExactKeys(value, ['session', 'diagnostics']))
+  if (!isRecord(value) || !hasExactKeys(value, ['session', 'diagnostics']))
     return false
   if (!context)
     return false
@@ -445,7 +450,7 @@ function isTransition(
 }
 
 function isInstanceState(value: unknown): value is RuntimeHostInstanceStatePayloadV7 {
-  return isRecord(value) && isJsonValue(value)
+  return isRecord(value)
     && hasExactKeys(value, ['fields', 'touched', 'validation', 'values', 'surfaceId', 'stateRevision', 'projection'], ['focusedAddress'])
     && isRuntimeHostRuntimeState({
       fields: value.fields,
@@ -578,7 +583,3 @@ export function acceptsRuntimeHostMessageEvent<T extends RuntimeHostMessageBaseV
     return undefined
   return data
 }
-
-// Explicit exports are useful to parent/child tests without exposing the
-// implementation helpers above as a second protocol reader.
-export { isProjectCompilation, isSurfaceCompilation }

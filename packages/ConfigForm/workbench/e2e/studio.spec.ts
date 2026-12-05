@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openProperties, openWorkspaceResource, runWorkspaceAction, selectDatasetView } from './helpers'
+import { createProject, openProperties, openWorkspaceResource, runWorkspaceAction, selectDatasetView, showWorkbenchDesign } from './helpers'
 
 for (const adapter of ['element', 'antd'] as const) {
   test(`${adapter} visual edits survive undo, reopening and experience preview`, async ({ page }) => {
@@ -45,7 +45,7 @@ for (const adapter of ['element', 'antd'] as const) {
     expect(designColor).not.toBe('rgba(0, 0, 0, 0)')
     await expect(page.locator('.revision-state')).toContainText(/Saved|Autosaved/, { timeout: 60_000 })
     await page.reload()
-    await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible({ timeout: 30_000 })
+    await showWorkbenchDesign(page)
     await selectName()
     await expect(width).toHaveValue('240px')
     await expect(padding).toHaveValue('12px')
@@ -81,6 +81,7 @@ test('materials remain readable and scrollable with mouse and keyboard at the mi
     await page.keyboard.press('ArrowLeft')
   await expect(resize).toHaveAttribute('aria-valuenow', '248')
   await page.reload()
+  await showWorkbenchDesign(page)
   await expect(resize).toHaveAttribute('aria-valuenow', '248')
   const scrollbar = page.locator('.designer-material-scrollbar')
   const wrap = scrollbar.locator('.el-scrollbar__wrap')

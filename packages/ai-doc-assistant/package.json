@@ -2,94 +2,73 @@
   "name": "@moluoxixi/ai-doc-assistant",
   "type": "module",
   "version": "1.0.3",
-  "description": "组件库 AI 文档与调试助手：AST 契约提取 + 本地知识库 + 自然语言问答 + 沙箱实时预览",
+  "description": "Component Intelligence for Vue 3: source analysis, component manifests, CLI and MCP",
   "repository": {
     "type": "git",
     "url": "https://github.com/moluoxixi/vue-components",
     "directory": "packages/ai-doc-assistant"
   },
-  "sideEffects": [
-    "cli.ts",
-    "dist/cli.js",
-    "src/ui/main.ts"
-  ],
+  "sideEffects": false,
   "exports": {
     ".": {
       "source": "./index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./plugin": {
-      "source": "./src/server/plugin.ts",
-      "types": "./dist/src/server/plugin.d.ts",
-      "import": "./dist/plugin.js"
-    },
-    "./protocol": {
-      "source": "./src/shared/protocol.ts",
-      "types": "./dist/src/shared/protocol.d.ts",
-      "import": "./dist/protocol.js"
-    },
     "./api-contract": {
       "source": "./src/api-contract.ts",
       "types": "./dist/src/api-contract.d.ts",
       "import": "./dist/api-contract.js"
+    },
+    "./mcp": {
+      "source": "./src/mcp/index.ts",
+      "types": "./dist/src/mcp/index.d.ts",
+      "import": "./dist/mcp.js"
     }
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "ai-doc-assistant": "./dist/cli.js"
+    "component-intelligence": "./dist/cli.js"
   },
   "files": [
+    "VERIFICATION.md",
     "dist",
     "index.ts",
     "src"
   ],
+  "engines": {
+    "node": ">=22.6.0"
+  },
   "scripts": {
-    "build": "vite build && node scripts/build-ui.mjs",
+    "build": "vite build",
     "postbuild": "pnpm -w finalize:declarations --manifest \"$npm_package_json\"",
-    "build:lib": "vite build",
-    "build:ui": "node scripts/build-ui.mjs",
     "dev": "vite build --watch",
     "test": "vitest run --no-file-parallelism --maxWorkers=1",
     "test:coverage": "vitest run --coverage --testTimeout 30000 --hookTimeout 30000 --no-file-parallelism --maxWorkers=1",
-    "e2e": "playwright test",
-    "typecheck": "vue-tsc -p tsconfig.test.json --noEmit"
-  },
-  "peerDependencies": {
-    "vite": "^6.0.0",
-    "vue": "^3.5.0"
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test:mcp": "node --test __e2e__/mcp.test.mjs"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "catalog:",
-    "@ai-sdk/google": "catalog:",
-    "@ai-sdk/openai": "catalog:",
-    "@ai-sdk/openai-compatible": "catalog:",
-    "@ai-sdk/vue": "catalog:",
-    "@lucide/vue": "catalog:ui",
-    "@orama/orama": "catalog:data",
-    "@types/json-schema": "catalog:type",
-    "ai": "catalog:",
-    "element-plus": "catalog:ui",
-    "markdown-it": "catalog:",
+    "@modelcontextprotocol/node": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
+    "@vue/compiler-dom": "catalog:dev",
+    "@vue/compiler-sfc": "catalog:dev",
+    "typescript": "catalog:dev",
     "vue-component-meta": "catalog:data",
-    "vue3-sfc-loader": "catalog:",
-    "zod": "catalog:dev"
+    "zod": "catalog:conflicts_dev_h4_2_0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "catalog:",
+    "@modelcontextprotocol/sdk": "catalog:",
     "@moluoxixi/components": "workspace:*",
-    "@types/markdown-it": "catalog:",
     "@types/node": "catalog:type",
-    "@vitejs/plugin-vue": "catalog:dev",
     "@vitest/coverage-v8": "catalog:dev",
-    "@vue/test-utils": "catalog:dev",
-    "happy-dom": "catalog:dev",
     "unplugin-dts": "catalog:dev",
     "vite": "catalog:dev",
     "vitest": "catalog:dev",
-    "vue": "catalog:build",
-    "vue-tsc": "catalog:dev"
+    "vue": "catalog:build"
   },
   "publishConfig": {
     "access": "public"

@@ -1,5 +1,5 @@
+import { readChatEvents as readAssistantEvents } from '@moluoxixi/ai-chat/protocol'
 import { describe, expect, it, vi } from 'vitest'
-import { readAssistantEvents } from '../services/assistant-stream'
 
 describe('agent event stream', () => {
   it('reads split UTF-8 data and delivers the last event without a trailing newline', async () => {

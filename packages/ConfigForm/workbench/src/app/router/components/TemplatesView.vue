@@ -4,15 +4,15 @@ import type { TemplateDetails } from '../../../features/templates'
 import type { ProjectTemplateCatalogEntry } from '../../../project'
 import type { PreviewViewport } from '../../../studio'
 import { Monitor, RotateCcw, Smartphone, Tablet } from '@lucide/vue'
+import { getStudioComponentRegistry } from '@moluoxixi/config-form-studio'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { prepareRevisionPreview } from '../..'
-import { loadWorkbenchAdapter } from '../../../adapters'
 import WorkbenchCommandHint from '../../../components/WorkbenchCommandHint/index.vue'
-import { builtInTemplateCatalogProvider, copyTemplate, createBlankTemplate, createTemplateCatalogService, createUserTemplateStore, downloadSourceFile, instantiateTemplateSurfacePreviewProject, serializeTemplateArchive, TEMPLATE_ARCHIVE_MAX_BYTES } from '../../../project'
+import { builtInTemplateCatalogProvider, copyTemplate, createBlankTemplate, createTemplateCatalogService, downloadSourceFile, instantiateTemplateSurfacePreviewProject, serializeTemplateArchive, TEMPLATE_ARCHIVE_MAX_BYTES } from '../../../project'
 import { createWorkbenchPreviewSession } from '../../../session'
 import { PreviewWorkspace } from '../../components'
-import { useWorkbenchController, useWorkbenchUiStore } from '../../composables'
+import { useWorkbenchController, useWorkbenchUiStore, useWorkspaceTemplates } from '../../composables'
 import { pageDesignPath, templateDesignPath } from '../../navigation'
 import ManagementShell from './ManagementShell.vue'
 import TemplateDetailsDialog from './TemplateDetailsDialog.vue'
@@ -21,7 +21,7 @@ import { TemplateManager } from './TemplatesView/components'
 const controller = useWorkbenchController()
 const ui = useWorkbenchUiStore()
 const router = useRouter()
-const store = createUserTemplateStore()
+const store = useWorkspaceTemplates()
 const templates = shallowRef<ProjectTemplateCatalogEntry[]>([])
 const loading = ref(true)
 const busy = ref(false)
@@ -55,7 +55,6 @@ const useReason = computed(() => busyReason.value || (previewTarget.value?.surfa
   : undefined))
 const previewError = ref('')
 let disposed = false
-let previewRequest = 0
 let previewRevision = 0
 
 async function load(): Promise<void> {
@@ -189,29 +188,24 @@ function selectPreviewPage(surfaceId: string): void {
   }
 }
 
-async function showPreview(entry: ProjectTemplateCatalogEntry): Promise<void> {
-  const request = ++previewRequest
+function showPreview(entry: ProjectTemplateCatalogEntry): void {
   previewTarget.value = entry
   previewDocument.value = undefined
   preview.clear()
   previewError.value = ''
   previewViewport.value = window.innerWidth < 640 ? 'mobile' : entry.manifest.preview.preferredViewport
   try {
-    const adapter = await loadWorkbenchAdapter(entry.manifest.adapter)
-    if (disposed || request !== previewRequest)
-      return
-    const instance = instantiateTemplateSurfacePreviewProject(entry, adapter.componentRegistry.lock)
+    const registry = getStudioComponentRegistry(entry.manifest.adapter)
+    const instance = instantiateTemplateSurfacePreviewProject(entry, registry.lock)
     previewDocument.value = instance.document
     selectPreviewPage(instance.surfaceId)
   }
   catch (reason) {
-    if (!disposed && request === previewRequest)
-      previewError.value = reason instanceof Error ? reason.message : String(reason)
+    previewError.value = reason instanceof Error ? reason.message : String(reason)
   }
 }
 
 function closePreview(): void {
-  previewRequest += 1
   previewTarget.value = undefined
   previewDocument.value = undefined
   preview.clear()
@@ -245,9 +239,7 @@ async function useTemplate(entry: ProjectTemplateCatalogEntry): Promise<void> {
 onMounted(load)
 onBeforeUnmount(() => {
   disposed = true
-  previewRequest += 1
   preview.dispose()
-  store.close()
 })
 </script>
 

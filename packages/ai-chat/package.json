@@ -1,0 +1,54 @@
+{
+  "name": "@moluoxixi/ai-chat",
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Reusable Vue agent conversations and server-side model adapters",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moluoxixi/vue-components.git",
+    "directory": "packages/ai-chat"
+  },
+  "sideEffects": ["**/*.css"],
+  "exports": {
+    ".": { "source": "./index.ts", "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./protocol": { "source": "./src/protocol/index.ts", "types": "./dist/src/protocol/index.d.ts", "import": "./dist/protocol.js" },
+    "./server": { "source": "./src/server/index.ts", "types": "./dist/src/server/index.d.ts", "import": "./dist/server.js" },
+    "./style.css": "./dist/style.css"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "index.ts", "src"],
+  "scripts": {
+    "build": "vite build",
+    "postbuild": "pnpm -w finalize:declarations --manifest \"$npm_package_json\"",
+    "test": "vitest run",
+    "typecheck": "vue-tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "catalog:",
+    "@ai-sdk/google": "catalog:",
+    "@ai-sdk/openai": "catalog:",
+    "@lucide/vue": "catalog:ui",
+    "@tanstack/vue-virtual": "catalog:data",
+    "ai": "catalog:",
+    "highlight.js": "catalog:",
+    "markstream-vue": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:type",
+    "@vitejs/plugin-vue": "catalog:dev",
+    "@vue/test-utils": "catalog:dev",
+    "happy-dom": "catalog:dev",
+    "typescript": "catalog:dev",
+    "unplugin-dts": "catalog:dev",
+    "vite": "catalog:dev",
+    "vitest": "catalog:dev",
+    "vue": "catalog:build",
+    "vue-tsc": "catalog:dev"
+  },
+  "publishConfig": { "access": "public" }
+}

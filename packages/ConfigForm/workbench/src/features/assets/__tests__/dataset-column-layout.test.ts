@@ -3,10 +3,13 @@
 import type { DatasetTableColumn } from '../types'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { computed, defineComponent, h, nextTick, ref } from 'vue'
+import { computed, defineComponent, h, ref } from 'vue'
+import { createWorkspaceAccess, LocalStorageAdapter, provideWorkspaceStorage } from '../../../storage'
 import { useDatasetColumnLayout } from '../composables'
+import 'fake-indexeddb/auto'
 
 const wrappers: ReturnType<typeof mount>[] = []
+let workspace: ReturnType<typeof createWorkspaceAccess>
 function setup(scope = 'customers') {
   const columns = ref<DatasetTableColumn[]>([
     { key: 'id', kind: 'text', width: 160 },
@@ -14,17 +17,30 @@ function setup(scope = 'customers') {
     { key: 'notes', kind: 'text', width: 320 },
   ])
   let layout!: ReturnType<typeof useDatasetColumnLayout>
-  const wrapper = mount(defineComponent({
+  const host = defineComponent({
     setup() {
       layout = useDatasetColumnLayout(computed(() => columns.value), () => scope)
       return () => h('div')
+    },
+  })
+  const wrapper = mount(defineComponent({
+    setup() {
+      provideWorkspaceStorage(workspace)
+      return () => h(host)
     },
   }))
   wrappers.push(wrapper)
   return { layout, columns }
 }
-beforeEach(() => localStorage.clear())
-afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
+beforeEach(async () => {
+  workspace = createWorkspaceAccess()
+  workspace.adapter.value = await LocalStorageAdapter.open(`column-prefs-${crypto.randomUUID()}`)
+})
+afterEach(async () => {
+  wrappers.splice(0).forEach(wrapper => wrapper.unmount())
+  await workspace.flush()
+  workspace.adapter.value?.close()
+})
 
 describe('dataset column layout preferences', () => {
   it('remembers visibility, pinned order and keyboard widths per dataset without editing data', async () => {
@@ -32,7 +48,9 @@ describe('dataset column layout preferences', () => {
     layout.toggleVisible('notes')
     layout.pinned.value = 'name'
     layout.resizeWithKeyboard(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true }), layout.displayed.value[0]!)
-    await nextTick()
+    await workspace.flush()
+    expect(await workspace.adapter.value?.records.get('preferences', 'config-form.workbench.columns.customers'))
+      .toBe('{"widths":{"name":260},"hidden":["notes"],"pinned":"name"}')
     const reopened = setup().layout
     expect(reopened.displayed.value.map(column => [column.key, column.width])).toEqual([['name', 260], ['id', 160]])
     expect(setup('orders').layout.displayed.value).toHaveLength(3)

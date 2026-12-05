@@ -40,9 +40,11 @@ const stubRoutes = WORKBENCH_ROUTES.map(route => ('component' in route && route.
 
 function createUi() {
   return {
+    agentApprovalMode: ref('review'),
     appearanceDrawerOpen: ref(false),
     closeAppearanceDrawer: vi.fn(),
     paletteFamily: ref('ink'),
+    setAgentApprovalMode: vi.fn(),
     setPaletteFamily: vi.fn(),
     setThemePreference: vi.fn(),
     themePreference: ref('system'),

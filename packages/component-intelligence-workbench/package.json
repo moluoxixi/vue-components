@@ -1,0 +1,40 @@
+{
+  "name": "@component-intelligence/workbench",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "node dist/node/server/services/cli.js",
+    "typecheck": "vue-tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@lucide/vue": "catalog:ui",
+    "@moluoxixi/ai-chat": "workspace:*",
+    "@moluoxixi/ai-doc-assistant": "workspace:*",
+    "@moluoxixi/open-in-editor": "workspace:*",
+    "@tanstack/vue-query": "catalog:data",
+    "@vue/compiler-dom": "catalog:dev",
+    "@vue/compiler-sfc": "catalog:dev",
+    "ai": "catalog:",
+    "element-plus": "catalog:ui",
+    "fflate": "catalog:",
+    "typescript": "catalog:dev",
+    "vue": "catalog:build",
+    "vue-router": "catalog:build",
+    "zod": "catalog:conflicts_dev_h4_2_0"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:dev",
+    "@types/markdown-it": "catalog:",
+    "@types/node": "catalog:type",
+    "@vitejs/plugin-vue": "catalog:dev",
+    "markdown-it": "catalog:",
+    "vite": "catalog:dev",
+    "vitest": "catalog:dev",
+    "vue-tsc": "catalog:dev"
+  }
+}

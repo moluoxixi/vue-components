@@ -1,3 +1,5 @@
+import type { WorkspaceRecordQuery } from '@moluoxixi/config-form-model'
+
 interface StorageRecord<T> {
   key: string
   value: T
@@ -15,7 +17,7 @@ interface PrefixTransactionOptions {
   additionalKeys?: readonly string[]
 }
 
-function openDatabase(options: PrefixTransactionOptions): Promise<IDBDatabase> {
+function openDatabase(options: Pick<PrefixTransactionOptions, 'dbName' | 'storeName'>): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined')
     return Promise.reject(new Error('[workbench] indexedDB is not available'))
   return new Promise((resolve, reject) => {
@@ -27,6 +29,41 @@ function openDatabase(options: PrefixTransactionOptions): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(new Error(request.error?.message || '[workbench] failed to open IndexedDB'))
     request.onblocked = () => reject(new Error('[workbench] IndexedDB open is blocked'))
+  })
+}
+
+function prefixRange(prefix: string, after?: string): IDBKeyRange | undefined {
+  if (!prefix)
+    return after === undefined ? undefined : IDBKeyRange.lowerBound(after, true)
+  return IDBKeyRange.bound(after ?? prefix, `${prefix}\uFFFF`, after !== undefined)
+}
+
+function cursorRange(options: PrefixTransactionOptions): IDBKeyRange | undefined {
+  const [prefix] = options.prefixes
+  return options.prefixes.length === 1 && prefix !== undefined
+    && (options.additionalKeys ?? []).every(key => key.startsWith(prefix))
+    ? prefixRange(prefix)
+    : undefined
+}
+
+export async function readKeysByPrefix(
+  location: Pick<PrefixTransactionOptions, 'dbName' | 'storeName'>,
+  query: WorkspaceRecordQuery,
+): Promise<string[]> {
+  const db = await openDatabase(location)
+  return await new Promise((resolve, reject) => {
+    const transaction = db.transaction(location.storeName, 'readonly')
+    const store = transaction.objectStore(location.storeName)
+    const range = prefixRange(query.prefix, query.after)
+    const request = store.getAllKeys(range, query.limit)
+    transaction.oncomplete = () => {
+      db.close()
+      resolve(request.result.map(String))
+    }
+    transaction.onabort = transaction.onerror = () => {
+      db.close()
+      reject(transaction.error ?? request.error)
+    }
   })
 }
 
@@ -43,7 +80,7 @@ export async function readItemsByPrefix<T>(
     const transaction = db.transaction(options.storeName, 'readonly')
     const store = transaction.objectStore(options.storeName)
     const values = new Map<string, T>()
-    const request = store.openCursor()
+    const request = store.openCursor(cursorRange(options))
     request.onsuccess = () => {
       const cursor = request.result
       if (!cursor)
@@ -60,11 +97,11 @@ export async function readItemsByPrefix<T>(
     }
     transaction.onerror = () => {
       db.close()
-      reject(new Error(transaction.error?.message || '[workbench] failed to read IndexedDB namespace'))
+      reject(transaction.error ?? new Error('[workbench] failed to read IndexedDB namespace'))
     }
     transaction.onabort = () => {
       db.close()
-      reject(new Error(transaction.error?.message || '[workbench] aborted IndexedDB namespace read'))
+      reject(transaction.error ?? new Error('[workbench] aborted IndexedDB namespace read'))
     }
   })
 }
@@ -79,7 +116,7 @@ export async function updateItemsByPrefix<T>(
     const store = transaction.objectStore(options.storeName)
     const current = new Map<string, T | null>()
     let updaterError: unknown
-    const request = store.openCursor()
+    const request = store.openCursor(cursorRange(options))
 
     request.onsuccess = () => {
       const cursor = request.result
@@ -127,11 +164,11 @@ export async function updateItemsByPrefix<T>(
     }
     transaction.onerror = () => {
       db.close()
-      reject(updaterError ?? new Error(transaction.error?.message || '[workbench] failed to update IndexedDB namespace'))
+      reject(updaterError ?? transaction.error ?? new Error('[workbench] failed to update IndexedDB namespace'))
     }
     transaction.onabort = () => {
       db.close()
-      reject(updaterError ?? new Error(transaction.error?.message || '[workbench] aborted IndexedDB namespace update'))
+      reject(updaterError ?? transaction.error ?? new Error('[workbench] aborted IndexedDB namespace update'))
     }
   })
 }

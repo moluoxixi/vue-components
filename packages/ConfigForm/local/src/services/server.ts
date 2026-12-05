@@ -1,7 +1,7 @@
 import type { ProjectOperation, ProjectSurface } from '@moluoxixi/config-form-model'
 import type { SourceStyleTarget } from '@moluoxixi/config-form-source/generator'
 import type { StudioPresetId } from '@moluoxixi/config-form-studio'
-import type { AssistantChatEvent, RepositoryMethod, StudioProposalEvent, WorkspaceChange } from '@moluoxixi/config-form-studio/client'
+import type { AssistantChatEvent, RepositoryMethod, StudioProposalEvent, StudioProposalGuidance, WorkspaceChange } from '@moluoxixi/config-form-studio/client'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { WorkspaceAssistantOptions } from '../types'
@@ -9,18 +9,32 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { basename, extname, isAbsolute, relative, resolve } from 'node:path'
-import { applyProjectTransaction, ProjectRepositoryError } from '@moluoxixi/config-form-model'
+import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
+import { applyProjectTransaction, ProjectRepositoryError, WorkspaceStorageError } from '@moluoxixi/config-form-model'
 import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioComponentRegistry, isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { mapRepositoryArguments, mapRepositoryResult, WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, WORKSPACE_STREAM_TYPE } from '@moluoxixi/config-form-studio/client'
+import { z } from 'zod'
 import { createWorkspaceAssistant } from './assistant'
-import { proposeStudioEdit } from './assistant-proposal'
-import { openFileProjectRepository } from './file-repository'
+import { modelChoiceSchema, proposeStudioEdit, studioProposalGuidanceListSchema, studioProposalGuidanceSchema } from './assistant-proposal'
 import { createPreviewSessions } from './preview-sessions'
 import { createSourceZip, exportSourceArtifact, readSourceArtifact, saveSourceArtifact, sourceFileBytes } from './source-files'
+import { openSqliteWorkspace } from './sqlite-workspace'
+import { createWorkspaceStorageApi } from './workspace-storage-api'
 
 const methods = new Set<RepositoryMethod>(['create', 'get', 'list', 'commit', 'delete', 'getVersion', 'listVersions', 'pruneVersions', 'readEmbedded', 'setVersionLabel'])
+const studioRunId = z.string().uuid()
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' }
+const gzipContent = promisify(gzip)
+const compressibleAssets = new Set(['.html', '.js', '.css', '.json', '.svg'])
+
+function acceptsGzip(header = ''): boolean {
+  return header.split(',').some((entry) => {
+    const [encoding, preference] = entry.trim().toLowerCase().split(/\s*;\s*/u, 2)
+    return encoding === 'gzip' && (!preference || (preference.startsWith('q=') && Number(preference.slice(2)) > 0))
+  })
+}
 class WorkspaceError extends Error {
   constructor(readonly code: string, message: string, readonly diagnostics?: unknown[], readonly status = 400) {
     super(message)
@@ -36,13 +50,13 @@ function revision(value: unknown): number {
     throw new WorkspaceError('WORKSPACE_REVISION_REQUIRED', 'A non-negative expectedRepositoryRevision is required. Read the project before editing or generating.')
   return Number(value)
 }
-async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function body(request: IncomingMessage, limitMiB = 24): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
   let length = 0
   for await (const chunk of request) {
     length += chunk.length
-    if (length > 24 * 1024 * 1024)
-      throw new WorkspaceError('WORKSPACE_BODY_TOO_LARGE', 'Workspace requests are limited to 24 MiB.', undefined, 413)
+    if (length > limitMiB * 1024 * 1024)
+      throw new WorkspaceError('WORKSPACE_BODY_TOO_LARGE', `This workspace request is limited to ${limitMiB} MiB.`, undefined, 413)
     chunks.push(Buffer.from(chunk))
   }
   try {
@@ -74,8 +88,9 @@ export async function startLocalWorkspace(options: {
   allowOrigins?: string[]
   assistant?: WorkspaceAssistantOptions
 }) {
-  const repository = await openFileProjectRepository(options.directory)
-  const root = await realpath(options.directory)
+  const storage = await openSqliteWorkspace(options.directory)
+  const { projects: repository, directory: root } = storage
+  const workspaceStorageRequest = createWorkspaceStorageApi(storage)
   const staticRoot = options.staticDirectory ? await realpath(options.staticDirectory).catch(() => undefined) : undefined
   const subscribers = new Set<ServerResponse>()
   const allowOrigins = new Set(options.allowOrigins ?? [])
@@ -86,6 +101,7 @@ export async function startLocalWorkspace(options: {
   }
   const previewSessions = createPreviewSessions(repository, publish)
   const assistant = createWorkspaceAssistant(previewSessions, options.assistant)
+  const runningProposals = new Map<string, { origin?: string, guidance: StudioProposalGuidance[], previousGuidance: StudioProposalGuidance[] }>()
   async function getProject(id: unknown, expected?: unknown) {
     if (typeof id !== 'string' || !id)
       throw new WorkspaceError('WORKSPACE_PROJECT_REQUIRED', 'projectId is required.')
@@ -99,6 +115,8 @@ export async function startLocalWorkspace(options: {
   async function handleApi(path: string, input: Record<string, unknown>): Promise<unknown> {
     if (path === '/ai/status')
       return assistant.status
+    if (path === '/ai/models')
+      return options.assistant?.models?.refreshModels(input.refresh === true) ?? []
     if (path === '/preview-session/create') {
       const session = await previewSessions.create(input as Parameters<typeof previewSessions.create>[0])
       return { ...session, previewUrl: `${url}/#/assistant/${session.id}` }
@@ -119,8 +137,16 @@ export async function startLocalWorkspace(options: {
       previewSessions.close(String(input.sessionId))
       return { closed: true }
     }
-    if (path === '/health')
-      return { protocol: 1, workspaceName: basename(root), workspaceId: createHash('sha256').update(root).digest('hex'), persistence: 'durable' }
+    if (path === '/health') {
+      await storage.store.check()
+      return { protocol: 1, storage: 'database', workspaceName: basename(root), workspaceId: createHash('sha256').update(root).digest('hex'), persistence: 'durable' }
+    }
+    if (path === '/storage') {
+      const result = await workspaceStorageRequest(input)
+      if (input.action === 'import')
+        publish({ kind: 'reset' })
+      return result
+    }
     if (path === '/repository') {
       const method = input.method as RepositoryMethod
       if (!methods.has(method) || !Array.isArray(input.args) || input.args.length > 2)
@@ -262,19 +288,61 @@ export async function startLocalWorkspace(options: {
       if (path.startsWith(`${WORKSPACE_API_PATH}/`) && request.method === 'POST') {
         if (request.headers[WORKSPACE_REQUEST_HEADER.toLowerCase()] !== '1')
           throw new WorkspaceError('WORKSPACE_HEADER_REQUIRED', 'Workspace API requests require X-Config-Form: 1.', undefined, 403)
-        const input = await body(request)
+        const input = await body(request, path === `${WORKSPACE_API_PATH}/storage` ? 128 : undefined)
+        if (path === `${WORKSPACE_API_PATH}/ai/propose/steer`) {
+          const runId = studioRunId.safeParse(input.runId)
+          const note = studioProposalGuidanceSchema.safeParse(input)
+          if (!runId.success || !note.success)
+            throw new WorkspaceError('AI_GUIDANCE_INVALID', '引导消息无效。')
+          const run = runningProposals.get(runId.data)
+          if (!run || run.origin !== origin)
+            throw new WorkspaceError('AI_GUIDANCE_NOT_RUNNING', '当前任务已结束。消息可以留在待办。', undefined, 409)
+          const received = [...run.previousGuidance, ...run.guidance]
+          if (!received.some(entry => entry.id === note.data.id)) {
+            if (!studioProposalGuidanceListSchema.safeParse([...received, note.data]).success)
+              throw new WorkspaceError('AI_GUIDANCE_LIMIT', '当前任务的引导已达上限。消息可以留在待办。')
+            run.guidance.push(note.data)
+          }
+          json(response, { data: { accepted: true } })
+          return
+        }
         if (path === `${WORKSPACE_API_PATH}/ai/propose`) {
+          const parsedRun = studioRunId.optional().safeParse(input.runId)
+          const previousGuidance = studioProposalGuidanceListSchema.safeParse(input.guidance ?? [])
+          if (!parsedRun.success || !previousGuidance.success)
+            throw new WorkspaceError('AI_GUIDANCE_INVALID', '任务标识或引导消息无效。')
+          const runId = parsedRun.data
+          if (runId && runningProposals.has(runId))
+            throw new WorkspaceError('AI_RUN_EXISTS', '这个任务正在执行。', undefined, 409)
           const abort = new AbortController()
-          response.on('close', () => abort.abort())
+          const guidance: StudioProposalGuidance[] = []
+          if (runId)
+            runningProposals.set(runId, { origin, guidance, previousGuidance: previousGuidance.data })
+          response.on('close', () => {
+            abort.abort()
+            if (runId && runningProposals.get(runId)?.guidance === guidance)
+              runningProposals.delete(runId)
+          })
           try {
-            const proposal = await proposeStudioEdit(options.assistant?.model, input, abort.signal, event => writeAssistantEvent(response, event))
+            const choice = modelChoiceSchema.optional().safeParse(input.model)
+            const registry = options.assistant?.models
+            if (choice.success && choice.data && registry && !registry.resolve(choice.data))
+              await registry.refreshModels()
+            const selection = choice.success ? registry?.resolve(choice.data) : undefined
+            if (!choice.success || (choice.data && !selection))
+              throw new WorkspaceError('AI_MODEL_INVALID', '所选模型不可用。刷新模型列表后重试。')
+            const proposal = await proposeStudioEdit(selection?.model ?? options.assistant?.model, input, abort.signal, event => writeAssistantEvent(response, event), guidance, selection)
             writeAssistantEvent(response, { type: 'proposal', data: proposal })
           }
           catch (error) {
             if (!response.headersSent)
               throw error
-            const message = error instanceof Error ? error.message : 'Agent request failed.'
-            writeAssistantEvent(response, { type: 'error', message })
+            const failure = error as { code?: string, message?: string }
+            writeAssistantEvent(response, { type: 'error', message: failure.message ?? 'Agent request failed.', code: failure.code })
+          }
+          finally {
+            if (runId && runningProposals.get(runId)?.guidance === guidance)
+              runningProposals.delete(runId)
           }
           response.end()
           return
@@ -295,13 +363,31 @@ export async function startLocalWorkspace(options: {
       const local = relative(staticRoot, target)
       if (isAbsolute(local) || local.startsWith('..'))
         throw new WorkspaceError('WORKSPACE_PATH_REJECTED', 'Static asset path is outside the designer.', undefined, 403)
-      response.writeHead(200, { 'Content-Type': mime[extname(target)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' })
+      const extension = extname(target)
       const content = await readFile(target)
-      response.end(extname(target) === '.html' ? content.toString('utf8').replace('<head>', `<head><meta name="config-form-workspace" content="${localOrigin}">`) : content)
+      const representation = extension === '.html'
+        ? Buffer.from(content.toString('utf8').replace('<head>', `<head><meta name="config-form-workspace" content="${localOrigin}">`))
+        : content
+      const compressible = representation.length >= 1024 && compressibleAssets.has(extension)
+      const compressed = compressible && acceptsGzip(request.headers['accept-encoding'])
+      const payload = compressed ? await gzipContent(representation, { level: 3 }) : representation
+      const fingerprinted = local.startsWith(`assets${sep}`) && /-[\w-]{8}\.[^.]+$/u.test(basename(local))
+      if (compressible)
+        response.appendHeader('Vary', 'Accept-Encoding')
+      response.writeHead(200, {
+        'Content-Type': mime[extension] ?? 'application/octet-stream',
+        'Cache-Control': fingerprinted ? 'public, max-age=31536000, immutable' : 'no-cache',
+        'Content-Length': payload.length,
+        ...(compressed ? { 'Content-Encoding': 'gzip' } : {}),
+      })
+      response.end(payload)
     }
     catch (error) {
       const failure = error as { code?: string, message?: string, diagnostics?: unknown[], status?: number }
-      const status = failure.status ?? (failure.code === 'PROJECT_REVISION_CONFLICT' || failure.code === 'PROJECT_REPOSITORY_EXISTS' || failure.code === 'PROJECT_REPOSITORY_COMMAND_REUSED' ? 409 : failure.code === 'ENOENT' || failure.code === 'PROJECT_REPOSITORY_NOT_FOUND' ? 404 : 400)
+      const storageStatus = error instanceof WorkspaceStorageError
+        ? ({ STORAGE_CONFLICT: 409, STORAGE_CORRUPT: 422, STORAGE_INVALID: 400, STORAGE_QUOTA: 507, STORAGE_TOO_LARGE: 413, STORAGE_UNAVAILABLE: 503 } as const)[error.code]
+        : undefined
+      const status = failure.status ?? storageStatus ?? (failure.code === 'PROJECT_REVISION_CONFLICT' || failure.code === 'PROJECT_REPOSITORY_EXISTS' || failure.code === 'PROJECT_REPOSITORY_COMMAND_REUSED' ? 409 : failure.code === 'ENOENT' || failure.code === 'PROJECT_REPOSITORY_NOT_FOUND' ? 404 : 400)
       if (!response.headersSent)
         json(response, { error: { code: failure.code ?? 'WORKSPACE_REQUEST_FAILED', message: failure.message ?? 'Workspace request failed.', ...(failure.diagnostics ? { diagnostics: failure.diagnostics } : {}) } }, status)
       else
@@ -315,7 +401,7 @@ export async function startLocalWorkspace(options: {
     })
   }
   catch (error) {
-    await repository.dispose()
+    repository.close()
     throw error
   }
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -331,7 +417,7 @@ export async function startLocalWorkspace(options: {
       subscribers.forEach(response => response.end())
       subscribers.clear()
       await new Promise<void>((accept, reject) => server.close(error => error ? reject(error) : accept()))
-      await repository.dispose()
+      repository.close()
     },
   }
 }

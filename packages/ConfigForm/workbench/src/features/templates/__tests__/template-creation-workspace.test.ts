@@ -42,6 +42,10 @@ vi.mock('../../../app/components/WorkbenchAppearancePopover.vue', () => ({
   default: { template: '<button data-appearance-popover />' },
 }))
 
+vi.mock('../../../app/composables/use-workspace-templates', () => ({
+  useWorkspaceTemplates: () => ({ provider: { id: 'personal', list: async () => [] } }),
+}))
+
 vi.mock('../../../project', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../project')>()
   mocks.actualCatalogLoad = actual.createTemplateCatalogService([actual.builtInTemplateCatalogProvider]).load

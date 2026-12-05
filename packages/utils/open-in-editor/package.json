@@ -1,0 +1,44 @@
+{
+  "name": "@moluoxixi/open-in-editor",
+  "type": "module",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moluoxixi/vue-components.git",
+    "directory": "packages/utils/open-in-editor"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./preferences": {
+      "source": "./src/constants/editors.ts",
+      "types": "./dist/preferences.d.ts",
+      "import": "./dist/preferences.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "index.ts", "src"],
+  "scripts": {
+    "build": "tsup --entry.index index.ts --entry.preferences src/constants/editors.ts --format esm --dts --clean",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "launch-editor": "catalog:dev"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:type",
+    "tsup": "catalog:dev",
+    "typescript": "catalog:dev",
+    "vitest": "catalog:dev"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

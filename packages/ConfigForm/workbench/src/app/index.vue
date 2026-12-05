@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import type { ChatWorkspaceLayout } from '@moluoxixi/ai-chat'
 import type { DesignerSelectionMode, DesignSurfaceExpose } from '@moluoxixi/config-form-designer'
 import type { DatasetReference, NodeSubgraph, ProjectOperation } from '@moluoxixi/config-form-model'
+import type { StudioLayerChatTarget } from '@moluoxixi/config-form-studio/client'
 import type { PersistenceDialogMode } from '../features/persistence'
 import type { ProjectSurfaceAction } from '../project'
 import type { PreviewViewport, StudioLeftView } from '../studio'
-import type { WorkbenchExportCommand } from './types'
+import type { CanvasAnnotationTarget, WorkbenchExportCommand } from './types'
 import type { StudioDiagnostic } from './types/editor-session'
 import type { RevisionPreviewCapture } from './types/revision-preview'
-import { Blocks, Database, Files, Layers3, Paintbrush, PanelsTopLeft, Plus, RefreshCw, Settings2, Undo2, X } from '@lucide/vue'
+import { Blocks, Database, Files, Layers3, MessageSquarePlus, Paintbrush, PanelsTopLeft, Plus, RefreshCw, Settings2, Undo2, X } from '@lucide/vue'
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
 import { createInsertCommand, DesignSurface } from '@moluoxixi/config-form-designer'
 
@@ -25,6 +27,7 @@ import {
   WorkbenchCommandHint,
   WorkbenchTopbar,
 } from './components'
+import { CanvasAnnotationLayer } from './components/CanvasAnnotationLayer'
 import StudioCommandPalette from './components/StudioCommandPalette.vue'
 import StudioDesignRuntime from './components/StudioDesignRuntime.vue'
 import StudioIssuesDock from './components/StudioIssuesDock.vue'
@@ -42,6 +45,7 @@ import { useWorkbenchViewport } from './composables/use-workbench-viewport'
 import { pageDesignPath, projectDataPath, projectPagesPath, projectsPath } from './navigation'
 import { evaluateStudioExpression } from './services/expression-preview'
 import { normalizeDiagnostics, uniqueDiagnostics } from './state/editor-session'
+import '@moluoxixi/config-form-designer/design-surface/style'
 
 const SourceWorkspace = defineAsyncComponent(() => import('../features/export').then(module => module.SourceWorkspace),
 )
@@ -61,6 +65,10 @@ const previewSession = useWorkbenchPreviewSession()
 const exportService = useWorkbenchExportService()
 const ui = useWorkbenchUiStore()
 const { phone, compactComposer, keyboardOpen, viewportStyle } = useWorkbenchViewport()
+const agentLayout = ref<ChatWorkspaceLayout>('bottom')
+const agentCollapsed = ref(false)
+const assistantPageOpen = computed(() => agentLayout.value === 'page' && !agentCollapsed.value)
+const assistantReviewOpen = ref(false)
 const {
   busy,
   componentRegistry,
@@ -98,10 +106,10 @@ useAssetDraftGuard({ editor: () => assetManager.value, locale: workbenchLocale }
 const schemaImportOpen = ref(false)
 const responsiveCompareOpen = ref(false)
 const panelLayout = { reversed: false, companionLabel: 'Inspector', externalControls: true, overlay: true }
-const fullPreview = ref(false)
+const fullscreen = ref(false)
+const annotationMode = ref(false)
 const experienceInspector = ref(false)
 const previewZoom = ref<number>()
-let fullPreviewFromDesign = false
 const assistantDraft = shallowRef<RevisionPreviewCapture>()
 const existingFields = computed(() =>
   Object.values(currentGraph.value?.nodesById ?? {}).flatMap(node => (node.kind === 'field' ? [node.field] : [])),
@@ -148,15 +156,38 @@ const {
 
 const designer = useTemplateRef<DesignSurfaceExpose>('designer')
 const leftPanel = useTemplateRef<{ focusMaterials: () => void }>('leftPanel')
+const assistant = useTemplateRef<InstanceType<typeof StudioAssistant>>('assistant')
+const editorPane = useTemplateRef<HTMLElement>('editorPane')
 const assistantReview = useTemplateRef<HTMLElement>('assistantReview')
 const previewPane = useTemplateRef<{ scale: () => number }>('previewPane')
 const draftPreview = computed(() => previewOpen.value ? assistantDraft.value : undefined)
+const assistantSurfaceId = computed(() => {
+  const session = previewOpen.value && !draftPreview.value ? previewPrototypeSession.value : undefined
+  const instanceId = session?.overlayStack.at(-1) ?? session?.pageHistory.at(-1)
+  return (instanceId ? session?.instancesById[instanceId]?.surfaceId : undefined) ?? currentSurfaceId.value
+})
 const chrome = computed(() => designer.value?.workspaceChrome())
 const designTools = computed(() => designer.value?.toolbarControls())
 const viewport = computed(() => previewOpen.value ? previewViewport.value : designTools.value?.breakpoint)
 const displayedZoom = computed(() => previewOpen.value
   ? previewPane.value?.scale()
   : designer.value?.cameraControls()?.scale)
+const annotationLabel = computed(() => workbenchLocale.value.locale === 'zh-CN' ? '添加批注' : 'Add annotation')
+const annotationUnavailable = computed(() => assistant.value
+  ? undefined
+  : (workbenchLocale.value.locale === 'zh-CN' ? 'Agent 加载后可添加批注。' : 'Wait for Agent to load to add annotations.'))
+const annotationModeUnavailable = computed(() => {
+  const zh = workbenchLocale.value.locale === 'zh-CN'
+  if (!previewOpen.value)
+    return annotationUnavailable.value
+  if (draftPreview.value)
+    return zh ? '应用或放弃提案后可批注。' : 'Apply or discard the proposal to annotate the preview.'
+  if (!previewSession.ready.value)
+    return zh ? '页面预览就绪后可批注。' : 'Wait for the page preview to load.'
+  return annotationUnavailable.value
+})
+const annotationMarkers = computed(() => draftPreview.value ? [] : assistant.value?.annotationMarkers() ?? [])
+const annotationLayer = useTemplateRef<InstanceType<typeof CanvasAnnotationLayer>>('annotationLayer')
 const { commandOpen, issuesOpen, designerDiagnostics, exportDiagnostics } = ui.editorSession
 const studioDiagnostics = computed(() =>
   uniqueDiagnostics([
@@ -197,16 +228,17 @@ watch(currentSurfaceId, () => {
 })
 watch(
   () => currentProject.value?.id,
-  () => {
+  (projectId) => {
     exportDiagnostics.value = []
-    fullPreview.value = false
+    fullscreen.value = false
+    if (projectId && Boolean(currentProject.value?.homeSurfaceId) !== previewOpen.value)
+      togglePreview()
   },
+  { immediate: true },
 )
 watch(previewOpen, (open) => {
-  if (!open) {
-    fullPreview.value = false
+  if (!open)
     experienceInspector.value = false
-  }
 })
 
 async function locateDiagnostic(item: StudioDiagnostic): Promise<void> {
@@ -288,6 +320,7 @@ const navigatorViews = computed(() => [
 ])
 
 function toggleResource(view: StudioLeftView): void {
+  resumeCanvas()
   if (studioLeftView.value === view && chrome.value?.resourcesOpen) {
     designer.value?.closeDrawer()
     return
@@ -296,12 +329,66 @@ function toggleResource(view: StudioLeftView): void {
     showDesign()
   else
     closeExportPreview()
+  fullscreen.value = false
   studioLeftView.value = view
   designer.value?.selectWorkspaceView('palette')
 }
 
 function selectDesignerLayer(nodeId: string, mode: DesignerSelectionMode): void {
   designer.value?.select(nodeId, mode)
+}
+
+function annotateSelection(nodeId: string, event: MouseEvent): void {
+  if (event.currentTarget instanceof HTMLElement)
+    assistant.value?.openAnnotation({ surfaceId: currentSurfaceId.value, nodeId }, event.currentTarget)
+}
+
+function annotateCanvas(selection: CanvasAnnotationTarget): void {
+  assistant.value?.openAnnotation(selection.target, selection.anchor)
+}
+
+function exitAnnotationMode(): void {
+  if (annotationMode.value) {
+    annotationMode.value = false
+    assistant.value?.dismissAnnotation()
+  }
+}
+
+async function annotateFromAssistant(): Promise<void> {
+  resumeCanvas()
+  if (exportPreviewMode.value) {
+    closeExportPreview()
+    await nextTick()
+  }
+  if (annotationMode.value)
+    exitAnnotationMode()
+  else if (!annotationModeUnavailable.value)
+    annotationMode.value = true
+}
+
+function resumeCanvas(): void {
+  agentLayout.value = 'bottom'
+}
+
+async function locateAssistantTarget(target: StudioLayerChatTarget, annotationId?: string): Promise<void> {
+  resumeCanvas()
+  await nextTick()
+  if (annotationId && annotationLayer.value?.locate(annotationId))
+    return
+  const nodes = currentProject.value?.surfacesById[target.surfaceId]?.graph.nodesById
+  if (!nodes?.[target.nodeId]) {
+    showNotice({ message: workbenchLocale.value.locale === 'zh-CN' ? '这个组件已删除。' : 'This element was deleted.', tone: 'info' })
+    return
+  }
+  showDesign()
+  if (target.surfaceId !== currentSurfaceId.value)
+    await selectSurfaceFromDesigner(target.surfaceId)
+  await nextTick()
+  await designer.value?.inspect(target.nodeId)
+  for (const id of target.relatedNodeIds ?? []) {
+    if (id !== target.nodeId && nodes[id])
+      designer.value?.select(id, 'toggle')
+  }
 }
 
 function jumpDesignerHistory(position: number): void {
@@ -342,6 +429,7 @@ async function handleExportCommand(command: WorkbenchExportCommand): Promise<voi
     return
   }
   if (command === 'source' || command === 'config') {
+    fullscreen.value = false
     openExportPreview(command)
     return
   }
@@ -452,6 +540,7 @@ async function handleNavigatorPageAction(action: ProjectSurfaceAction): Promise<
 }
 
 function showDesign(): void {
+  resumeCanvas()
   closeExportPreview()
   if (previewOpen.value)
     togglePreview()
@@ -459,28 +548,32 @@ function showDesign(): void {
 
 function toggleInspector(): void {
   showDesign()
+  if (fullscreen.value) {
+    fullscreen.value = false
+    designer.value?.selectWorkspaceView('properties')
+    return
+  }
   designer.value?.toggleWorkspacePanel('properties')
 }
 
-function toggleFullPreview(): void {
-  if (fullPreview.value) {
-    fullPreview.value = false
-    if (fullPreviewFromDesign)
-      showDesign()
-    return
-  }
-  fullPreviewFromDesign = !previewOpen.value
-  if (!previewOpen.value)
-    toggleWorkspacePreview()
-  fullPreview.value = previewOpen.value
+function toggleFullscreen(): void {
+  fullscreen.value = !fullscreen.value
 }
 
 function closeWithEscape(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing)
     return
-  if (fullPreview.value) {
+  if (annotationMode.value) {
     event.preventDefault()
-    toggleFullPreview()
+    exitAnnotationMode()
+  }
+  else if (assistantPageOpen.value) {
+    event.preventDefault()
+    resumeCanvas()
+  }
+  else if (fullscreen.value) {
+    event.preventDefault()
+    toggleFullscreen()
   }
   else if (designer.value?.visibleDrawer()) {
     event.preventDefault()
@@ -538,6 +631,10 @@ function applyAssistantProposal(operations: ProjectOperation[], version: number,
 }
 
 function toggleWorkspacePreview(): void {
+  const returnToPreview = assistantPageOpen.value && previewOpen.value
+  resumeCanvas()
+  if (returnToPreview)
+    return
   if (!previewOpen.value && !currentProject.value?.homeSurfaceId) {
     showNotice({ message: workbenchLocale.value.t('preview.needsPage', 'Add a page to preview the project experience. Dialogs and drawers can already be designed and saved.'), tone: 'info' })
     return
@@ -588,6 +685,11 @@ watch(
   },
   { immediate: true },
 )
+watch([previewOpen, currentSurfaceId, exportPreviewMode], exitAnnotationMode)
+watch(annotationModeUnavailable, reason => reason && exitAnnotationMode())
+watch(assistantPageOpen, open => open && exitAnnotationMode())
+watch(agentCollapsed, collapsed => collapsed && exitAnnotationMode())
+watch(exportPreviewMode, mode => mode && resumeCanvas())
 </script>
 
 <template>
@@ -596,7 +698,7 @@ watch(
     :class="{ 'is-studio-project': currentProject?.registryLock.adapter === 'studio' }"
     :data-theme="resolvedTheme"
     :data-palette="paletteFamily"
-    :data-full-preview="fullPreview"
+    :data-fullscreen="fullscreen"
     :data-phone="phone"
     :data-keyboard-open="keyboardOpen"
     :style="viewportStyle"
@@ -607,11 +709,10 @@ watch(
     <WorkbenchTopbar
       :project="currentProject"
       :controls="designTools"
-      :canvas-focused="chrome?.canvasFocused"
       :inspector-open="chrome?.companionOpen"
       :inspector-panel-id="chrome ? `${chrome.id}-properties-panel` : undefined"
       :draft-preview="Boolean(draftPreview)"
-      :full-preview="fullPreview"
+      :fullscreen="fullscreen"
       :viewport="viewport"
       :zoom="displayedZoom"
       :busy="busy"
@@ -621,6 +722,7 @@ watch(
       :locale="localeOptions"
       :locale-id="localeId"
       :preview-open="previewOpen"
+      :conversation-open="assistantPageOpen"
       :source-open="Boolean(exportPreviewMode)"
       :repository-revision="repositoryRevision"
       :status-label="statusLabel"
@@ -635,8 +737,7 @@ watch(
       @toggle-preview="toggleWorkspacePreview"
       @show-design="showDesign"
       @open-commands="commandOpen = true"
-      @toggle-canvas-focus="designer?.toggleCanvasFocus()"
-      @toggle-fullscreen="toggleFullPreview"
+      @toggle-fullscreen="toggleFullscreen"
       @toggle-inspector="toggleInspector"
       @viewport="changeViewport"
       @zoom="changeZoom"
@@ -647,7 +748,7 @@ watch(
       @inspect-preview="experienceInspector = !experienceInspector"
     />
 
-    <nav v-if="currentProject && !fullPreview" class="workbench-rail" :aria-label="workbenchLocale.t('designer.navigation', 'Designer navigation')">
+    <nav v-if="currentProject && !fullscreen" class="workbench-rail" :aria-label="workbenchLocale.t('designer.navigation', 'Designer navigation')">
       <WorkbenchCommandHint :label="workbenchLocale.t('projects.back', 'Back to projects')">
         <button type="button" class="workbench-rail__button workbench-rail__brand" :aria-label="workbenchLocale.t('projects.back', 'Back to projects')" @click="exitToProjects">
           <PanelsTopLeft :size="19" aria-hidden="true" />
@@ -683,11 +784,16 @@ watch(
       v-if="currentProject"
       id="workspace-panel"
       class="workbench-layout"
+      :data-agent-page="assistantPageOpen"
+      :data-drawer-open="!previewOpen && !exportPreviewMode && !fullscreen && (chrome?.resourcesOpen || chrome?.companionOpen)"
     >
       <section
         v-show="!exportPreviewMode"
         id="page-editor-panel"
+        ref="editorPane"
         class="editor-pane"
+        :inert="assistantPageOpen || assistantReviewOpen"
+        :data-annotation-mode="annotationMode && !previewOpen"
         :aria-label="!previewOpen ? workbenchLocale.t('workbench.designEditor', 'Design editor') : undefined"
       >
         <div class="provider-surface">
@@ -700,7 +806,8 @@ watch(
             :frame-widths="STUDIO_FRAME_WIDTHS"
             compact-panels
             :panel-layout="panelLayout"
-            :preview-mode="previewOpen ? (fullPreview ? 'full' : 'inline') : undefined"
+            :panels-hidden="fullscreen"
+            :preview-mode="previewOpen ? (fullscreen ? 'full' : 'inline') : undefined"
             show-inspector
             :surface-id="currentSurfaceId"
             :component-registry="componentRegistry"
@@ -717,6 +824,7 @@ watch(
             :surface="currentSurface"
             workspace-navigation="external"
             :surfaces="Object.values(currentProject.surfacesById)"
+            @inspect="fullscreen = false"
             @notice="handleDesignerNotice"
             @diagnostics="designerDiagnostics = normalizeDiagnostics($event, 'model', currentSurfaceId)"
             @selection-set-change="selectedDesignerIds = $event"
@@ -782,14 +890,31 @@ watch(
                 </button>
               </div>
             </template>
+            <template #nodeActions="{ nodeId }">
+              <WorkbenchCommandHint :label="annotationLabel" :disabled-reason="annotationUnavailable" :detached="Boolean(annotationUnavailable)">
+                <button
+                  type="button"
+                  class="mx-config-form-designer__icon-button"
+                  data-node-toolbar-button
+                  :aria-label="annotationLabel"
+                  :disabled="Boolean(annotationUnavailable)"
+                  aria-haspopup="dialog"
+                  @pointerdown.stop
+                  @click.stop="annotateSelection(nodeId, $event)"
+                >
+                  <MessageSquarePlus :size="15" aria-hidden="true" />
+                </button>
+              </WorkbenchCommandHint>
+            </template>
             <template #canvasOverlay>
               <PreviewWorkspace
-                v-if="previewOpen"
+                v-if="previewOpen || previewCompilation"
                 ref="previewPane"
                 :viewport="previewViewport"
                 :zoom="previewZoom"
                 :inspect="experienceInspector"
                 :adapter="draftPreview?.preset ?? getCurrentAdapterId()"
+                :annotating="annotationMode && previewOpen"
                 :compilation="draftPreview?.compilation ?? previewCompilation"
                 :locale="localeOptions"
                 :namespace="registry.rendererNamespace"
@@ -798,10 +923,11 @@ watch(
                 :session="draftPreview?.session ?? previewPrototypeSession"
                 :session-id="draftPreview?.sessionId ?? previewSessionId"
                 :state="previewState"
-                :full="fullPreview"
+                :full="fullscreen"
                 :draft="Boolean(draftPreview)"
                 :instance-states="previewSession.instanceStates.value"
-                @toggle-fullscreen="toggleFullPreview"
+                @cancel-annotation="exitAnnotationMode"
+                @toggle-fullscreen="toggleFullscreen"
                 @close="toggleWorkspacePreview"
                 @error="!draftPreview && handlePreviewRuntimeError($event)"
                 @instance-state="!draftPreview && handlePreviewInstanceState($event)"
@@ -809,7 +935,6 @@ watch(
                 @ready="!draftPreview && handlePreviewRuntimeReady($event)"
                 @session="!draftPreview && handlePreviewSession($event)"
               />
-              <div ref="assistantReview" class="studio-review-outlet" />
             </template>
             <template #runtime="scope">
               <StudioDesignRuntime
@@ -844,6 +969,23 @@ watch(
             </template>
           </DesignSurface>
         </div>
+        <p v-if="annotationMode && !previewOpen" class="studio-annotation-mode-hint" role="status">
+          {{ localeId === 'zh-CN' ? '点击元素或拖框选择多个组件。按 Esc 退出。' : 'Click an element or drag to annotate a group. Press Esc to exit.' }}
+        </p>
+        <CanvasAnnotationLayer
+          v-if="currentSurface && !exportPreviewMode && (annotationMode || annotationMarkers.length)"
+          ref="annotationLayer"
+          :editor="editorPane ?? undefined"
+          :surface-id="assistantSurfaceId"
+          :preview="previewOpen"
+          :active="annotationMode"
+          :markers="annotationMarkers"
+          :scale="displayedZoom"
+          :chinese="localeId === 'zh-CN'"
+          @pick="annotateCanvas"
+          @edit="(id, anchor) => assistant?.editCanvasAnnotation(id, anchor)"
+          @cancel="exitAnnotationMode"
+        />
         <StudioIssuesDock
           v-if="issuesOpen && !previewOpen"
           v-model:open="issuesOpen"
@@ -853,18 +995,21 @@ watch(
         />
       </section>
 
-      <section v-if="exportPreviewMode" class="source-pane" :aria-label="workbenchLocale.t('workbench.code', 'Source')">
-        <SourceWorkspace
-          :capture="captureExportSnapshotInput"
-          :current-compilation="getCurrentExportCompilation()"
-          :locale="localeOptions"
-          :mode="exportPreviewMode"
-          :surface-id="currentSurfaceId"
-          :theme="resolvedTheme"
-          @notice="showNotice($event)"
-          @diagnostics="exportDiagnostics = normalizeDiagnostics($event, 'export')"
-          @update:mode="openExportPreview"
-        />
+      <section v-show="exportPreviewMode" class="source-pane" :aria-label="workbenchLocale.t('workbench.code', 'Source')">
+        <KeepAlive :key="`${currentProject.id}:${currentSurfaceId}`">
+          <SourceWorkspace
+            v-if="exportPreviewMode"
+            :capture="captureExportSnapshotInput"
+            :current-compilation="getCurrentExportCompilation()"
+            :locale="localeOptions"
+            :mode="exportPreviewMode"
+            :surface-id="currentSurfaceId"
+            :theme="resolvedTheme"
+            @notice="showNotice($event)"
+            @diagnostics="exportDiagnostics = normalizeDiagnostics($event, 'export')"
+            @update:mode="openExportPreview"
+          />
+        </KeepAlive>
       </section>
       <ElAlert
         v-if="notice"
@@ -884,27 +1029,38 @@ watch(
           </ElButton>
         </template>
       </ElAlert>
-      <div v-if="currentSurface" class="studio-assistant-dock">
-        <StudioAssistant
-          :document="currentProject"
-          :surface-id="currentSurfaceId"
-          :selected-ids="selectedDesignerIds"
-          :edit-version="controller.modelRevision.value"
-          :busy="busy"
-          :locale="localeOptions"
-          :read-embedded="readEmbeddedResource"
-          :review-target="assistantReview ?? undefined"
-          :apply="applyAssistantProposal"
-          :undo="() => designer?.undo() ?? false"
-          :mode="previewOpen ? (fullPreview ? 'fullscreen' : 'preview') : 'edit'"
-          :phone="phone"
-          :compact="compactComposer"
-          :breakpoint="viewport ?? 'desktop'"
-          @draft="assistantDraft = $event"
-          @review="designer?.closeDrawer()"
-          @request="designer?.closeDrawer()"
-        />
-      </div>
+      <div ref="assistantReview" class="studio-review-outlet" />
+      <StudioAssistant
+        v-if="currentSurface"
+        ref="assistant"
+        v-model:layout="agentLayout"
+        v-model:collapsed="agentCollapsed"
+        :document="currentProject"
+        :surface-id="assistantSurfaceId"
+        :selected-ids="assistantSurfaceId === currentSurfaceId ? selectedDesignerIds : []"
+        :edit-version="controller.modelRevision.value"
+        :busy="busy"
+        :approval-mode="ui.agentApprovalMode.value"
+        :locale="localeOptions"
+        :read-embedded="readEmbeddedResource"
+        :review-target="assistantReview ?? undefined"
+        :comparison-cover="assistantReviewOpen"
+        :annotating="annotationMode"
+        :annotation-reason="annotationModeUnavailable"
+        :apply="applyAssistantProposal"
+        :undo="() => designer?.undo() ?? false"
+        :mode="previewOpen ? (fullscreen ? 'fullscreen' : 'preview') : 'edit'"
+        :phone="phone"
+        :compact="compactComposer"
+        :breakpoint="viewport ?? 'desktop'"
+        @annotate="annotateFromAssistant"
+        @draft="assistantDraft = $event"
+        @locate="locateAssistantTarget"
+        @review="closeExportPreview(); designer?.closeDrawer()"
+        @review-open="assistantReviewOpen = $event"
+        @request="designer?.closeDrawer()"
+        @update:approval-mode="ui.setAgentApprovalMode"
+      />
     </section>
 
     <AssetManagerDialog

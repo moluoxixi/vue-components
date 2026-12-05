@@ -39,6 +39,8 @@ import type {
 } from './scope'
 
 export interface ConfigFormModelAdapter<TValues extends ConfigFormValues = ConfigFormValues> {
+  /** Each model change replaces the root object, including changes to nested values. */
+  readonly immutable?: boolean
   /** Controller operations always read the latest host model, including reactive replacements. */
   read: () => TValues
   /** Synchronously commit the complete next model. read() must see it before write() returns. */

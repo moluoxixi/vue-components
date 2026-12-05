@@ -3,6 +3,7 @@
 import type { ProjectRepository } from '@moluoxixi/config-form-model'
 import type { VueWrapper } from '@vue/test-utils'
 import type { WorkbenchController, WorkbenchUiStore } from '..'
+import type { StorageAdapter } from '../../storage'
 import { createMemoryProjectRepository } from '@moluoxixi/config-form-model'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,18 +19,17 @@ import {
   createTemplateCatalogService,
 } from '../../project'
 import { createBuiltInProjectFixture } from '../../project/__tests__/fixtures'
+import { createWorkspaceAccess } from '../../storage'
 
 const mocks = vi.hoisted(() => ({
   createDraftStore: vi.fn(),
   externalReloads: new Array<() => unknown>(),
-  openRepository: vi.fn(),
 }))
 
 vi.mock('../../project', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../project')>()
   return {
     ...actual,
-    createIndexedDBProjectRecoveryDraftStore: mocks.createDraftStore,
     createProjectPersistenceSession: (...args: Parameters<typeof actual.createProjectPersistenceSession>) => {
       const [options] = args
       mocks.externalReloads.push(() => options.onExternalRevision?.('reload', {
@@ -43,7 +43,6 @@ vi.mock('../../project', async (importOriginal) => {
       }))
       return actual.createProjectPersistenceSession(...args)
     },
-    openDefaultProjectRepository: mocks.openRepository,
   }
 })
 
@@ -74,13 +73,25 @@ async function setup(repository: ProjectRepository): Promise<{
   controller: WorkbenchController
   ui: WorkbenchUiStore
 }> {
-  mocks.openRepository.mockResolvedValue(repository)
+  const workspace = createWorkspaceAccess()
+  const storage: StorageAdapter = {
+    mode: 'local',
+    name: 'Test workspace',
+    projects: repository,
+    records: { get: async () => null, list: async () => ({ records: [] }), write: async () => {} },
+    drafts: () => repository.persistence === 'durable' ? mocks.createDraftStore() : createMemoryProjectRecoveryDraftStore(),
+    check: async () => {},
+    close: () => repository.close(),
+    exportArchive: async () => { throw new Error('Archive is outside this fixture.') },
+    importArchive: async () => { throw new Error('Archive is outside this fixture.') },
+  }
+  workspace.adapter.value = storage
   let controller!: WorkbenchController
   let ui!: WorkbenchUiStore
   wrappers.push(mount(defineComponent({
     setup() {
       ui = createWorkbenchUiStore({})
-      controller = createWorkbenchController({}, ui)
+      controller = createWorkbenchController({}, ui, workspace)
       return () => h('div')
     },
   })))
@@ -108,7 +119,7 @@ afterEach(() => {
 describe('workbench template project creation transaction', () => {
   it('creates and saves a dialog before the project has any pages', async () => {
     const repository = durableRepository()
-    const { controller } = await setup(repository)
+    const { controller, ui } = await setup(repository)
     expect(await controller.createProject('Overlay first', 'element-plus')).toBe(true)
     expect(await controller.createSurface('dialog')).toBe(true)
     expect(controller.currentSurface.value?.kind).toBe('dialog')
@@ -121,6 +132,9 @@ describe('workbench template project creation transaction', () => {
     expect(persisted?.document.surfaceOrder).toHaveLength(1)
     expect(await controller.createSurface('page')).toBe(true)
     expect(controller.currentProject.value?.homeSurfaceId).toBe(controller.currentSurfaceId.value)
+    expect(controller.previewSession.compilation.value).toBeUndefined()
+    ui.togglePreview()
+    await flushPromises()
     expect(controller.previewSession.compilation.value).toBeDefined()
   })
   it('exports staged resource bytes before autosave and after replacing a saved file', async () => {
@@ -181,8 +195,10 @@ describe('workbench template project creation transaction', () => {
       })
     }
     const { controller } = await setup(repository)
-    const currentId = controller.currentProject.value!.id
-    const inactiveId = currentId === 'project-a' ? 'project-b' : 'project-a'
+    expect(controller.currentProject.value).toBeUndefined()
+    const currentId = 'project-a'
+    const inactiveId = 'project-b'
+    await controller.requestOpenProject(currentId)
 
     expect(await controller.renameProject(currentId, 'Current renamed')).toBe(true)
     expect(controller.currentProject.value?.name).toBe('Current renamed')
@@ -203,8 +219,9 @@ describe('workbench template project creation transaction', () => {
       })
     }
     const { controller } = await setup(repository)
-    const activeId = controller.currentProject.value!.id
-    const inactiveId = activeId === 'delete-a' ? 'delete-b' : 'delete-a'
+    const activeId = 'delete-a'
+    const inactiveId = 'delete-b'
+    await controller.requestOpenProject(activeId)
 
     expect(await controller.deleteProject(inactiveId)).toBe(true)
     expect(await repository.get(inactiveId)).toBeUndefined()
@@ -264,6 +281,7 @@ describe('workbench template project creation transaction', () => {
     const createReplacement = vi.spyOn(repository, 'create')
     const deleteProject = vi.spyOn(repository, 'delete')
     const { controller } = await setup(repository)
+    await controller.requestOpenProject('existing-project')
     expect(controller.currentProject.value?.id).toBe('existing-project')
     expect(controller.getCurrentAdapterId()).toBe('element-plus')
     expect(controller.configError.value).toBe('')
@@ -312,6 +330,7 @@ describe('workbench template project creation transaction', () => {
       embeddedContents: [],
     })
     const { controller } = await setup(repository)
+    await controller.requestOpenProject('import-host')
     const project = controller.currentProject.value!
     const transferProject = structuredClone(project)
     const transferSurface = transferProject.surfacesById[transferProject.homeSurfaceId]!
@@ -369,6 +388,7 @@ describe('workbench template project creation transaction', () => {
       embeddedContents: [],
     })
     const { controller } = await setup(repository)
+    await controller.requestOpenProject('stale-import-host')
     const project = controller.currentProject.value!
     const sourceSurface = project.surfacesById[project.homeSurfaceId]!
     const transferProject = structuredClone(project)
@@ -514,9 +534,9 @@ describe('workbench template project creation transaction', () => {
       embeddedContents: [],
     })
     const { controller } = await setup(repository)
+    await controller.requestOpenProject('project-a')
     const reloadSupersededProject = mocks.externalReloads[0]!
-    const initialProjectId = controller.currentProject.value!.id
-    const targetProjectId = initialProjectId === 'project-a' ? 'project-b' : 'project-a'
+    const targetProjectId = 'project-b'
 
     await controller.requestOpenProject(targetProjectId)
     expect(controller.currentProject.value?.id).toBe(targetProjectId)

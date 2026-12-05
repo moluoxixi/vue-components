@@ -35,6 +35,7 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
+    maxWorkers: 2,
   },
   build: {
     lib: {

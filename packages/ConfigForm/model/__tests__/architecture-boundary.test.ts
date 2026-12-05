@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const sourceRoot = fileURLToPath(new URL('../src', import.meta.url))
-const responsibilityDirectories = ['constants', 'schemas', 'services', 'types']
+const responsibilityDirectories = ['constants', 'schemas', 'services', 'storage', 'types']
 
 describe('configForm model architecture boundary', () => {
   it('keeps the project domain engine independent from UI and persistence', () => {
@@ -61,6 +61,7 @@ describe('configForm model architecture boundary', () => {
     expect(rootEntry).toContain('from \'./src/schemas\'')
     expect(rootEntry).toContain('from \'./src/services\'')
     expect(rootEntry).toContain('from \'./src/types\'')
+    expect(rootEntry).toContain('from \'./src/storage\'')
     expect(rootEntry).not.toMatch(/from ['"]\.\/src['"]/)
   })
 })

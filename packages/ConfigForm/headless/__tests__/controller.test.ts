@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createConfigFormController, defineFields } from '../index'
+import { createControllerMetaService } from '../src/services/controller-meta'
 
 interface UserForm {
   age: number
@@ -13,6 +14,32 @@ interface DynamicForm {
 }
 
 describe('createConfigFormController', () => {
+  it('reads one scoped field’s metadata without rebuilding the aggregate', () => {
+    const instance = {
+      address: { nodeId: 'name', scope: [] },
+      field: 'name',
+      instanceKey: 'name',
+      value: 'Ada',
+      valuePath: ['name'],
+    }
+    const readValues = vi.fn(() => ({ name: 'Ada' }))
+    const listInstances = vi.fn(() => [instance])
+    const meta = createControllerMetaService({
+      listInstances,
+      readResetValues: readValues,
+      readValues,
+      scoped: true,
+    })
+    meta.setTouched(['name'])
+    listInstances.mockClear()
+    readValues.mockClear()
+
+    expect(meta.getFieldMeta('name', { ...instance, value: 'Grace' })).toEqual({ dirty: true, touched: true })
+    expect(meta.getFieldMeta('name', instance)).toEqual({ dirty: false, touched: true })
+    expect(listInstances).not.toHaveBeenCalled()
+    expect(readValues).not.toHaveBeenCalled()
+  })
+
   it('reads the latest model and writes immutable field updates', () => {
     let model: UserForm = { age: 18, name: 'Ada' }
     const initialModel = model

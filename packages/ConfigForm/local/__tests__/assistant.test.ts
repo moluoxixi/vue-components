@@ -12,13 +12,32 @@ type StreamPart = Awaited<ReturnType<MockLanguageModelV3['doStream']>>['stream']
 
 const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } }
 
+function streamingMock(options: ConstructorParameters<typeof MockLanguageModelV3>[0]): MockLanguageModelV3 {
+  const model = new MockLanguageModelV3(options)
+  model.doStream = async (input) => {
+    const result = await model.doGenerate(input)
+    const chunks: StreamPart[] = [{ type: 'stream-start', warnings: [] }]
+    for (const [index, part] of result.content.entries()) {
+      if (part.type === 'tool-call')
+        chunks.push(part)
+      if (part.type === 'text') {
+        const id = String(index)
+        chunks.push({ type: 'text-start', id }, { type: 'text-delta', id, delta: part.text }, { type: 'text-end', id })
+      }
+    }
+    chunks.push({ type: 'finish', finishReason: result.finishReason, usage: result.usage })
+    return { stream: simulateReadableStream({ chunks }) }
+  }
+  return model
+}
+
 async function workspace(model?: MockLanguageModelV3) {
   const service = await startLocalWorkspace({ directory: await temporaryWorkspace(), port: 0, assistant: { model } })
   cleanup(() => service.close())
   return { ...service, call: <T = LivePreviewSession>(path: string, input: unknown = {}) => workspaceRequest<T>(`${service.url}${WORKSPACE_API_PATH}${path}`, input) }
 }
 
-async function propose(url: string, input: unknown) {
+async function proposalEvents(url: string, input: unknown): Promise<StudioProposalEvent[]> {
   const response = await fetch(`${url}${WORKSPACE_API_PATH}/ai/propose`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', [WORKSPACE_REQUEST_HEADER]: '1' },
@@ -26,25 +45,99 @@ async function propose(url: string, input: unknown) {
   })
   expect(response.ok).toBe(true)
   expect(response.headers.get('content-type')).toContain(WORKSPACE_STREAM_TYPE)
-  const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line) as StudioProposalEvent)
+  return (await response.text()).trim().split('\n').map(line => JSON.parse(line) as StudioProposalEvent)
+}
+
+async function propose(url: string, input: unknown) {
+  const events = await proposalEvents(url, input)
   expect(events[0]).toMatchObject({ type: 'progress', stage: 'context' })
   const last = events.at(-1)
   if (last?.type !== 'proposal')
     throw new Error(`Expected a complete proposal, received ${JSON.stringify(events)}.`)
+  expect(events.some(event => event.type === 'usage' && (event.usage.total ?? 0) > 0)).toBe(true)
+  expect(events.some(event => event.type === 'task' && event.task.id === 'draft' && event.task.status === 'done')).toBe(true)
   return last.data
 }
 
 describe('conversation and live preview', () => {
+  it('includes more than six exchanges and preserves the complete text within budget', async () => {
+    const document = createStudioProject({ id: 'recent-context', name: 'Recent context', preset: 'studio' })
+    const model = streamingMock({
+      doGenerate: [{ content: [{ type: 'text', text: 'The field still needs to be required.' }], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] }],
+    })
+    const app = await workspace(model)
+    const original = `${'A previous specification. '.repeat(120)}Keep the name field required.`
+    const history = Array.from({ length: 9 }, (_, index) => ({
+      id: `turn-${index}`,
+      user: index ? `Follow-up ${index}` : original,
+      assistant: `[done] Answer ${index}`,
+    }))
+    await propose(app.url, { document, surfaceId: 'home', selectedIds: [], message: 'Keep the same validation.', history })
+    expect(model.doGenerateCalls).toHaveLength(1)
+    const priorUserText = model.doGenerateCalls[0]!.prompt
+      .flatMap(message => message.role === 'user' ? message.content : [])
+      .filter(part => part.type === 'text')
+      .map(part => part.text)
+    expect(priorUserText).toEqual([...history.map(entry => entry.user), 'Keep the same validation.'])
+  })
+
+  it('compacts old exchanges in batches and resumes from the last saved summary after a failure', async () => {
+    const document = createStudioProject({ id: 'long-context', name: 'Long context', preset: 'studio' })
+    const summary = 'User requires the name field. A prior proposal to remove it was rejected.'
+    const history = Array.from({ length: 22 }, (_, index) => ({
+      id: `turn-${index}`,
+      user: `Original request ${index}. ${'More conversation details. '.repeat(250)}`,
+      assistant: `[discarded] Proposed change ${index}`,
+    }))
+    const summaries: string[] = []
+    const model = streamingMock({
+      async doGenerate({ prompt }) {
+        const messages = prompt.map(message => typeof message.content === 'string' ? message.content : message.content.filter(part => part.type === 'text').map(part => part.text).join('\n'))
+        const compacting = messages[0]?.startsWith('Summarize this conversation for continuation.')
+        if (compacting) {
+          summaries.push(messages[1]!)
+          return { content: [{ type: 'text', text: summaries.length === 2 ? '' : summary }], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] }
+        }
+        expect(messages).toContain(`Earlier conversation summary for reference:\n${summary}`)
+        expect(messages).toContain(history.at(-1)!.user)
+        expect(messages).not.toContain(history[0]!.user)
+        expect(messages.at(-1)).toBe('Use the same constraints.')
+        return { content: [{ type: 'text', text: 'The constraints still apply.' }], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] }
+      },
+    })
+    const app = await workspace(model)
+    const request = { document, surfaceId: 'home', selectedIds: [], message: 'Use the same constraints.' }
+    const failed = await proposalEvents(app.url, { ...request, history })
+    expect(failed.at(-1)).toMatchObject({ type: 'error', code: 'AI_HISTORY_SUMMARY_FAILED' })
+    expect(model.doGenerateCalls).toHaveLength(2)
+    const checkpoint = failed.find(event => event.type === 'history-summary')?.summary
+    expect(checkpoint).toBeDefined()
+    expect(summaries[0]).toContain('Original request 0.')
+    const after = (id: string) => history.slice(history.findIndex(entry => entry.id === id) + 1)
+
+    const resumed = await proposalEvents(app.url, { ...request, history: after(checkpoint!.throughTurnId), historySummary: checkpoint })
+    const updated = resumed.findLast(event => event.type === 'history-summary')?.summary
+    expect(resumed.at(-1)).toMatchObject({ type: 'proposal' })
+    expect(updated).toBeDefined()
+    expect(summaries[2]).toContain(summary)
+    expect(summaries[2]).not.toContain('Original request 0.')
+
+    const calls = model.doGenerateCalls.length
+    await propose(app.url, { ...request, history: after(updated!.throughTurnId), historySummary: updated })
+    expect(model.doGenerateCalls).toHaveLength(calls + 1)
+  })
+
   it('stages a page proposal against the selected layer, reports removals and leaves the saved project intact', async () => {
     const node = createStudioNode({ preset: 'studio', component: 'native.button', id: 'send', props: { text: 'Send request' } })
+    const title = createStudioNode({ preset: 'studio', component: 'native.title', id: 'title', props: { text: 'Appointment' } })
     const blank = createStudioProject({ id: 'selection', name: 'Selection', preset: 'studio' })
     const document = createStudioProject({
       id: blank.id,
       name: blank.name,
       preset: 'studio',
-      surfaces: [{ ...blank.surfacesById.home!, graph: { ...blank.surfacesById.home!.graph, ...node } }],
+      surfaces: [{ ...blank.surfacesById.home!, graph: { ...blank.surfacesById.home!.graph, root: [...title.root, ...node.root], nodesById: { ...title.nodesById, ...node.nodesById } } }],
     })
-    const model = new MockLanguageModelV3({
+    const model = streamingMock({
       doGenerate: [
         {
           content: [{
@@ -62,12 +155,19 @@ describe('conversation and live preview', () => {
     })
     const app = await workspace(model)
     await app.repository.create({ document, embeddedContents: [] })
-    const result = await propose(app.url, { document, surfaceId: 'home', selectedIds: ['send'], message: 'Remove the selected button.' })
-    expect(model.doGenerateCalls[0]!.prompt.find(message => message.role === 'system')?.content).toContain('"selectedIds":["send"]')
+    const annotation = { id: 'area', label: '2 elements', target: { surfaceId: 'home', nodeId: 'title', relatedNodeIds: ['send'] }, text: 'Keep the title and remove the button.' }
+    const request = { document, surfaceId: 'home', selectedIds: ['title', 'send'], message: 'Apply this annotation.', annotations: [annotation] }
+    await expect(app.call('/ai/propose', { ...request, annotations: [{ ...annotation, target: { ...annotation.target, relatedNodeIds: ['missing'] } }] }))
+      .rejects
+      .toMatchObject({ code: 'AI_TARGET_INVALID' })
+    const result = await propose(app.url, request)
+    const prompt = model.doGenerateCalls[0]!.prompt
+    expect(prompt.find(message => message.role === 'system')?.content).toContain('"selectedIds":["title","send"]')
+    expect(prompt.flatMap(message => message.role === 'user' ? message.content : []).some(part => part.type === 'text' && part.text.includes('"relatedNodeIds":["send"]'))).toBe(true)
     expect(result.operations).toEqual([{ type: 'node.remove', surfaceId: 'home', nodeId: 'send' }])
     expect(result.removed).toEqual(['Send request'])
-    expect(result.document.surfacesById.home?.graph.root).toEqual([])
-    expect((await app.repository.get(document.id))?.document.surfacesById.home?.graph.root).toEqual(node.root)
+    expect(result.document.surfacesById.home?.graph.root).toEqual(title.root)
+    expect((await app.repository.get(document.id))?.document.surfacesById.home?.graph.root).toEqual([...title.root, ...node.root])
     const disconnected = await workspace()
     await expect(disconnected.call('/ai/propose', { document, surfaceId: 'home', selectedIds: [], message: 'Update layout' }))
       .rejects
@@ -76,7 +176,7 @@ describe('conversation and live preview', () => {
 
   it('inserts and styles a registered material in the current page draft', async () => {
     const document = createStudioProject({ id: 'generation', name: 'Generation', preset: 'studio' })
-    const model = new MockLanguageModelV3({
+    const model = streamingMock({
       doGenerate: [
         {
           content: [{
@@ -115,7 +215,109 @@ describe('conversation and live preview', () => {
       component: 'native.title',
       props: { text: 'Appointment', style: { fontSize: '28px', fontWeight: 600 } },
     })
-    expect(result.explanation).toContain('已暂存 2 项修改')
+    expect(result.explanation).toBe('已验证 2 项页面修改。')
+  })
+
+  it('stages changes to two existing pages and connects a new dialog in one proposal', async () => {
+    const blank = createStudioProject({ id: 'visit-flow', name: 'Visit flow', preset: 'studio' })
+    const node = createStudioNode({ preset: 'studio', component: 'native.button', id: 'visit-action', props: { text: 'Continue' } })
+    const home = { ...blank.surfacesById.home!, graph: { ...blank.surfacesById.home!.graph, ...node } }
+    const document = createStudioProject({
+      id: blank.id,
+      name: blank.name,
+      preset: 'studio',
+      surfaces: [home, { ...home, id: 'details', name: 'Details', kind: 'page', route: '/details' }],
+    })
+    let step = 0
+    const model = streamingMock({
+      async doGenerate({ prompt }) {
+        const turn = step++
+        if (turn >= 3)
+          return { content: [], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] }
+        const created = prompt.flatMap(message => message.role === 'tool' ? message.content : [])
+          .find(part => part.type === 'tool-result' && part.toolName === 'create_page')
+        const data = created?.type === 'tool-result' && created.output.type === 'json' ? created.output.value : undefined
+        const dialogId = data && typeof data === 'object' && 'surfaceId' in data ? data.surfaceId : undefined
+        const tools = [
+          { toolName: 'read_page', input: { surfaceId: 'details' } },
+          { toolName: 'create_page', input: { kind: 'dialog', name: 'Confirmation' } },
+          { toolName: 'stage_operations', input: { operations: [
+            { type: 'surface.interactions', surfaceId: 'home', interactions: [{ kind: 'primaryUiAction', id: 'go-details', nodeId: 'visit-action', trigger: 'activate', action: { kind: 'navigate', targetSurfaceId: 'details', parameters: [] } }] },
+            { type: 'node.props', surfaceId: 'details', nodeId: 'visit-action', props: { text: 'Confirm' } },
+            { type: 'surface.interactions', surfaceId: 'details', interactions: [{ kind: 'primaryUiAction', id: 'open-dialog', nodeId: 'visit-action', trigger: 'activate', action: { kind: 'open', targetSurfaceId: dialogId, parameters: [] } }] },
+          ] } },
+        ]
+        if (turn === 2)
+          expect(typeof dialogId).toBe('string')
+        const call = tools[turn]!
+        return { content: [{ type: 'tool-call', toolName: call.toolName, input: JSON.stringify(call.input), toolCallId: String(turn) }], finishReason: { unified: 'tool-calls', raw: undefined }, usage, warnings: [] }
+      },
+    })
+    const app = await workspace(model)
+    await app.repository.create({ document, embeddedContents: [] })
+    const result = await propose(app.url, { document, surfaceId: 'home', selectedIds: [], message: 'Connect the request and details pages, and open a confirmation dialog.' })
+    expect(result.surfaceId).toBe('home')
+    expect(result.operations).toHaveLength(4)
+    const dialogId = result.document.surfaceOrder.at(-1)!
+    expect(result.document.surfacesById[dialogId]).toMatchObject({ kind: 'dialog', name: 'Confirmation' })
+    expect(result.document.surfacesById.home?.interactions).toMatchObject([{ action: { kind: 'navigate', targetSurfaceId: 'details' } }])
+    expect(result.document.surfacesById.details?.interactions).toMatchObject([{ action: { kind: 'open', targetSurfaceId: dialogId } }])
+    expect(result.document.surfacesById.details?.graph.nodesById['visit-action']?.props.text).toBe('Confirm')
+    expect((await app.repository.get(document.id))?.document.surfaceOrder).toEqual(['home', 'details'])
+  })
+
+  it('steers a running proposal across a final model response without losing earlier staged work', async () => {
+    const document = createStudioProject({ id: 'guided', name: 'Guided edit', preset: 'studio' })
+    const waiting = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    const followUp = 'Use the heading New direction instead.'
+    let step = 0
+    const model = streamingMock({
+      async doGenerate() {
+        switch (step++) {
+          case 0:
+            return {
+              content: [{ type: 'tool-call', toolCallId: 'insert', toolName: 'insert_material', input: JSON.stringify({ id: 'page-title', component: 'native.title', props: { text: 'Before guidance' } }) }],
+              finishReason: { unified: 'tool-calls', raw: undefined },
+              usage,
+              warnings: [],
+            }
+          case 1:
+            waiting.resolve()
+            await finish.promise
+            return { content: [{ type: 'text', text: 'First draft.' }], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] }
+          case 2:
+            return {
+              content: [{ type: 'tool-call', toolCallId: 'rename', toolName: 'stage_operations', input: JSON.stringify({ operations: [{ type: 'node.props', nodeId: 'page-title', props: { text: 'New direction' } }] }) }],
+              finishReason: { unified: 'tool-calls', raw: undefined },
+              usage,
+              warnings: [],
+            }
+          default:
+            return { content: [{ type: 'text', text: 'Updated the heading using the guidance.' }], finishReason: { unified: 'stop', raw: undefined }, usage, warnings: [] }
+        }
+      },
+    })
+    const app = await workspace(model)
+    await app.repository.create({ document, embeddedContents: [] })
+    const runId = crypto.randomUUID()
+    const guidance = { runId, id: crypto.randomUUID(), message: followUp }
+    const result = propose(app.url, { runId, document, surfaceId: 'home', selectedIds: [], message: 'Add a heading.' })
+    try {
+      await waiting.promise
+      expect(await app.call('/ai/propose/steer', guidance)).toEqual({ accepted: true })
+      expect(await app.call('/ai/propose/steer', guidance)).toEqual({ accepted: true })
+    }
+    finally {
+      finish.resolve()
+    }
+
+    const proposal = await result
+    expect(proposal.operations.map(operation => operation.type)).toEqual(['node.insert', 'node.props'])
+    expect(proposal.document.surfacesById.home?.graph.nodesById['page-title']?.props.text).toBe('New direction')
+    expect(model.doGenerateCalls[2]?.prompt.filter(item => item.role === 'user').flatMap(item => item.content).filter(item => item.type === 'text' && item.text === followUp)).toHaveLength(1)
+    expect((await app.repository.get(document.id))?.document.surfacesById.home?.graph.root).toEqual([])
+    await expect(app.call('/ai/propose/steer', guidance)).rejects.toMatchObject({ code: 'AI_GUIDANCE_NOT_RUNNING' })
   })
 
   it('streams a real AI SDK tool call into an undoable draft before saving', async () => {

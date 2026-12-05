@@ -2,6 +2,7 @@
 import type { Component, CSSProperties } from 'vue'
 import type { DesignerNodeAction } from '../../../DesignSurface/types'
 import type { DesignerCanvasDesignPolicySpot, DesignerCanvasOverlayBox, DesignerOverlayMode } from '../../types'
+import type { DesignerCanvasSlots } from '../../types/slots'
 import { TriangleAlert } from '@lucide/vue'
 import { useDesignerLocale } from '../../../../locale'
 import { DesignerCommandHint } from '../../../DesignerCommandHint'
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   toggleMenu: [nodeId: string]
   toolbarKeydown: [event: KeyboardEvent]
 }>()
+defineSlots<Pick<DesignerCanvasSlots, 'nodeActions'>>()
 
 const locale = useDesignerLocale()
 
@@ -78,7 +80,9 @@ function handleResizeKeydown(event: KeyboardEvent, nodeId: string): void {
         @menu-keydown="emit('menuKeydown', $event)"
         @toggle-menu="emit('toggleMenu', box.id)"
         @toolbar-keydown="emit('toolbarKeydown', $event)"
-      />
+      >
+        <slot name="nodeActions" :node-id="box.id" />
+      </DesignerCanvasNodeToolbar>
       <DesignerCommandHint v-if="box.primary && props.canResize(box.id)" :renderer="props.commandHint" :label="locale.t('node.resize', 'Resize node')">
         <button
           type="button"

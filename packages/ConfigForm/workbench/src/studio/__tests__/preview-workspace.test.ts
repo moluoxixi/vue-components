@@ -98,11 +98,12 @@ describe('preview workspace', () => {
 
     await wrapper.setProps({ session: {} as never })
     await nextTick()
-    expect(root.find('[data-runtime-stub]').exists()).toBe(true)
+    const runtime = root.get('[data-runtime-stub]').element
 
     await wrapper.setProps({ open: false })
     await nextTick()
-    expect(root.find('[data-runtime-stub]').exists()).toBe(false)
+    expect(root.get('[data-runtime-stub]').element).toBe(runtime)
+    expect(root.get('[data-runtime-stub]').isVisible()).toBe(false)
     wrapper.unmount()
     target.remove()
   })

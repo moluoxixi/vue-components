@@ -1,36 +1,38 @@
 import type { WorkbenchLocaleId } from '../../locale'
+import type { WorkspaceAccess } from '../../storage'
 import type { PreviewViewport, StudioLeftView } from '../../studio'
-import type {
-  ShowWorkbenchNoticeOptions,
-  WorkbenchCreationOrigin,
-  WorkbenchExportMode,
-  WorkbenchNotice,
-  WorkbenchPaletteFamily,
-  WorkbenchThemePreference,
-  WorkbenchUiStoreOptions,
-} from '../types'
+import type { AgentApprovalMode, ShowWorkbenchNoticeOptions, WorkbenchCreationOrigin, WorkbenchExportMode, WorkbenchNotice, WorkbenchPaletteFamily, WorkbenchThemePreference, WorkbenchUiStoreOptions } from '../types'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { readWorkbenchLocalePreference, resolveWorkbenchLocale, writeWorkbenchLocalePreference } from '../../locale'
 import { WORKBENCH_APPEARANCE_VERSION } from '../constants'
 import {
   readWorkbenchAppearancePreference,
-  resolveWorkbenchAppearanceStorage,
   resolveWorkbenchTheme,
   writeWorkbenchAppearancePreference,
 } from '../services'
+import { AGENT_APPROVAL_PREFERENCE, resolveAgentApprovalMode } from '../services/agent-approval'
 import { createEditorSession } from './editor-session'
 
-function initialLocale(options: Readonly<WorkbenchUiStoreOptions>): WorkbenchLocaleId {
+function initialLocale(options: Readonly<WorkbenchUiStoreOptions>, preferences: Pick<Storage, 'getItem'> | undefined): WorkbenchLocaleId {
   if (options.locale?.locale)
     return resolveWorkbenchLocale(options.locale.locale)
-  const persisted = readWorkbenchLocalePreference(typeof localStorage === 'undefined' ? undefined : localStorage)
+  const persisted = readWorkbenchLocalePreference(preferences)
   if (persisted)
     return persisted
   return resolveWorkbenchLocale(typeof navigator === 'undefined' ? undefined : navigator.language)
 }
 
-export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions>) {
-  const appearance = readWorkbenchAppearancePreference(resolveWorkbenchAppearanceStorage())
+export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions>, workspace?: WorkspaceAccess) {
+  const preferenceStorage = workspace
+    ? {
+        getItem: workspace.getItem,
+        setItem(key: string, value: string) {
+          if (workspace.adapter.value)
+            void workspace.setPreference(key, value).catch(workspace.reportPreferenceError)
+        },
+      }
+    : undefined
+  const appearance = readWorkbenchAppearancePreference(preferenceStorage)
   const editorSession = createEditorSession()
   const studioLeftView = ref<StudioLeftView>('components')
   const workspaceView = ref<'design' | 'experience' | WorkbenchExportMode>('design')
@@ -47,7 +49,8 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
   const paletteFamily = ref<WorkbenchPaletteFamily>(appearance.paletteFamily)
   const systemPrefersDark = ref(false)
   const resolvedTheme = computed(() => resolveWorkbenchTheme(themePreference.value, systemPrefersDark.value))
-  const localeId = ref<WorkbenchLocaleId>(initialLocale(options))
+  const localeId = ref<WorkbenchLocaleId>(initialLocale(options, preferenceStorage))
+  const agentApprovalMode = computed(() => resolveAgentApprovalMode(workspace?.getItem(AGENT_APPROVAL_PREFERENCE)))
   const message = ref('')
   const notice = shallowRef<WorkbenchNotice>()
   let noticeSequence = 0
@@ -149,14 +152,34 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
     themePreference.value = value
   }
 
+  function setAgentApprovalMode(value: AgentApprovalMode): void {
+    if (workspace)
+      void workspace.setPreference(AGENT_APPROVAL_PREFERENCE, value).catch(workspace.reportPreferenceError)
+  }
+
   function toggleLocale(): void {
     localeId.value = localeId.value === 'zh-CN' ? 'en-US' : 'zh-CN'
+  }
+
+  if (workspace) {
+    watch(workspace.adapter, (storage) => {
+      if (!storage)
+        return
+      const appearance = readWorkbenchAppearancePreference(preferenceStorage)
+      themePreference.value = appearance.themePreference
+      paletteFamily.value = appearance.paletteFamily
+      localeId.value = initialLocale(options, preferenceStorage)
+    })
+    watch(workspace.preferenceError, (error) => {
+      if (error)
+        notify(error)
+    })
   }
 
   watch(
     localeId,
     (value) => {
-      writeWorkbenchLocalePreference(value, typeof localStorage === 'undefined' ? undefined : localStorage)
+      writeWorkbenchLocalePreference(value, preferenceStorage)
       if (typeof document !== 'undefined')
         document.documentElement.lang = value
     },
@@ -188,7 +211,7 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
           themePreference: nextThemePreference,
           paletteFamily: nextPaletteFamily,
         },
-        resolveWorkbenchAppearanceStorage(),
+        preferenceStorage,
       )
     },
     { immediate: true },
@@ -217,6 +240,7 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
   )
 
   return {
+    agentApprovalMode,
     appearanceDrawerOpen,
     clearCreationOrigin,
     clearMessage,
@@ -236,6 +260,7 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
     previewOpen,
     previewViewport,
     resolvedTheme,
+    setAgentApprovalMode,
     setCreationOrigin,
     setPaletteFamily,
     setPreviewViewport,

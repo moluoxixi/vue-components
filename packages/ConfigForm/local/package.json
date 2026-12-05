@@ -37,7 +37,7 @@
     "src"
   ],
   "engines": {
-    "node": ">=22.6.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "build": "vite build && node scripts/build-designer.mjs",
@@ -50,10 +50,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "catalog:",
-    "@ai-sdk/google": "catalog:",
-    "@ai-sdk/openai": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
+    "@moluoxixi/ai-chat": "workspace:*",
     "@moluoxixi/config-form-compiler": "workspace:*",
     "@moluoxixi/config-form-model": "workspace:*",
     "@moluoxixi/config-form-source": "workspace:*",

@@ -3,7 +3,7 @@ import type {
   ConfigFormRuntimeNodeMetadata,
 } from '@moluoxixi/config-form'
 import type { CSSProperties, Ref } from 'vue'
-import type { RuntimeHostPayloadV7, RuntimeHostToParentMessageV7 } from '../types'
+import type { RuntimeHostGeometryPayload, RuntimeHostPayloadV7, RuntimeHostToParentMessageV7 } from '../types'
 import { hitTestDesignNodes } from '@moluoxixi/config-form-model'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 
@@ -24,10 +24,12 @@ export function useRuntimeHostDesignGeometry(options: {
   const stage = useTemplateRef<HTMLElement>('stage')
   const ghostOffset = ref<{ x: number, y: number }>()
   const registeredNodes = new Map<string, {
+    depth: number
     element: HTMLElement
     metadata: ConfigFormRuntimeNodeMetadata<Record<string, unknown>>
     order: number
   }>()
+  let nodeGeometry: RuntimeHostGeometryPayload['nodes'] | undefined
   let geometryFrame: number | undefined
   let nodeOrder = 0
   let geometryObserver: ResizeObserver | undefined
@@ -46,16 +48,29 @@ export function useRuntimeHostDesignGeometry(options: {
   }
 
   function scheduleGeometry(): void {
+    nodeGeometry = undefined
     if (runtimeMode.value !== 'design' || design.value?.variant !== 'canvas' || geometryFrame !== undefined)
       return
     geometryFrame = window.requestAnimationFrame(emitGeometry)
   }
 
   function flushGeometry(): void {
+    nodeGeometry = undefined
     if (geometryFrame !== undefined)
       window.cancelAnimationFrame(geometryFrame)
     geometryFrame = undefined
     emitGeometry()
+  }
+
+  function readNodeGeometry(): RuntimeHostGeometryPayload['nodes'] {
+    return nodeGeometry ??= Array.from(registeredNodes.values(), registration => ({
+      depth: registration.depth,
+      nodeId: registration.metadata.nodeId,
+      order: registration.order,
+      path: registration.metadata.path,
+      rect: rectPayload(registration.element.getBoundingClientRect()),
+      ...(registration.metadata.slot ? { slot: registration.metadata.slot } : {}),
+    }))
   }
 
   function emitGeometry(): void {
@@ -65,24 +80,16 @@ export function useRuntimeHostDesignGeometry(options: {
       return
     const form = stageElement.querySelector<HTMLElement>('form') ?? stageElement
     const layout = stageElement.querySelector<HTMLElement>('[data-config-form-responsive-layout]')
-    const nodes = [...registeredNodes.values()]
-      .map(registration => ({
-        depth: registration.metadata.path.split('.').filter(Boolean).length,
-        nodeId: registration.metadata.nodeId,
-        order: registration.order,
-        path: registration.metadata.path,
-        rect: rectPayload(registration.element.getBoundingClientRect()),
-        ...(registration.metadata.slot ? { slot: registration.metadata.slot } : {}),
-      }))
+    const surfaceRect = rectPayload(form.getBoundingClientRect())
     postMessage({
       type: 'design.geometry',
       surfaceId: surfaceId.value,
       payload: {
         ...(layout ? { layoutRect: rectPayload(layout.getBoundingClientRect()) } : {}),
-        nodes,
-        surfaceRect: rectPayload(form.getBoundingClientRect()),
+        nodes: readNodeGeometry(),
+        surfaceRect,
         viewport: {
-          height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, form.getBoundingClientRect().bottom),
+          height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, surfaceRect.bottom),
           width: document.documentElement.clientWidth,
         },
       },
@@ -98,6 +105,7 @@ export function useRuntimeHostDesignGeometry(options: {
     if (current && current.element !== element)
       geometryObserver?.unobserve(current.element)
     const registration = {
+      depth: metadata.path.split('.').filter(Boolean).length,
       element,
       metadata,
       order: current?.order ?? nodeOrder++,
@@ -148,9 +156,7 @@ export function useRuntimeHostDesignGeometry(options: {
     if (runtimeMode.value !== 'design' || design.value?.variant !== 'drag-visual' || !design.value.candidateId)
       return
     const stageElement = stage.value
-    const candidate = [...registeredNodes.values()]
-      .find(registration => registration.metadata.nodeId === design.value?.candidateId)
-      ?.element
+    const candidate = registeredNodes.get(design.value.candidateId)?.element
     if (!stageElement || !candidate)
       return
     const stageRect = stageElement.getBoundingClientRect()
@@ -162,14 +168,9 @@ export function useRuntimeHostDesignGeometry(options: {
   }
 
   function deepestDesignNode(clientX: number, clientY: number): string | undefined {
-    const hits = [...registeredNodes.values()]
-      .filter(registration => registration.metadata.nodeId !== design.value?.candidateId)
-      .map(registration => ({
-        depth: registration.metadata.path.split('.').filter(Boolean).length,
-        nodeId: registration.metadata.nodeId,
-        order: registration.order,
-        rect: registration.element.getBoundingClientRect(),
-      }))
+    const nodes = readNodeGeometry()
+    const candidate = design.value?.candidateId
+    const hits = candidate ? nodes.filter(node => node.nodeId !== candidate) : nodes
     return hitTestDesignNodes({ x: clientX, y: clientY }, hits)[0]?.nodeId
   }
 

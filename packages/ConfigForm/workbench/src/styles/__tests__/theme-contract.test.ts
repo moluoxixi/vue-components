@@ -273,15 +273,20 @@ describe('workbench theme contract', () => {
   })
 
   it('loads only the active adapter implementation and styles', async () => {
-    const [entry, adapters, templates] = await Promise.all([
+    const [entry, adapters, templates, designer, templateEditor] = await Promise.all([
       import('../../main.ts?raw').then(module => module.default),
       import('../../adapters/services/load.ts?raw').then(module => module.default),
       import('../../project/templates/adapters/create-seed-graph.ts?raw').then(module => module.default),
+      import('../../app/index.vue?raw').then(module => module.default),
+      import('../../app/router/components/TemplateDesignView/components/TemplateEditorWorkspace/index.vue?raw').then(module => module.default),
     ])
 
     expect(entry).not.toMatch(/designer-(?:antd-vue|element-plus)\/styles/)
     expect(entry).not.toMatch(/(?:ant-design-vue|element-plus)\/dist/)
-    expect(entry).toMatch(/import '@moluoxixi\/config-form-designer\/design-surface\/style'/)
+    const designerStyle = 'import \'@moluoxixi/config-form-designer/design-surface/style\''
+    expect(entry).not.toContain(designerStyle)
+    expect(designer).toContain(designerStyle)
+    expect(templateEditor).toContain(designerStyle)
     expect(entry).not.toMatch(/import '@moluoxixi\/config-form-designer\/styles'/)
     expect(adapters).toContain('import(\'@moluoxixi/config-form-designer-antd-vue\')')
     expect(adapters).toContain('import(\'@moluoxixi/config-form-designer-element-plus\')')

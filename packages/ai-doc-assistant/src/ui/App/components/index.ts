@@ -1,5 +1,0 @@
-export { default as ChatView } from './ChatView'
-export { default as DetailView } from './DetailView'
-export { default as OverviewView } from './OverviewView'
-export { default as WorkspaceTopbar } from './WorkspaceTopbar'
-export type { WorkspaceView } from './WorkspaceTopbar'

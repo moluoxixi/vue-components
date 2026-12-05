@@ -30,3 +30,13 @@
   min-height: 52px;
   @apply py-2 px-4;
 }
+
+.appearance-drawer-shell .agent-approval-settings {
+  border-top: 1px solid var(--wb-separator);
+}
+
+.agent-approval-settings__description {
+  color: var(--wb-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}

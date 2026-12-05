@@ -4,12 +4,13 @@ import type { ProjectSurfaceAction } from '../../../project'
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { SurfaceManagerPage } from '../../../features/pages'
-import { createUserTemplateStore, downloadSurfaceTransfer, templateFromSurface } from '../../../project'
+import { downloadSurfaceTransfer, templateFromSurface } from '../../../project'
 import { TemplateCreationWorkspace } from '../../components'
 import {
   useCreationReturnFocus,
   useWorkbenchController,
   useWorkbenchUiStore,
+  useWorkspaceTemplates,
 } from '../../composables'
 import {
   pageDesignPath,
@@ -22,6 +23,7 @@ import TemplateDetailsDialog from './TemplateDetailsDialog.vue'
 
 const controller = useWorkbenchController()
 const ui = useWorkbenchUiStore()
+const store = useWorkspaceTemplates()
 const router = useRouter()
 const route = useRoute()
 // While route sync opens a project, never display the previous project's pages.
@@ -76,7 +78,6 @@ async function confirmSaveTemplate(details: TemplateDetails): Promise<void> {
   const surface = document?.surfacesById[templateSurfaceId.value]
   if (!document || !surface || savingTemplate.value)
     return
-  const store = createUserTemplateStore()
   savingTemplate.value = true
   try {
     await store.put(templateFromSurface({
@@ -96,7 +97,6 @@ async function confirmSaveTemplate(details: TemplateDetails): Promise<void> {
   }
   finally {
     savingTemplate.value = false
-    store.close()
   }
 }
 

@@ -53,10 +53,12 @@ const renderer = useTemplateRef<ConfigFormRendererExpose<ModelJsonObject>>('rend
 const values = shallowRef<ModelJsonObject>(cloneWorkbenchJson(props.bindings.values))
 const projection = shallowRef<PrototypeInstanceProjectionV1>(cloneWorkbenchJson(props.bindings.projection))
 const focusedAddress = shallowRef<PrototypeNodeAddressV1>()
+const handledActivations = new WeakSet<Event>()
 let disposed = false
 let unregister: (() => void) | undefined
 
 const model = {
+  immutable: true,
   read: () => values.value,
   write: (next: ModelJsonObject) => {
     values.value = cloneWorkbenchJson(next)
@@ -144,7 +146,7 @@ function semanticSource(
 }
 
 async function activateSemantic(trigger: MaterialSemanticTrigger, event: Event): Promise<void> {
-  if (disposed)
+  if (disposed || handledActivations.has(event))
     return
   const source = semanticSource(trigger, event)
   if (!source)
@@ -167,6 +169,9 @@ interface SemanticActivation {
 }
 
 function handleSemanticActivation(activation: SemanticActivation): void {
+  const event = activation.args.find((item): item is Event => item instanceof Event)
+  if (disposed || (event && handledActivations.has(event)))
+    return
   const binding = primaryBindings(activation.trigger).find(candidate => candidate.nodeId === activation.nodeId)
   const address = binding ? addressFor(binding.nodeId) : undefined
   if (!binding || !address)
@@ -178,6 +183,8 @@ function handleSemanticActivation(activation: SemanticActivation): void {
     emit('error', new Error(`Semantic ${activation.trigger} activation requires an object item.`))
     return
   }
+  if (event)
+    handledActivations.add(event)
   void props.bindings.activate({
     sourceAddress: address,
     interactionId: binding.id,
@@ -373,7 +380,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="runtime-host-experience-instance" :data-surface-kind="props.bindings.surface.kind" @click="handleActivate" @submit="handleSubmit">
+  <div ref="root" class="runtime-host-experience-instance" :data-surface-id="props.bindings.instance.surfaceId" :data-surface-kind="props.bindings.surface.kind" @click="handleActivate" @submit="handleSubmit">
     <ConfigFormRenderer
       ref="renderer"
       :model="model"

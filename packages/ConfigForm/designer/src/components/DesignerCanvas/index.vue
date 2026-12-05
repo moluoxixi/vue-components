@@ -491,7 +491,11 @@ onBeforeUnmount(() => {
             @resize-by-keyboard="resizeByKeyboard"
             @toggle-menu="toggleNodeActionMenu"
             @toolbar-keydown="handleNodeToolbarKeydown"
-          />
+          >
+            <template v-if="$slots.nodeActions" #nodeActions="scope">
+              <slot name="nodeActions" v-bind="scope" />
+            </template>
+          </DesignerCanvasOverlay>
         </div>
       </div>
     </div>

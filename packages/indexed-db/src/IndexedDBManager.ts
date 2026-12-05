@@ -277,12 +277,21 @@ export class IndexedDBManager {
       return
     }
 
-    const { store, transaction } = await this.getStore('readwrite')
-    for (const item of items) {
+    for (const item of items)
       assertNonEmptyString(item.key, 'item.key')
-      store.put({ key: item.key, value: item.value } satisfies StorageRecord<T>)
+    const { store, transaction } = await this.getStore('readwrite')
+    const completion = createTransactionPromise(transaction, '[indexed-db] failed to set items')
+    try {
+      for (const item of items)
+        store.put({ key: item.key, value: item.value } satisfies StorageRecord<T>)
     }
-    await createTransactionPromise(transaction, '[indexed-db] failed to set items')
+    catch (error) {
+      // An individual put can throw synchronously after earlier requests were queued.
+      transaction.abort()
+      await completion.catch(() => {})
+      throw error
+    }
+    await completion
   }
 
   async getItems<T = unknown>(keys: string[]): Promise<Record<string, T | null>> {

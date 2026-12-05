@@ -7,11 +7,12 @@ function isStylesheetTarget(target) {
 }
 
 export const browserJavaScriptEntrypointAllowlist = Object.freeze({
-  '@moluoxixi/ai-doc-assistant': ['./protocol', './api-contract'],
+  '@moluoxixi/ai-doc-assistant': ['./api-contract'],
   '@moluoxixi/config-form-antd-vue': ['.'],
   '@moluoxixi/config-form-element': ['.'],
   '@moluoxixi/config-form-studio': ['.', './client'],
   '@moluoxixi/i18n-tool': ['./protocol'],
+  '@moluoxixi/open-in-editor': ['./preferences'],
   '@moluoxixi/components': [
     '.',
     './auto-loaders',
@@ -32,9 +33,10 @@ export const browserJavaScriptEntrypointAllowlist = Object.freeze({
 })
 
 export const browserJavaScriptEntrypointExclusions = Object.freeze({
-  '@moluoxixi/ai-doc-assistant': ['.', './plugin'],
+  '@moluoxixi/ai-doc-assistant': ['.', './mcp'],
   '@moluoxixi/config-form-local': ['.', './mcp'],
   '@moluoxixi/i18n-tool': ['.', './config', './core', './server'],
+  '@moluoxixi/open-in-editor': ['.'],
   '@moluoxixi/vitepress-theme-element-plus': ['.', './markdown', './node', './repository/node'],
 })
 
@@ -49,23 +51,19 @@ export const browserStylesheetEntrypointAllowlist = Object.freeze({
 })
 
 export const nodeJavaScriptRuntimeEntrypointAllowlist = Object.freeze({
-  '@moluoxixi/ai-doc-assistant': ['./plugin'],
+  '@moluoxixi/ai-doc-assistant': ['.', './mcp'],
   '@moluoxixi/config-form-local': ['.', './mcp'],
   '@moluoxixi/config-form-studio': ['.', './client'],
   '@moluoxixi/i18n-tool': ['./config', './core', './server'],
+  '@moluoxixi/open-in-editor': ['.'],
   '@moluoxixi/vitepress-theme-element-plus': ['./node', './repository/node'],
 })
 
 export const browserBundleForbiddenFragments = Object.freeze({
   '@moluoxixi/ai-doc-assistant': [
-    'createOpenAI',
-    'createGoogleGenerativeAI',
-    'loadProviderConfig',
-    'ServerContext',
-    'AI_DOC_CHAT_API_KEY',
-    'AI_DOC_EMBEDDING_API_KEY',
+    'ComponentKnowledge',
+    'createMcpHandler',
     'node:crypto',
-    'apiKey',
   ],
   '@moluoxixi/i18n-tool': [
     'absolutePath',
@@ -76,11 +74,6 @@ export const browserBundleForbiddenFragments = Object.freeze({
 })
 
 export const packedBrowserApplicationAllowlist = Object.freeze({
-  '@moluoxixi/ai-doc-assistant': Object.freeze({
-    directory: 'dist/ui',
-    mountPath: '/__ai-doc/',
-    readySelector: '[data-testid="app-title"]',
-  }),
   '@moluoxixi/i18n-tool': Object.freeze({
     directory: 'dist/ui',
     mountPath: '/',

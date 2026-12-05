@@ -74,3 +74,6 @@ lerna-debug.log*
 
 # Task graph cache
 /.turbo/
+
+# Local Component Intelligence workbench data
+.component-intelligence/

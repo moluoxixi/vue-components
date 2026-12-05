@@ -16,6 +16,7 @@
 .workspace-storage-tooltip.el-popper {
   @apply p-3;
   max-width: min(20rem, calc(100vw - 2rem));
+  pointer-events: none;
 }
 .workspace-storage-tooltip__content { @apply grid gap-2 text-xs leading-5; }
 .workspace-storage-tooltip__content > strong { @apply font-semibold; color: var(--wb-text-strong); }

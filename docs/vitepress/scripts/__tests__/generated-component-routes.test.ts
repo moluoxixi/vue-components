@@ -1,10 +1,13 @@
 // @vitest-environment node
-import { readdirSync, readFileSync, rmSync } from 'node:fs'
+import { Buffer } from 'node:buffer'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { synchronizeElementPlusDocsContent } from '@moluoxixi/vitepress-theme-element-plus/node'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { documentationFeed, documentationKey } from '../../../../packages/component-intelligence-workbench/src/shared/services/documentation-feed'
 import { docsProject, getLocalizedComponents, getLocalizedUtilities } from '../../.vitepress/catalog'
 import { docsLocales } from '../../.vitepress/site/config'
+import { hiddenComponentSlugs } from '../component-delivery.mts'
 import { GENERATED_COMPONENT_ROUTE_MARKER } from '../component-routes.mts'
 import { generateComponentRoutes } from '../generate-component-routes.mts'
 import {
@@ -14,7 +17,8 @@ import {
 
 const projectRoot = resolve(import.meta.dirname, '../../../..')
 const docsRoot = resolve(projectRoot, 'docs/vitepress')
-const generatedRoot = resolve(docsRoot, '.generated')
+mkdirSync(resolve(docsRoot, '.generated'), { recursive: true })
+const generatedRoot = mkdtempSync(resolve(docsRoot, '.generated/ci-doc-component-routes-'))
 const contentRoot = resolve(generatedRoot, 'content')
 
 beforeAll(async () => {
@@ -24,12 +28,12 @@ beforeAll(async () => {
     project: docsProject,
     projectRoot,
   })
-  generateComponentRoutes(contentRoot)
+  generateComponentRoutes(contentRoot, new Map())
   generateUtilityRoutes(contentRoot)
 })
 
 afterAll(() => {
-  rmSync(contentRoot, { force: true, recursive: true })
+  rmSync(generatedRoot, { force: true, recursive: true })
 })
 
 describe('generated searchable component routes', () => {
@@ -79,6 +83,30 @@ describe('generated searchable component routes', () => {
         expect(source).toContain(GENERATED_UTILITY_ROUTE_MARKER)
         expect(source).toContain('lastUpdated: false')
       }
+    }
+  })
+
+  it('injects the selected example files as preview data and removes hidden component routes', () => {
+    const source = '<template><CopyText text="选中的文档示例" /></template>\n<!-- </script><inert-test> -->'
+    const feed = documentationFeed.parse({ version: 1, components: [
+      { packageName: '@moluoxixi/components', name: 'ConfigTable', provided: false, examples: [] },
+      { packageName: '@moluoxixi/components', name: 'CopyText', provided: true, examples: [{
+        id: 'e93d9489-d7fa-4a17-8dc3-d116cac426a1',
+        version: 2,
+        name: '已审核示例',
+        description: '',
+        files: [{ path: 'Example.vue', encoding: 'utf8', content: source }, { path: 'data.txt', encoding: 'utf8', content: '示例资源' }],
+      }] },
+    ] })
+    const delivery = new Map(feed.components.map(entry => [documentationKey(entry), entry]))
+    expect(hiddenComponentSlugs(delivery)).toEqual(['config-table'])
+    generateComponentRoutes(contentRoot, delivery)
+    for (const locale of ['zh', 'en']) {
+      expect(existsSync(resolve(contentRoot, `${locale}/components/config-table.md`))).toBe(false)
+      const page = readFileSync(resolve(contentRoot, `${locale}/components/copy-text.md`), 'utf8')
+      expect(page).not.toContain('<inert-test>')
+      const payload = /<WorkbenchExamplePreview payload="([^"]+)"\s*\/>/.exec(page)?.[1]
+      expect(JSON.parse(Buffer.from(payload!, 'base64').toString('utf8'))).toEqual(feed.components[1].examples)
     }
   })
 })

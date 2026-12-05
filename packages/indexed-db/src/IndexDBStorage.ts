@@ -1,7 +1,6 @@
 import type { IndexedDBStorageOptions, StorageItemsUpdater, StorageItemUpdater } from './types'
 import type { StorageItemsInput } from './validation'
 import { IndexedDBManager } from './IndexedDBManager'
-import { assertStorageItems } from './validation'
 
 export class IndexDBStorage {
   private readonly manager: IndexedDBManager
@@ -46,7 +45,7 @@ export class IndexDBStorage {
   }
 
   async setItems<T>(items: StorageItemsInput<T>): Promise<void> {
-    await this.manager.setItems(assertStorageItems(items))
+    await this.manager.setItems(Array.isArray(items) ? items : Object.entries(items).map(([key, value]) => ({ key, value })))
   }
 
   async getItems<T = unknown>(keys: string[]): Promise<Record<string, T | null>> {
