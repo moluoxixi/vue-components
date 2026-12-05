@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { createProject, openPageCreation as openManagedPageCreation, openPageManagement, openProperties, openWorkspaceResource, restoreAppearance, returnToProjects, runWorkspaceAction, setAppearance, showWorkbenchDesign, waitForPageCreation } from './helpers'
+import { createProject, openPageCreation as openManagedPageCreation, openPageManagement, openProperties, openWorkspaceResource, returnToProjects, runWorkspaceAction, setAppearance, showWorkbenchDesign, waitForPageCreation } from './helpers'
 
 const TEMPLATE_PREVIEW_FRAME = '.template-runtime-preview iframe[data-design-runtime-host][data-design-runtime-variant="canvas"]'
 
@@ -79,11 +79,11 @@ test('opens a project directly, remembers recent use and keeps the galleries usa
   const create = page.locator('.project-creation-dialog:visible')
   await create.getByRole('textbox', { name: 'Project name' }).fill('Workspace audit')
   await create.locator('[data-project-create-submit]').click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   await returnToProjects(page)
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('Workspace')
   await page.getByRole('button', { name: 'Workspace audit', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   await returnToProjects(page)
   await page.getByText('Recently opened', { exact: true }).click()
   await expect(page.getByRole('button', { name: 'Workspace audit', exact: true })).toBeVisible()
@@ -146,7 +146,7 @@ test('keeps project creation separate from the page template workspace', async (
   await expect(page.locator('.page-manager')).toBeVisible()
   await expect(page.locator('.page-manager__row')).toHaveCount(0)
   await page.locator('[data-create-trigger="page-manager-new-surface"]').click()
-  await expect(page.getByRole('region', { name: 'Design editor', exact: true })).toBeVisible()
+  await showWorkbenchDesign(page)
   await expect(page.locator('.template-creation-workspace')).toHaveCount(0)
   await expect(page).toHaveURL(/#\/projects\/[^/]+\/pages\/[^/]+\/design$/)
 })
@@ -239,7 +239,7 @@ test('creates independent pages and only offers compatible templates', async ({ 
   await workspace.getByRole('option', { name: /Element Plus profile/ }).click()
   await expect(workspace.locator('.template-create-footer button')).toBeVisible()
   await workspace.getByRole('button', { name: 'Create page', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   const secondPageId = await page.frameLocator('iframe[data-design-runtime-variant="canvas"]')
     .locator('[data-config-node-id]')
     .first()
@@ -257,7 +257,7 @@ test('creates an Ant Design Vue page as one undoable Project Command', async ({ 
   await workspace.getByRole('option', { name: /Ant Design Vue profile/ }).click()
   await expect(workspace.locator('.template-create-footer button')).toBeVisible()
   await workspace.getByRole('button', { name: 'Create page', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   const createdPageNodeId = await runtime.locator('[data-config-node-id]').first().getAttribute('data-config-node-id')
   expect(createdPageNodeId).not.toBe(firstPageNodeId)
 
@@ -340,7 +340,7 @@ test('walks the project, page, and design hierarchy through the URLs', async ({ 
   const openDesign = pages.getByRole('button', { name: /^Open .* in the designer$/ }).first()
   await expect(openDesign).toBeEnabled()
   await openDesign.press('Enter')
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/pages/[^/]+/design$`))
 
   // The designer links back to project management as well.
@@ -349,7 +349,7 @@ test('walks the project, page, and design hierarchy through the URLs', async ({ 
   await expect(page).toHaveURL(/#\/projects$/)
 
   await projects.locator('[data-project-open]').first().click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   await expect(page).toHaveURL(new RegExp(`#/projects/${projectId}/pages/[^/]+/design$`))
 })
 
@@ -483,7 +483,7 @@ test('keeps page previews, names, and design actions usable across viewport size
   }
 
   await cards.last().click({ position: { x: 20, y: 20 } })
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
 })
 
 test('only shows compatible templates and keeps the create action visible at 390px', async ({ page }) => {
@@ -765,7 +765,7 @@ for (const scenario of [
         browserErrors.push(message.text())
     })
     await page.setViewportSize({ width: scenario.width, height: 844 })
-    await restoreAppearance(page, scenario.theme, 'morandi')
+    await setAppearance(page, scenario.theme, 'morandi')
     await page.getByRole('link', { name: 'Template management', exact: true }).click()
     const library = page.getByRole('main', { name: 'Template management', exact: true })
     await expect(library.getByRole('button', { name: 'New template', exact: true })).toBeEnabled()
@@ -828,12 +828,14 @@ for (const visualCase of templateVisualCases) {
   test(`matches the ${width}px ${palette} ${theme} ${locale} template visual contract @visual`, async ({ page }) => {
     await page.setViewportSize({ height, width })
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await restoreAppearance(page, theme, palette)
+    await setAppearance(page, theme, palette)
     let workspace = await openProjectCreation(page)
 
     if (locale === 'zh') {
-      await page.evaluate(() => localStorage.setItem('moluoxixi.config-form.workbench.locale', 'zh-CN'))
-      await page.reload()
+      await page.keyboard.press('Escape')
+      await expect(workspace).toBeHidden()
+      await page.getByRole('button', { name: 'Switch language', exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
       await page.locator('[data-create-trigger="page-manager-template"]').click()
       workspace = page.locator('.template-creation-workspace:visible').first()
     }

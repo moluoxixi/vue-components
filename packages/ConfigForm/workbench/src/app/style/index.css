@@ -14,6 +14,8 @@
 
 .workbench-layout[data-agent-page='true'] > :is(.editor-pane, .source-pane) { visibility: hidden; }
 
+.workbench-layout:has(.studio-issues-dock) > .studio-assistant-dock[data-layout='bottom'] { visibility: hidden; }
+
 @media (width < 1360px) {
   .workbench-layout[data-drawer-open='true'] > .studio-assistant-dock[data-layout='bottom'] { visibility: hidden; }
 }

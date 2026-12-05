@@ -53,10 +53,11 @@ export async function openProperties(page: Page): Promise<Locator> {
 
 export async function showWorkbenchDesign(page: Page): Promise<void> {
   const design = page.locator('.workbench-topbar').getByRole('button', { name: 'Design', exact: true })
+  const editor = page.getByRole('region', { name: 'Design editor', exact: true })
   await expect(design).toBeVisible({ timeout: 20_000 })
-  if (await design.getAttribute('aria-pressed') !== 'true')
+  if (!await editor.isVisible())
     await design.click()
-  await expect(page.getByRole('region', { name: 'Design editor', exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect(editor).toBeVisible({ timeout: 20_000 })
 }
 
 export async function createProject(page: Page, adapter: WorkbenchAdapter): Promise<void> {
@@ -204,8 +205,7 @@ export async function openAppearance(page: Page): Promise<void> {
   const direct = page.getByRole('button', { name: 'Open appearance settings' })
   const overflow = page.locator('.workbench-topbar, .template-workspace-header').getByRole('button', { name: 'More actions', exact: true })
   await expect(direct.or(overflow)).toBeVisible()
-  const opensPopover = await direct.isVisible()
-  if (opensPopover) {
+  if (await direct.isVisible()) {
     await direct.click()
   }
   else {
@@ -213,8 +213,9 @@ export async function openAppearance(page: Page): Promise<void> {
     await page.getByRole('menuitem', { name: /^(Workbench settings|Open appearance settings)$/ }).click()
   }
   await expect(page.locator('.appearance-panel:visible')).toBeVisible()
-  if (opensPopover)
-    await expect(page.locator('.workbench-appearance-popover:visible')).toHaveCSS('opacity', '1', { timeout: 15_000 })
+  const popover = page.locator('.workbench-appearance-popover:visible')
+  if (await popover.isVisible())
+    await expect(popover).toHaveCSS('opacity', '1', { timeout: 15_000 })
   // ElSegmented measures its selection after a hidden popover becomes visible.
   // Wait for that background to cover the selected label before sampling contrast.
   await expect.poll(() => page.locator('.appearance-panel:visible .appearance-mode-control').evaluate((element) => {
@@ -243,23 +244,6 @@ export async function setAppearance(
   await expect(page.locator('html')).toHaveAttribute('data-palette', paletteFamily)
   if (themePreference !== 'system')
     await expect(page.locator('html')).toHaveAttribute('data-theme', themePreference)
-}
-
-export async function restoreAppearance(
-  page: Page,
-  themePreference: Exclude<WorkbenchThemeMode, 'system'>,
-  paletteFamily: WorkbenchPalette,
-): Promise<void> {
-  await page.evaluate(({ paletteFamily, themePreference }) => {
-    localStorage.setItem('moluoxixi.config-form.workbench.appearance', JSON.stringify({
-      version: 1,
-      themePreference,
-      paletteFamily,
-    }))
-  }, { paletteFamily, themePreference })
-  await page.reload()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', themePreference)
-  await expect(page.locator('html')).toHaveAttribute('data-palette', paletteFamily)
 }
 
 export async function selectDatasetView(scope: Locator | Page, label: string): Promise<void> {

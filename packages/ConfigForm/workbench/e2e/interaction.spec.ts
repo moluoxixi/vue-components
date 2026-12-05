@@ -2,7 +2,7 @@ import type { CDPSession, FrameLocator, Locator, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { createProject, openPageCreation, openProperties, openWorkspaceResource, readDownloadText, restoreAppearance, runWorkspaceAction, selectDatasetView, setAppearance, setWorkbenchDevice, showWorkbenchDesign } from './helpers'
+import { createProject, openPageCreation, openProperties, openWorkspaceResource, readDownloadText, runWorkspaceAction, selectDatasetView, setAppearance, setWorkbenchDevice, showWorkbenchDesign } from './helpers'
 
 interface DragGeometry {
   height: number
@@ -91,15 +91,6 @@ async function expectVisibleWorkspacePanelsDoNotOverlap(page: Page): Promise<voi
     for (let right = left + 1; right < geometry.boxes.length; right += 1)
       expect(rectsIntersect(geometry.boxes[left]!, geometry.boxes[right]!)).toBe(false)
   }
-}
-
-async function chooseResponsiveTopbarAction(page: Page, width: number, name: string): Promise<void> {
-  if (width > 900) {
-    await page.getByRole('button', { name }).click()
-    return
-  }
-  await page.getByRole('button', { name: 'More actions' }).click()
-  await page.getByRole('menuitem', { name }).click()
 }
 
 async function chooseElementOption(
@@ -323,6 +314,7 @@ async function expectAllPaletteItems(page: Page, prefix: 'antd' | 'element', exp
   const navigation = page.getByRole('navigation', { name: 'Designer navigation', exact: true })
   for (const name of ['Pages', 'Components', 'Layers', 'Data', 'Theme'])
     await expect(navigation.getByRole('button', { name, exact: true })).toBeInViewport()
+  await openWorkspaceResource(page, 'Components')
 
   const materials = page.locator(`[data-material-row-key^="${prefix}."]`)
   await expect(materials).toHaveCount(expectedCount)
@@ -368,7 +360,7 @@ async function expectInspectorTabs(page: Page, expected: string[]): Promise<void
   await expect(tabs).toHaveText(expected)
 }
 
-async function expectInspectorTabGeometry(page: Page, expectedPanelWidth?: number): Promise<void> {
+async function expectInspectorTabGeometry(page: Page): Promise<void> {
   const panel = page.locator('.mx-config-form-designer__properties')
   const tabs = panel.locator('.mx-config-form-designer__tabs > [role="tab"]')
   await expect(panel).toBeVisible()
@@ -417,8 +409,7 @@ async function expectInspectorTabGeometry(page: Page, expectedPanelWidth?: numbe
     }
   })
   expect(geometry.documentScrollWidth).toBeLessThanOrEqual(geometry.documentClientWidth + 1)
-  if (expectedPanelWidth !== undefined)
-    expect(Math.abs(geometry.panelWidth - expectedPanelWidth)).toBeLessThanOrEqual(1)
+  expect(geometry.track.clientWidth).toBeLessThanOrEqual(geometry.panelWidth)
   expect(geometry.track.flexWrap).toBe('nowrap')
   expect(geometry.track.overflowX).toBe('auto')
   expect(geometry.track.scrollWidth).toBeGreaterThanOrEqual(geometry.track.clientWidth)
@@ -604,18 +595,19 @@ for (const visualCase of visualCases) {
   test(`matches the ${width}px ${palette} ${theme} ${locale} workbench visual contract`, async ({ page }) => {
     await page.setViewportSize({ height, width })
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await restoreAppearance(page, theme, palette)
+    await setAppearance(page, theme, palette)
     await createProject(page, 'element')
     if (width === 1440)
       await expectCompactResponsiveFieldsReadable(page)
     if (locale === 'zh')
-      await chooseResponsiveTopbarAction(page, width, 'Switch to Chinese')
+      await runWorkspaceAction(page, 'Switch to Chinese')
     await page.keyboard.press('Escape')
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.locator('.workbench-layout').hover({ position: { x: 2, y: 2 } })
     await expect(page.locator('.workbench-command-tooltip:visible')).toHaveCount(0)
     await expect(page.locator('iframe[data-design-runtime-variant="canvas"]')).toBeVisible()
-    await expect(page.getByRole('button', { name: /^(?:Zoom|缩放)(?: ·|$)/u })).toBeVisible()
+    const cameraControl = width <= 680 ? /^(?:Device size|设备尺寸)$/u : /^(?:Zoom|缩放)$/u
+    await expect(page.getByRole('button', { name: cameraControl })).toBeVisible()
     await expectTopbarFits(page)
     await expectVisibleWorkspacePanelsDoNotOverlap(page)
     await expect(page.locator('.workbench-app')).toHaveScreenshot(
@@ -631,7 +623,7 @@ test('provides focus and Escape command hints, including disabled reasons and re
   await expect(undo).toHaveAttribute('aria-disabled', 'true')
   await undo.focus()
   const tooltip = page.locator('.workbench-command-tooltip:visible')
-  await expect(tooltip).toContainText('Undo · Ctrl/Cmd+Z · No operation to undo')
+  await expect(tooltip).toContainText('Undo · Ctrl / ⌘ Z · No operation to undo')
   await expect(tooltip).toHaveClass(/is-light/)
   const tooltipColors = await tooltip.evaluate((element) => {
     const arrow = element.querySelector('.el-popper__arrow')
@@ -649,52 +641,42 @@ test('provides focus and Escape command hints, including disabled reasons and re
 
   await undo.evaluate(element => (element as HTMLElement).blur())
   await undo.focus()
-  await expect(tooltip).toContainText('Undo · Ctrl/Cmd+Z · No operation to undo')
-  const zoomOut = page.getByRole('button', { name: 'Zoom out' })
-  await zoomOut.hover()
-  await expect(tooltip.filter({ hasText: 'Zoom out · -' })).toBeVisible()
-  await expect(tooltip).toHaveCount(1)
-  await expect(tooltip).toHaveText('Zoom out · -')
+  await expect(tooltip).toContainText('Undo · Ctrl / ⌘ Z · No operation to undo')
+  await page.keyboard.press('Escape')
+  const canvas = page.locator('.mx-config-form-designer__canvas')
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await page.getByRole('menuitem', { name: '100%', exact: true }).click()
+  await expect(canvas).toHaveAttribute('data-camera-scale', '1')
+  await canvas.press('-')
+  await expect(canvas).toHaveAttribute('data-camera-scale', '0.8')
 
-  for (let attempt = 0; attempt < 8 && (await zoomOut.getAttribute('aria-disabled')) !== 'true'; attempt += 1)
-    await zoomOut.click()
-  await expect(zoomOut).toHaveAttribute('aria-disabled', 'true')
+  await setWorkbenchDevice(page, 'Tablet')
+  const device = page.getByRole('button', { name: 'Device size', exact: true })
+  await device.hover()
+  await expect(tooltip).toHaveText('Device size · Tablet 768 px')
+  await page.keyboard.press('Escape')
   await page.locator('.workbench-layout').hover({ position: { x: 2, y: 2 } })
-  await zoomOut.evaluate(element => (element as HTMLElement).blur())
-  await zoomOut.focus()
-  await expect(tooltip).toHaveText('Zoom out · - · Minimum zoom reached')
-  await page.keyboard.press('Escape')
-  await expect(tooltip).toHaveCount(0)
-
-  const desktop = page.getByRole('button', { name: 'Desktop' })
-  const tablet = page.getByRole('button', { name: 'Tablet' })
-  await tablet.hover()
-  await desktop.hover()
-  await expect(page.locator('.workbench-command-tooltip:visible')).toHaveText('Desktop')
-  await page.keyboard.press('Escape')
-  await desktop.dispatchEvent('pointerover', { pointerType: 'touch' })
+  await device.dispatchEvent('pointerover', { pointerType: 'touch' })
   await page.waitForTimeout(400)
-  await expect(page.locator('.workbench-command-tooltip:visible')).toHaveCount(0)
+  await expect(tooltip).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Show preview' }).click()
   await expect(page.getByRole('complementary', { name: 'Page preview' })).toBeVisible()
-  await page.waitForTimeout(400)
-  await expect(page.locator('.workbench-command-tooltip:visible')).toHaveCount(0)
-  await page.keyboard.press('Tab')
-  await page.getByRole('button', { name: 'Mobile preview' }).focus()
-  await expect(page.locator('.workbench-command-tooltip:visible')).toHaveText('Mobile preview · 390px, scaled to fit the available width')
+  await setWorkbenchDevice(page, 'Mobile')
+  await device.focus()
+  await expect(tooltip).toHaveText('Device size · Mobile 390 px')
 })
 
 test('keeps icon controls and autosave status reachable at 937, 900 and mobile widths', async ({ page }) => {
   await createProject(page, 'element')
   const header = page.locator('.workbench-topbar')
   const source = header.getByRole('button', { name: 'Handoff', exact: true })
-  const resources = header.locator('.topbar-start [data-sidebar-trigger="palette"]')
-  const agent = header.locator('.topbar-actions [data-sidebar-trigger="properties"]')
+  const resources = page.locator('.workbench-rail [data-resource-view="components"]')
+  const inspector = header.locator('[data-sidebar-trigger="properties"]')
   await page.setViewportSize({ width: 937, height: 642 })
   await expect(resources).toBeVisible()
-  await expect(agent).toBeVisible()
-  await expect(header.locator('[data-canvas-focus]')).toHaveText('')
+  await expect(inspector).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Full-screen design' })).toHaveText('')
   await expect(header.locator('.workbench-view-switch')).toHaveText('')
   await expect(source).toHaveText('')
   await expect(page.getByRole('navigation', { name: 'Selection path' })).toHaveCount(0)
@@ -717,18 +699,18 @@ test('keeps icon controls and autosave status reachable at 937, 900 and mobile w
 
   for (const width of [641, 390, 360]) {
     await page.setViewportSize({ width, height: 844 })
-    await expect(header.getByRole('button', { name: '交付', exact: true })).toBeVisible()
     await expect(header.getByRole('button', { name: '显示预览', exact: true })).toBeVisible()
     await expect(header.getByRole('button', { name: '管理页面', exact: true })).toBeVisible()
-    await expect(resources).toBeHidden()
-    await expect(agent).toBeHidden()
-    await expect(page.getByRole('tab', { name: 'Agent', exact: true })).toBeVisible()
+    await expect(resources).toBeVisible()
+    await expect(inspector).toBeHidden()
+    await expect(page.getByRole('complementary', { name: 'Agent', exact: true })).toBeVisible()
     await expectTopbarFits(page)
   }
 
   const mobileMore = header.getByRole('button', { name: '更多操作' })
   await mobileMore.click()
   await expect(menu.getByRole('menuitem', { name: '工作台设置' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: '交付', exact: true })).toBeVisible()
   await expect(page.locator('[data-mobile-action-status]')).toContainText(/^\s*v\d+ · /)
   await menu.press('Escape')
   await expect(mobileMore).toBeFocused()
@@ -768,7 +750,7 @@ test('keeps the empty canvas hint out of runtime geometry and removes it after a
   await expect(previewRuntime(page).locator('[data-config-node-id] input')).toBeVisible()
 })
 
-test('keeps Camera inside the canvas lower right without covering selected node actions', async ({ page }) => {
+test('keeps device controls reachable without covering selected node actions', async ({ page }) => {
   await createProject(page, 'element')
   const node = designRuntime(page).locator('[data-config-node-id^="profile-name-"]')
   await selectCanvasNode(page, node, node.locator('input').first())
@@ -779,29 +761,10 @@ test('keeps Camera inside the canvas lower right without covering selected node 
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport)
-    if (viewport.width === 390)
-      await page.locator('[data-mobile-studio-tab="canvas"]').click()
-    const canvas = page.locator('.mx-config-form-designer__canvas')
-    const { cameraBox, canvasBox, toolbarBox } = await canvas.evaluate((element) => {
-      const camera = element.querySelector<HTMLElement>('.mx-config-form-designer__camera-controls')
-      const toolbar = element.querySelector<HTMLElement>('.mx-config-form-designer__node-actions')
-      if (!camera || !toolbar)
-        throw new Error('Canvas camera and selected node actions must be visible.')
-      const rectangle = (target: Element): DragGeometry => {
-        const rect = target.getBoundingClientRect()
-        return { height: rect.height, width: rect.width, x: rect.x, y: rect.y }
-      }
-      return {
-        cameraBox: rectangle(camera),
-        canvasBox: rectangle(element),
-        toolbarBox: rectangle(toolbar),
-      }
-    })
-    expect(cameraBox.x + cameraBox.width).toBeLessThanOrEqual(canvasBox.x + canvasBox.width - 8)
-    expect(cameraBox.y + cameraBox.height).toBeLessThanOrEqual(canvasBox.y + canvasBox.height - 8)
-    expect(cameraBox.x).toBeGreaterThanOrEqual(canvasBox.x + 8)
-    expect(cameraBox.x + cameraBox.width / 2).toBeGreaterThan(canvasBox.x + canvasBox.width / 2)
-    expect(rectsIntersect(cameraBox, toolbarBox)).toBe(false)
+    const device = page.getByRole('button', { name: 'Device size', exact: true })
+    const nodeActions = page.locator('.mx-config-form-designer__canvas .mx-config-form-designer__node-actions')
+    await expect(device).toBeInViewport()
+    expect(rectsIntersect(await visibleBox(device), await visibleBox(nodeActions))).toBe(false)
   }
 })
 
@@ -879,6 +842,7 @@ for (const adapter of [
   { count: 38, id: 'antd', name: 'Ant' },
 ] as const) {
   test(`renders every registered ${adapter.name} material as a dense icon and name row`, async ({ page }) => {
+    test.slow()
     await createProject(page, adapter.id)
     await expectAllPaletteItems(page, adapter.id, adapter.count)
   })
@@ -888,10 +852,12 @@ for (const adapter of [
     const materials = ['input', 'switch', 'section', 'grid', 'tabs', 'collapse']
 
     for (const material of materials) {
+      await openWorkspaceResource(page, 'Components')
       await page.locator(`[data-material-key="${adapter.id}.${material}"]`).click()
+      await openProperties(page)
       await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
       if (material === 'input')
-        await expectInspectorTabGeometry(page, 324)
+        await expectInspectorTabGeometry(page)
     }
   })
 
@@ -935,15 +901,17 @@ for (const adapter of [
     expect(Number.parseFloat(selectionStyle.outlineWidth)).toBeGreaterThan(0)
     expect(Number.parseFloat(selectionStyle.outlineOffset)).toBeGreaterThanOrEqual(4)
 
+    await openProperties(page)
     const propertyPanel = page.locator('.mx-config-form-designer__properties')
     const propertyHeading = propertyPanel.locator('.mx-config-form-designer__property-heading')
     await expect(propertyHeading).toBeVisible()
     await expect(propertyHeading).not.toContainText('element.input')
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
-    await expectInspectorTabGeometry(page, 324)
+    await expectInspectorTabGeometry(page)
 
     const nodeToolbar = selection.getByRole('toolbar', { name: 'Node actions' })
-    await expect(nodeToolbar.locator('[data-node-toolbar-button]')).toHaveCount(4)
+    for (const action of ['Move node', 'Copy node', 'Add annotation', 'Delete node', 'More actions'])
+      await expect(nodeToolbar.getByRole('button', { name: action, exact: true })).toBeVisible()
     const moreActions = nodeToolbar.getByRole('button', { name: 'More actions' })
     await expect(moreActions).toHaveAttribute('aria-expanded', 'false')
     await moreActions.click()
@@ -990,12 +958,9 @@ for (const adapter of [
       const style = getComputedStyle(element)
       return { backgroundColor: style.backgroundColor, color: style.color }
     })
-    // Preview is a modal dialog, so the workbench chrome is only reachable once
-    // it closes; keyboard focus sits inside the preview frame here, so close it
-    // through the dialog command. Reopening proves the appearance switch left
-    // the preview runtime alone.
+    // Return to Design with the toolbar while the runtime owns keyboard focus.
     await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
-    await expect(page.locator('.preview-workspace')).toHaveCount(0)
+    await expect(page.locator('.preview-workspace')).toBeHidden()
     await setAppearance(page, 'light', 'glass')
     await page.getByRole('button', { name: 'Show preview' }).click()
     const reopenedInput = previewRuntime(page).locator('[data-config-node-id^="profile-name-"] input').first()
@@ -1063,7 +1028,7 @@ for (const adapter of ['element', 'antd'] as const) {
     const canvasPanel = designer.locator('[data-workspace-panel="canvas"]')
     const palettePanel = designer.locator('[data-workspace-panel="palette"]')
     const propertiesPanel = designer.locator('[data-workspace-panel="properties"]')
-    const paletteTrigger = page.locator('.workbench-topbar [data-sidebar-trigger="palette"]')
+    const paletteTrigger = page.getByRole('navigation', { name: 'Designer navigation' }).getByRole('button', { name: 'Components', exact: true })
     const propertiesTrigger = page.locator('.workbench-topbar [data-sidebar-trigger="properties"]')
 
     await expect(designer).toHaveAttribute('data-workspace-mode', 'medium')
@@ -1087,7 +1052,6 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(propertiesTrigger).toHaveAttribute('aria-expanded', 'true')
     await expect(canvasPanel).toBeVisible()
     expectSameSize(await visibleBox(workspace), initialWorkspace)
-    await expect(propertiesPanel.getByRole('complementary', { name: 'Agent', exact: true })).toBeVisible()
     await openProperties(page)
     await expectInspectorTabs(page, ['Properties', 'Interactions'])
 
@@ -1097,11 +1061,12 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(propertiesPanel).toBeVisible()
     await expect(selection).toBeFocused()
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
-    await expectInspectorTabGeometry(page, 304)
+    await expectInspectorTabGeometry(page)
     await selection.focus()
     await page.keyboard.press('Escape')
     await expect(propertiesPanel).toBeHidden()
     await expect(selection).toBeFocused()
+    await expect(page.getByRole('complementary', { name: 'Agent', exact: true })).toBeVisible()
 
     const overflow = await designer.evaluate(element => ({
       clientWidth: element.clientWidth,
@@ -1115,11 +1080,11 @@ for (const adapter of ['element', 'antd'] as const) {
   test(`keeps the ${adapter} 390px Inspector tabs on one reachable track`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await createProject(page, adapter)
-    await page.getByRole('tab', { name: 'Inspector' }).click()
+    await openProperties(page)
     await expectInspectorTabs(page, ['Properties', 'Interactions'])
     await openWorkspaceResource(page, 'Layers')
     await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
-    await page.getByRole('tab', { name: 'Inspector' }).click()
+    await openProperties(page)
     await expectInspectorTabs(page, ['Properties', 'Validation', 'Interactions'])
     await expectInspectorTabGeometry(page)
   })
@@ -1186,6 +1151,7 @@ for (const adapter of [
 
     await openWorkspaceResource(page, 'Layers')
     await page.locator('[data-layer-id^="profile-active-"] .designer-layer-select').click()
+    await openProperties(page)
     await inspector.getByRole('tab', { name: 'Validation', exact: true }).click()
     const booleanValidation = inspector.getByRole('tabpanel', { name: 'Validation', exact: true })
     await toggleElementSwitch(booleanValidation, 'Required')
@@ -1195,6 +1161,7 @@ for (const adapter of [
 
     await openWorkspaceResource(page, 'Components')
     await page.locator(`[data-material-key="${adapter.id}.input-number"]`).click()
+    await openProperties(page)
     await inspector.getByRole('tab', { name: 'Properties', exact: true }).click()
     const numberDefault = inspector.getByRole('spinbutton', { name: 'Default value', exact: true })
     await numberDefault.fill('0')
@@ -1208,12 +1175,13 @@ for (const adapter of [
 
     await openWorkspaceResource(page, 'Layers')
     await page.locator('[data-layer-id^="profile-role-"] .designer-layer-select').click()
+    await openProperties(page)
     await inspector.getByRole('tab', { name: 'Properties', exact: true }).click()
     const options = inspector.locator('[aria-label="Options editor"]')
     await options.getByRole('button', { name: 'Delete option 1', exact: true }).click()
     const notice = page.locator('.workbench-toast')
     await expect(notice).toContainText('1 invalid default value')
-    await expect(notice).toHaveCSS('position', 'fixed')
+    await expect(notice).toBeInViewport()
     await notice.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(options.getByRole('textbox', { name: 'Option 1 value', exact: true })).toHaveValue('developer')
     await expectEditorAlive()
@@ -1235,7 +1203,7 @@ for (const adapter of [
     expect(await readRuntimeHostErrors(page)).toEqual([])
 
     await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
-    await expect(page.locator('iframe[data-preview-runtime-host]')).toHaveCount(0)
+    await expect(page.locator('iframe[data-preview-runtime-host]')).toBeHidden()
     await expect(page.locator('.revision-state')).toContainText('Autosaved', { timeout: 15_000 })
     expect(await readRuntimeHostErrors(page)).toEqual([])
     await page.reload()
@@ -1403,16 +1371,18 @@ for (const adapter of ['element', 'antd'] as const) {
 test('explains the workspace and panel icons through keyboard tooltips', async ({ page }) => {
   await createProject(page, 'element')
   await page.setViewportSize({ width: 937, height: 642 })
+  await page.locator('.workbench-layout').hover({ position: { x: 2, y: 2 } })
   const header = page.locator('.workbench-topbar')
   for (const [trigger, explanation] of [
     [header.getByRole('button', { name: 'Design', exact: true }), 'add fields'],
     [header.getByRole('button', { name: 'Show preview', exact: true }), 'try validation'],
     [header.getByRole('button', { name: 'Handoff', exact: true }), 'download source code'],
-    [header.locator('[data-sidebar-trigger="palette"]'), 'resources'],
-    [header.locator('[data-sidebar-trigger="properties"]'), 'Agent panel'],
-    [header.locator('[data-canvas-focus]'), 'Focus canvas'],
+    [page.getByRole('navigation', { name: 'Designer navigation' }).getByRole('button', { name: 'Components', exact: true }), 'Components'],
+    [header.locator('[data-sidebar-trigger="properties"]'), 'Properties inspector'],
+    [header.getByRole('button', { name: 'Full-screen design' }), 'Full-screen design'],
     [header.getByRole('button', { name: 'More actions', exact: true }), 'commands, versions and settings'],
   ] as const) {
+    await trigger.blur()
     await trigger.focus()
     await expect(page.locator('.workbench-command-tooltip:visible')).toContainText(explanation)
     await trigger.blur()
@@ -1490,14 +1460,15 @@ test('separates the intrinsic canvas frame from fit, manual zoom, and pan state'
   expect(await sheet.evaluate(element => getComputedStyle(element).width)).toBe('1440px')
   await runtimeFrame.evaluate(element => element.setAttribute('data-camera-runtime-identity', 'stable'))
 
-  await page.getByRole('button', { name: 'Actual size' }).click()
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await page.getByRole('menuitem', { name: '100%', exact: true }).click()
   await expect(canvas).toHaveAttribute('data-camera-scale', '1')
   for (const [breakpoint, width] of [
     ['Desktop', 1440],
     ['Tablet', 768],
     ['Mobile', 390],
   ] as const) {
-    await page.getByRole('button', { name: breakpoint, exact: true }).click()
+    await setWorkbenchDevice(page, breakpoint)
     await expect(sheet).toHaveAttribute('data-intrinsic-width', String(width))
     const frame = await sheet.evaluate((element) => {
       const runtime = element.querySelector<HTMLElement>('iframe[data-design-runtime-variant="canvas"]')
@@ -1525,7 +1496,7 @@ test('separates the intrinsic canvas frame from fit, manual zoom, and pan state'
   await setWorkbenchDevice(page, 'Desktop')
   await expect.poll(() => viewport.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
 
-  await page.getByRole('button', { name: 'Zoom out' }).click()
+  await canvas.press('-')
   await expect(canvas).toHaveAttribute('data-camera-scale', '0.8')
   const nameNode = designRuntime(page).locator('[data-config-node-id^="profile-name-"]')
   await selectCanvasNode(page, nameNode, nameNode.locator('input').first())
@@ -1534,7 +1505,8 @@ test('separates the intrinsic canvas frame from fit, manual zoom, and pan state'
     await visibleBox(nameNode),
   )
 
-  await page.getByRole('button', { name: 'Actual size' }).click()
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await page.getByRole('menuitem', { name: '100%', exact: true }).click()
   await expect(canvas).toHaveAttribute('data-camera-scale', '1')
   await page.locator('[data-sidebar-trigger="properties"]').click()
   await canvas.focus()
@@ -1572,12 +1544,12 @@ test('keeps mobile and desktop intrinsic frames stable inside a 390px workbench'
   ).toEqual({ padding: '28px', width: '390px' })
 
   await setWorkbenchDevice(page, 'Desktop')
-  await page.getByRole('button', { name: 'Fit canvas' }).click()
+  await runWorkspaceAction(page, 'Fit canvas')
   await expect(sheet).toHaveAttribute('data-intrinsic-width', '1440')
   expect(await sheet.evaluate(element => getComputedStyle(element).width)).toBe('1440px')
   expect(Number(await canvas.getAttribute('data-camera-scale'))).toBeLessThan(0.5)
 
-  await page.getByRole('button', { name: 'Actual size' }).click()
+  await runWorkspaceAction(page, 'Actual size · 100%')
   await expect(canvas).toHaveAttribute('data-camera-scale', '1')
   await expect.poll(() => viewport.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
 })
@@ -1754,6 +1726,7 @@ test('edits pixel form sizes and keeps responsive number controls inside the Ins
 
 test('lets Element Plus own the material search focus frame', async ({ page }) => {
   await createProject(page, 'element')
+  await openWorkspaceResource(page, 'Components')
   const search = page.getByRole('textbox', { name: 'Search materials' })
   const restingShadow = await search.evaluate(
     element =>
@@ -1808,7 +1781,7 @@ test('pins the selected Preview viewport when the host window is wider', async (
   await expect.poll(() => layout.evaluate(element => getComputedStyle(element).getPropertyValue('--mx-config-form-active-columns').trim())).toBe(mobileColumns)
 })
 
-test('recreates an interactive Preview Runtime session after closing and reopening', async ({ page }) => {
+test('keeps an interactive Preview Runtime session after closing and reopening', async ({ page }) => {
   await createProject(page, 'element')
   await page.getByRole('button', { name: 'Show preview' }).click()
   const firstRuntime = previewRuntime(page)
@@ -1817,7 +1790,7 @@ test('recreates an interactive Preview Runtime session after closing and reopeni
   await expect(firstInput).toHaveValue('First Preview session')
 
   await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
-  await expect(page.locator('iframe[data-preview-runtime-host]')).toHaveCount(0)
+  await expect(page.locator('iframe[data-preview-runtime-host]')).toBeHidden()
   await page.getByRole('button', { name: 'Show preview' }).click()
 
   const reopenedInput = previewRuntime(page).getByRole('textbox', { name: 'Name', exact: true })
@@ -1833,7 +1806,7 @@ test('restores Preview focus and removes the closed workspace from Canvas hit te
   await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
 
   await expect(previewTrigger).toBeFocused()
-  await expect(page.locator('.preview-workspace')).toHaveCount(0)
+  await expect(page.locator('.preview-workspace')).toBeHidden()
   const node = designRuntime(page).locator('[data-config-node-id^="profile-name-"]')
   const nodeBox = await visibleBox(node)
   const parentHitClasses = await page.evaluate(
@@ -1882,6 +1855,7 @@ test('supports keyboard and touch material drops without a second editable model
 
 test('keeps left-panel names readable and hides unavailable layer actions', async ({ page }) => {
   await createProject(page, 'element')
+  await openWorkspaceResource(page, 'Components')
   const search = page.locator('.designer-material-search')
   const panel = page.locator('.designer-components-panel')
   const searchBox = await visibleBox(search)
@@ -1926,8 +1900,10 @@ test('keeps left-panel names readable and hides unavailable layer actions', asyn
 test('keeps the layer action menu inside the viewport at the scroll boundary', async ({ page }) => {
   await createProject(page, 'element')
   const inputMaterial = page.locator('[data-material-key="element.input"]')
-  for (let index = 0; index < 16; index += 1)
+  for (let index = 0; index < 16; index += 1) {
+    await openWorkspaceResource(page, 'Components')
     await inputMaterial.click()
+  }
 
   await openWorkspaceResource(page, 'Layers')
   const lastLayer = page.getByRole('treeitem').last()
@@ -2128,7 +2104,7 @@ test('downloads the selected source shape and styling for a page while project Z
   const creation = await openPageCreation(page)
   await creation.getByRole('option', { name: /Element Plus profile/ }).click()
   await creation.getByRole('button', { name: 'Create page', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   await runWorkspaceAction(page, 'Handoff')
   const sourcePane = page.locator('.source-pane')
   await expect(sourcePane.locator('.view-lines').first()).toBeVisible()

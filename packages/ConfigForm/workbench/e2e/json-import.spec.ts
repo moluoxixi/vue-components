@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import AxeBuilder from '@axe-core/playwright'
 import { PROJECT_DOCUMENT_VERSION, SURFACE_GRAPH_VERSION } from '@moluoxixi/config-form-model'
 import { expect, test } from '@playwright/test'
-import { createProject, openPageImport, openWorkspaceResource, readDownloadText, returnToProjects, runWorkspaceAction, setAppearance } from './helpers'
+import { createProject, openPageImport, openWorkspaceResource, readDownloadText, returnToProjects, runWorkspaceAction, setAppearance, showWorkbenchDesign } from './helpers'
 
 async function expectNoHorizontalOverflow(page: import('@playwright/test').Page): Promise<void> {
   const width = await page.evaluate(() => ({
@@ -99,7 +99,7 @@ test('round-trips an Element Plus Project JSON export through paste and isolated
   await workspace.getByRole('button', { name: 'Create imported project' }).click()
   await expect(page.locator('.page-manager')).toBeVisible()
   await page.locator('.page-manager__link').first().click()
-  await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
+  await showWorkbenchDesign(page)
   await openWorkspaceResource(page, 'Components')
   await expect(page.locator('[data-material-key="element.input"]')).toBeEnabled()
 })
@@ -135,6 +135,7 @@ test('imports an Ant Design Vue Surface JSON file as one undoable command', asyn
   await expect(workspace.getByText('Ready', { exact: true })).toBeVisible()
   await workspace.getByRole('button', { name: 'Create imported page' }).click()
 
+  await showWorkbenchDesign(page)
   const importedNodeId = await runtime.locator('[data-config-node-id]').first().getAttribute('data-config-node-id')
   expect(importedNodeId).not.toBe(originalNodeId)
   await page.getByRole('button', { name: 'Undo', exact: true }).click()

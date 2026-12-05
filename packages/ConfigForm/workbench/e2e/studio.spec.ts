@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openProperties, openWorkspaceResource, runWorkspaceAction, selectDatasetView, showWorkbenchDesign } from './helpers'
+import { createProject, openPageManagement, openProperties, openWorkspaceResource, runWorkspaceAction, selectDatasetView, showWorkbenchDesign } from './helpers'
 
 for (const adapter of ['element', 'antd'] as const) {
   test(`${adapter} visual edits survive undo, reopening and experience preview`, async ({ page }) => {
@@ -61,7 +61,7 @@ for (const adapter of ['element', 'antd'] as const) {
     await expect(experience).toHaveCSS('background-color', designColor)
     await page.getByRole('button', { name: 'Design', exact: true }).click()
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByRole('tab', { name: 'Inspector', exact: true }).click()
+    await openProperties(page)
     await expect(padding).toBeVisible()
     expect(await visual.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(false)
     expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
@@ -73,16 +73,17 @@ for (const adapter of ['element', 'antd'] as const) {
 test('materials remain readable and scrollable with mouse and keyboard at the minimum pane width', async ({ page }) => {
   await page.goto('/')
   await createProject(page, 'element')
+  await openWorkspaceResource(page, 'Components')
   const resize = page.getByRole('separator', { name: 'Resize navigator' })
-  await resize.focus()
-  await page.keyboard.press('Home')
-  await expect(resize).toHaveAttribute('aria-valuenow', '276')
-  for (let step = 0; step < 4; step++)
-    await page.keyboard.press('ArrowLeft')
-  await expect(resize).toHaveAttribute('aria-valuenow', '248')
+  const minimum = (await resize.getAttribute('aria-valuemin'))!
+  await resize.press('ArrowRight')
+  await expect(resize).not.toHaveAttribute('aria-valuenow', minimum)
+  await resize.press('Shift+ArrowLeft')
+  await expect(resize).toHaveAttribute('aria-valuenow', minimum)
   await page.reload()
   await showWorkbenchDesign(page)
-  await expect(resize).toHaveAttribute('aria-valuenow', '248')
+  await openWorkspaceResource(page, 'Components')
+  await expect(resize).toHaveAttribute('aria-valuenow', minimum)
   const scrollbar = page.locator('.designer-material-scrollbar')
   const wrap = scrollbar.locator('.el-scrollbar__wrap')
   const thumb = scrollbar.locator('.el-scrollbar__bar.is-vertical .el-scrollbar__thumb')
@@ -107,7 +108,9 @@ test('Studio commands, editable data and experience state complete a review work
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/')
   await createProject(page, 'element')
+  await runWorkspaceAction(page, 'Show design issues')
   await expect(page.locator('.studio-issues-dock')).toBeVisible()
+  await page.getByRole('button', { name: 'Close issues', exact: true }).click()
   await expect(page.locator('.workspace-context')).toContainText('profile')
   await page.keyboard.press('Control+k')
   const command = page.getByRole('dialog', { name: 'Command center', exact: true })
@@ -115,8 +118,9 @@ test('Studio commands, editable data and experience state complete a review work
   await command.getByRole('combobox').fill('Insert Input')
   await command.getByRole('combobox').press('Enter')
   await expect(command).not.toBeVisible()
+  await openProperties(page)
   await expect(page.locator('.mx-config-form-designer__properties')).toContainText('Description')
-  const separator = page.getByRole('separator', { name: 'Resize Agent' })
+  const separator = page.getByRole('separator', { name: 'Resize Inspector' })
   await separator.focus()
   const width = Number(await separator.getAttribute('aria-valuenow'))
   await page.keyboard.press('ArrowLeft')
@@ -126,6 +130,7 @@ test('Studio commands, editable data and experience state complete a review work
   await command.getByRole('combobox').press('Enter')
   await expect(page.locator('[data-project-data]')).toBeVisible()
   await page.getByRole('button', { name: 'Return to designer', exact: true }).click()
+  await showWorkbenchDesign(page)
   await openWorkspaceResource(page, 'Data')
   await page.getByRole('button', { name: 'Quick edit', exact: true }).click()
   const assets = page.getByRole('dialog', { name: 'Assets', exact: true })
@@ -198,8 +203,10 @@ test('Studio commands, editable data and experience state complete a review work
   await runWorkspaceAction(page, 'Compare responsive layouts')
   const compare = page.getByRole('dialog', { name: 'Compare responsive layouts', exact: true })
   await expect(compare.locator('iframe')).toHaveCount(3)
+  const mobileLayout = compare.frameLocator('iframe[title="mobile comparison"]').locator('[data-config-form-responsive-layout]')
+  await expect(mobileLayout).toBeVisible({ timeout: 20_000 })
   await compare.getByRole('button', { name: 'Copy layout', exact: true }).click()
-  await expect(compare.frameLocator('iframe[title="mobile comparison"]').locator('[data-config-form-responsive-layout]')).toHaveCSS('--mx-config-form-active-columns', '24')
+  await expect(mobileLayout).toHaveCSS('--mx-config-form-active-columns', '24', { timeout: 20_000 })
   await compare.locator('.el-dialog__headerbtn').click()
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.frameLocator('iframe[data-design-runtime-variant="canvas"]').locator('[data-field="reviewEmail"]')).toHaveCount(1)
@@ -215,7 +222,7 @@ test('Studio commands, editable data and experience state complete a review work
   await expect(designLayout).toHaveCSS('gap', '16px')
   await page.screenshot({ path: 'dist/studio-review/design.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.getByRole('tab', { name: 'Canvas', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Design editor', exact: true })).toBeVisible()
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   )
@@ -269,6 +276,7 @@ test('Studio restores searches and keeps command and Inspector navigation usable
   await page.getByRole('button', { name: 'Clear search', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Search layers', exact: true })).toBeFocused()
   await page.locator('[data-layer-id^="profile-name-"] .designer-layer-select').click()
+  await openProperties(page)
   const properties = page.locator('.mx-config-form-designer__properties')
   const guidance = properties.locator('[data-property-group="guidance"] button')
   await expect(guidance).toHaveAttribute('aria-expanded', 'false')
@@ -287,9 +295,9 @@ test('Studio restores searches and keeps command and Inspector navigation usable
 
   await properties.getByRole('textbox', { name: 'Field', exact: true }).fill('role')
   await properties.getByRole('textbox', { name: 'Field', exact: true }).press('Tab')
+  await runWorkspaceAction(page, 'Show design issues')
   const issues = page.locator('.studio-issues-dock')
   await expect(issues).toHaveAttribute('data-status', 'error')
-  await issues.locator('header button').click()
   await expect(issues).toContainText('Field name must be unique: role')
   await issues.getByRole('button', { name: 'Warnings 0', exact: true }).click()
   await expect(issues).toContainText('Other categories still have items to review.')
@@ -340,5 +348,5 @@ test('Projects guide the first visit and let search recover without losing the p
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations).toEqual([])
   await page.locator('[data-project-open]').click()
-  await expect(page.locator('.page-manager')).toBeVisible()
+  await openPageManagement(page)
 })

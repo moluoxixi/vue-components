@@ -208,8 +208,8 @@ function handleMenuVisibility(visible: boolean): void {
           </button>
         </WorkbenchCommandHint>
       </div>
-      <WorkbenchCommandHint v-if="designing" :label="inspectorHint">
-        <button type="button" class="topbar-icon topbar-extra" :aria-label="inspectorLabel" :aria-expanded="Boolean(props.inspectorOpen)" :aria-controls="props.inspectorPanelId" data-sidebar-trigger="properties" @click="emit('toggleInspector')">
+      <WorkbenchCommandHint v-if="designing" detached anchor-class="topbar-extra" :label="inspectorHint">
+        <button type="button" class="topbar-icon" :aria-label="inspectorLabel" :aria-expanded="Boolean(props.inspectorOpen)" :aria-controls="props.inspectorPanelId" data-sidebar-trigger="properties" @click="emit('toggleInspector')">
           <SlidersHorizontal :size="16" aria-hidden="true" />
         </button>
       </WorkbenchCommandHint>

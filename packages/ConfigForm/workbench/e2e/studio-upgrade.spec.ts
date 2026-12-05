@@ -435,8 +435,8 @@ test('reviews and applies an AI proposal as one undoable design edit with a test
   const notice = page.getByRole('status').filter({ hasText: 'Changes applied. Undo restores the previous design.' })
   await expect(notice).toBeVisible()
   const toast = (await notice.boundingBox())!
-  const dock = (await assistantPanel.boundingBox())!
-  expect(toast.y + toast.height).toBeLessThan(dock.y)
+  const input = (await composer.boundingBox())!
+  expect(toast.y + toast.height).toBeLessThan(input.y)
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(committed).not.toHaveCSS('width', '120px')
 })

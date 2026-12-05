@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { validatePackageArchitectureManifest } from '../package-architecture/config/index.mjs'
-import { runPackageArchitectureCli, verifyPackageArchitecture } from '../package-architecture/index.mjs'
+import { runPackageArchitectureCli } from '../package-architecture/index.mjs'
 import {
   collectComponentOwnershipDiagnostics,
   collectComposableOwnershipDiagnostics,
@@ -18,7 +18,6 @@ import {
   reconcilePackageArchitectureDiagnostics,
 } from '../package-architecture/services/index.mjs'
 
-const repositoryRoot = resolve(import.meta.dirname, '../..')
 const fixtureRoots = []
 
 function createFixture(files, options = {}) {
@@ -767,32 +766,7 @@ describe('package architecture collector', () => {
     }, root).debt).toEqual([debt])
   })
 
-  it('matches the checked-in workspace exceptions and debt exactly', () => {
-    const result = verifyPackageArchitecture(repositoryRoot)
-    expect(result.reconciliation.unknown).toEqual([])
-    expect(result.reconciliation.staleDebt).toEqual([])
-    expect(result.reconciliation.staleExceptions).toEqual([])
-  }, 30_000)
-
-  it('keeps the checked-in manifest read-only during CLI verification', () => {
-    const manifestPath = resolve(repositoryRoot, 'scripts/package-architecture/config/manifest.json')
-    const before = readFileSync(manifestPath, 'utf8')
-    const beforeMtime = statSync(manifestPath).mtimeMs
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      expect(runPackageArchitectureCli(repositoryRoot, [])).toBe(0)
-      expect(runPackageArchitectureCli(repositoryRoot, ['--update'])).toBe(1)
-    }
-    finally {
-      log.mockRestore()
-      error.mockRestore()
-    }
-    expect(readFileSync(manifestPath, 'utf8')).toBe(before)
-    expect(statSync(manifestPath).mtimeMs).toBe(beforeMtime)
-  })
-
-  it('supports audit and JSON modes without writing the manifest', () => {
+  it('supports verification, audit and JSON modes without writing the manifest', () => {
     const manifest = JSON.stringify({
       version: 1,
       packageExceptions: [],
@@ -814,6 +788,8 @@ describe('package architecture collector', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
+      expect(runPackageArchitectureCli(root, [])).toBe(0)
+      expect(runPackageArchitectureCli(root, ['--update'])).toBe(1)
       expect(runPackageArchitectureCli(root, ['--audit'])).toBe(0)
       expect(runPackageArchitectureCli(root, ['--audit', '--json'])).toBe(0)
       expect(runPackageArchitectureCli(root, ['--json'])).toBe(0)

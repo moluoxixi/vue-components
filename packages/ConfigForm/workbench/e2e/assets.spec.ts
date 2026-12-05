@@ -384,7 +384,7 @@ test('authors Dataset and Resource assets, then applies a project theme across D
   await expect(page.locator(experienceFrame)).toBeVisible()
   await expect.poll(() => runtimeThemeFontSize(page, experienceFrame), { timeout: 15_000 }).toBe('19px')
   await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
-  await expect(page.locator(experienceFrame)).toHaveCount(0)
+  await expect(page.locator(experienceFrame)).toBeHidden()
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => runtimeThemeFontSize(page, designFrame), { timeout: 15_000 }).toBe('')

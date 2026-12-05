@@ -2,7 +2,7 @@ import type { ComponentManifest } from '@moluoxixi/ai-doc-assistant'
 import type * as Server from '../src/server'
 import type { AssetDetails, AssetPage, AssistantEvent, ComponentPage, ExampleDraft, GraphData, ImportPreview, ProjectList, ProjectOverview, TransferInput } from '../src/shared'
 import { Buffer } from 'node:buffer'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -391,8 +391,11 @@ describe('component Intelligence workbench against packages/components', () => {
   }, 25_000)
 
   it('keeps the original knowledge basis when a component changes and applies project exclusions', async () => {
-    const target = mkdtempSync(join(root, 'work', 'ci-index-change-'))
+    const work = join(root, 'work')
+    const createdWork = mkdirSync(work, { recursive: true })
+    let target: string | undefined
     try {
+      target = mkdtempSync(join(work, 'ci-index-change-'))
       mkdirSync(join(target, 'node_modules'))
       symlinkSync(fileURLToPath(new URL('../node_modules/vue', import.meta.url)), join(target, 'node_modules/vue'), 'dir')
       writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'mutable-components', exports: { '.': { source: './index.ts', import: './dist/index.js' } }, dependencies: { vue: '^3.5.0' } }))
@@ -427,6 +430,11 @@ describe('component Intelligence workbench against packages/components', () => {
       expect(checked.asset.versions[1].validation.state).toBe('failed')
       expect(checked.asset.versions[1].basis?.fingerprint).toBe(updated.info?.extraction.fingerprint)
     }
-    finally { rmSync(target, { recursive: true, force: true }) }
-  }, 30_000)
+    finally {
+      if (target)
+        rmSync(target, { recursive: true, force: true })
+      if (createdWork && readdirSync(work).length === 0)
+        rmdirSync(work)
+    }
+  }, 90_000)
 })

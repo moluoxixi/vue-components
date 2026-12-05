@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { createProject, openAppearance, openWorkspaceResource, returnToProjects, runWorkspaceAction, setAppearance } from './helpers'
+import { createProject, openAppearance, openPageManagement, openProperties, openWorkspaceResource, returnToProjects, runWorkspaceAction, setAppearance } from './helpers'
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
@@ -162,7 +162,7 @@ for (const adapter of ['element', 'antd'] as const) {
     await expectNoAccessibilityViolations(page, `${adapter} mobile source workspace`)
     await expect(page.getByRole('navigation', { name: 'Designer navigation', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Design', exact: true }).click()
-    await expect(sourcePane).toHaveCount(0)
+    await expect(sourcePane).toBeHidden()
     await expect(page.locator('[data-workspace-panel="properties"]')).toBeVisible()
     await page.locator('[data-workspace-panel="properties"]').getByRole('button', { name: 'Close', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Design editor' })).toBeVisible()
@@ -186,14 +186,14 @@ for (const adapter of ['element', 'antd'] as const) {
     await createProject(page, adapter)
     const designSelector = 'iframe[data-design-runtime-variant="canvas"]'
     const previewSelector = 'iframe[data-preview-runtime-host]'
-    // Sample each workspace from a fresh Preview session after changing appearance.
+    // Sample both workspaces after each appearance change.
     const openPreview = async (): Promise<void> => {
       await page.getByRole('button', { name: 'Show preview' }).click()
       await expect(page.locator(previewSelector)).toBeVisible()
     }
     const closePreview = async (): Promise<void> => {
       await page.getByRole('button', { name: 'Hide preview', exact: true }).click()
-      await expect(page.locator('.preview-workspace')).toHaveCount(0)
+      await expect(page.getByRole('complementary', { name: 'Page preview' })).toBeHidden()
     }
     const fingerprint = async (): Promise<{ design: unknown, preview: unknown }> => {
       await openPreview()
@@ -226,6 +226,7 @@ test('keeps project management and its page workspace accessible', async ({ page
   await expectNoAccessibilityViolations(page, 'desktop project management')
 
   await projects.locator('[data-project-open]').first().click()
+  await openPageManagement(page)
   await expect(pages).toBeVisible()
   await expectNoAccessibilityViolations(page, 'desktop page management')
 
