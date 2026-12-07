@@ -3,8 +3,10 @@ import type { SourceText } from './project-files'
 import type { Analysis } from './vue-analyzer'
 import ts from 'typescript'
 import { schemaVersion, validateManifest } from '../schemas/manifest'
+import { isForwardingDiagnostic, projectForwardedAttrs } from './attrs-forwarding'
+import { isDocumentationDiagnostic } from './documentation'
 import { readProject } from './project'
-import { byName, digest, inventory, scopedSystem } from './project-files'
+import { byName, digest, documentationFile, inventory, scopedSystem } from './project-files'
 import { prepareVueProject } from './vue-project'
 
 export interface Snapshot {
@@ -12,7 +14,11 @@ export interface Snapshot {
   files: Record<string, string>
   watched: Record<string, string | null>
   scriptInputs: Record<string, string>
+  nativeAnalysis: Record<string, { description: string | null, types: string[], extraction: ComponentRecord['extraction'] }>
 }
+
+// Internal algorithm revision: invalidate both persisted indexes and asset evidence.
+export const analysisRevision = 6
 
 export class ProjectChangedDuringScan extends Error {}
 
@@ -60,18 +66,28 @@ function previousAnalysis(snapshot: Snapshot | undefined) {
   const definitions = new Map(snapshot.manifest.types.map(type => [type.id, type]))
   const diagnostics = new Map<string, Diagnostic[]>()
   for (const item of snapshot.manifest.diagnostics) {
-    if (item.componentId) {
+    if (item.componentId && !isForwardingDiagnostic(item) && !isDocumentationDiagnostic(item)) {
       const items = diagnostics.get(item.componentId) ?? []
       items.push(item)
       diagnostics.set(item.componentId, items)
     }
   }
   for (const component of snapshot.manifest.components) {
-    const { description, tags, typeParameters, props, events, slots, exposed, extraction } = component
+    const { tags, typeParameters, props, events, slots, exposed } = component
+    const native = snapshot.nativeAnalysis[component.id]
     byComponent.set(component.id, {
       name: component.nameSource === 'declaration' ? component.name : null,
-      body: { description, tags, typeParameters, props, events, slots, exposed, extraction },
-      types: component.types.map(type => definitions.get(type)!),
+      body: {
+        description: native.description,
+        tags,
+        typeParameters,
+        props: props.filter(prop => prop.origin !== 'forwarded'),
+        events: events.filter(event => event.origin !== 'forwarded'),
+        slots,
+        exposed,
+        extraction: native.extraction,
+      },
+      types: native.types.map(type => definitions.get(type)!),
       diagnostics: diagnostics.get(component.id) ?? [],
     })
   }
@@ -103,15 +119,18 @@ export function scan(root: string, boundary: string, prior: Snapshot | undefined
   const adapter = project.framework.name === 'vue' ? prepareVueProject(project, diagnostics, analyzedAt) : undefined
   const scriptInputs = adapter?.scripts ?? {}
   const previous = previousAnalysis(prior)
-  const affected = new Set(diff.modified)
+  const affected = new Set(diff.modified.filter(path => !documentationFile.test(path)))
   // A changed TS input can affect ambient declarations, barrel bindings, or untracked type imports.
-  const full = force || !prior || watchedChanged || diff.added.length > 0 || diff.removed.length > 0
-    || diff.modified.some(path => !scriptInputs[path] || scriptInputs[path] !== prior?.scriptInputs[path])
+  const full = force || !prior || watchedChanged
+    || diff.added.some(path => !documentationFile.test(path)) || diff.removed.some(path => !documentationFile.test(path))
+    || diff.modified.some(path => !documentationFile.test(path) && (!scriptInputs[path] || scriptInputs[path] !== prior?.scriptInputs[path]))
   if (!full)
     adapter?.expandAffected(affected)
 
   const types = new Map<string, TypeDefinition>()
   const components: ComponentRecord[] = []
+  const nativeAnalysis: Snapshot['nativeAnalysis'] = {}
+  diagnostics.push(...adapter?.documentation.diagnostics ?? [])
   let parsed = 0
   let reused = 0
   if (!adapter) {
@@ -136,12 +155,26 @@ export function scan(root: string, boundary: string, prior: Snapshot | undefined
       diagnostics.push(...analysis.diagnostics)
       for (const type of analysis.types)
         types.set(type.id, type)
+      nativeAnalysis[candidate.id] = { description: analysis.body.description, types: analysis.types.map(type => type.id), extraction: analysis.body.extraction }
 
-      const componentExamples = adapter!.examples.get(candidate.id) ?? []
+      const componentExamples = [...adapter!.examples.get(candidate.id) ?? [], ...adapter!.documentation.examples.get(candidate.id) ?? []]
+      const documented = adapter!.documentation.descriptions.get(candidate.id)
+      const description = analysis.body.description ?? documented?.text ?? null
+      if (analysis.body.description === null && documented) {
+        diagnostics.push({
+          code: 'DESCRIPTION_FROM_DOCUMENTATION',
+          severity: 'info',
+          message: 'Component description is sourced from its confirmed public documentation entry.',
+          componentId: candidate.id,
+          source: documented.source,
+        })
+      }
       const extraction = { ...analysis.body.extraction }
       const missing = new Set<ComponentRecord['extraction']['missing'][number]>(
-        extraction.missing.filter(item => item !== 'examples' && item !== 'exports'),
+        extraction.missing.filter(item => item !== 'description' && item !== 'examples' && item !== 'exports'),
       )
+      if (!description)
+        missing.add('description')
       if (!componentExamples.length)
         missing.add('examples')
       if (candidate.visibility === 'unknown')
@@ -153,6 +186,7 @@ export function scan(root: string, boundary: string, prior: Snapshot | undefined
       const named = candidate.exportName !== 'default' ? candidate.exportName : publicName
       components.push({
         ...analysis.body,
+        description,
         extraction,
         id: candidate.id,
         name: analysis.name ?? candidate.name ?? named ?? adapter!.fallbackName(candidate),
@@ -175,6 +209,8 @@ export function scan(root: string, boundary: string, prior: Snapshot | undefined
     adapter?.dispose()
   }
 
+  projectForwardedAttrs(components, types, diagnostics, adapter?.conditionalExamples ?? new Set(), adapter?.attrsForwarding)
+
   progress?.({ phase: 'verification' })
   const verification = scopedSystem(root, boundary, new Map(), excluded)
   const watched = Object.fromEntries([
@@ -188,7 +224,7 @@ export function scan(root: string, boundary: string, prior: Snapshot | undefined
     throw new ProjectChangedDuringScan('Project files changed during analysis. Refresh after the current writes finish.')
   }
 
-  const fingerprint = digest(JSON.stringify([schemaVersion, ts.version, current, watched]))
+  const fingerprint = digest(JSON.stringify([schemaVersion, analysisRevision, ts.version, current, watched]))
   const manifest = validateManifest({
     schemaVersion,
     scope: { kind: 'project' },
@@ -201,7 +237,7 @@ export function scan(root: string, boundary: string, prior: Snapshot | undefined
     extraction: { analyzedAt, fingerprint, typescriptVersion: ts.version },
   })
   return {
-    snapshot: { manifest, files: current, watched, scriptInputs },
+    snapshot: { manifest, files: current, watched, scriptInputs, nativeAnalysis },
     changes: {
       ...diff,
       mode: prior && !force ? 'incremental' : 'full',

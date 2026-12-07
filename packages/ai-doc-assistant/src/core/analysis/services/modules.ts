@@ -96,7 +96,7 @@ export function exampleKind(path: string) {
   return 'usage' as const
 }
 
-function readModule(file: string, source: SourceText): Module {
+export function readModule(file: string, source: SourceText): Module {
   const module: Module = {
     file,
     units: [],

@@ -86,6 +86,65 @@ it('official MCP client queries the real component library over stdio and refres
   const definition = await call(client, 'get_type_definition', { ...args, type: 'HeadlessCopyTextDefaultScope' })
   assert.equal(definition.type.source.path, 'src/HeadlessCopyText/types/slots.ts')
 
+  // Incomplete knowledge and recovered forwarded APIs must survive the real MCP transport.
+  const popoverArgs = { project, component: 'PopoverTableSelect' }
+  const popover = await call(client, 'get_component_props', popoverArgs)
+  assert.equal(popover.extraction.status, 'partial')
+  assert.ok(popover.extraction.missing.includes('types'))
+  assert.ok(popover.diagnostics.some(item => item.code === 'TYPE_STRUCTURE_LIMIT'))
+  const columns = popover.items.find(prop => prop.name === 'columns')
+  assert.equal(columns?.origin, 'forwarded')
+  assert.ok(columns.source.some(source => source.path === 'src/PopoverTableSelect/components/index.vue'))
+  assert.ok(columns.source.some(source => source.path === 'src/PopoverTableSelect/types/props.ts'))
+  assert.equal(popover.items.find(prop => prop.name === 'virtualRef').required, false)
+  const scopedPopover = validateManifest(await call(client, 'get_manifest', popoverArgs))
+  assert.deepEqual(scopedPopover.components[0].props, popover.items)
+  assert.deepEqual(scopedPopover.components[0].extraction, popover.extraction)
+  assert.deepEqual(scopedPopover.diagnostics, popover.diagnostics)
+  const dynamicSlots = await call(client, 'get_type_definition', { ...popoverArgs, type: 'PopoverTableSelectSlots' })
+  assert.ok(dynamicSlots.type.references.some(reference => reference.name === 'PopoverTableSelectSlotScope'))
+  assert.ok(dynamicSlots.referencedTypes.some(type => type.name === 'PopoverTableSelectSlotScope'))
+  for (const name of ['ConfigTable', 'HeadlessTable', 'PopoverTableSelect', 'PopoverTableSelectBase']) {
+    const section = await call(client, 'get_component_slots', { project, component: name })
+    const indexed = section.items.find(slot => slot.dynamic)
+    assert.ok(indexed, `${name} must retain its declared dynamic slots`)
+    assert.ok(indexed.parameters.length > 0)
+    assert.ok(indexed.source.length > 0)
+    if (name === 'HeadlessTable') {
+      // This escape hatch is explicitly authored as any; do not invent a tighter scope.
+      assert.equal(indexed.type.shape.kind, 'any')
+      const authored = await call(client, 'get_type_definition', { project, component: name, type: 'HeadlessTableSlots' })
+      assert.match(authored.type.raw, /Record<string,\s*\(\(scope: any\)/)
+    }
+    else {
+      assert.ok(indexed.parameters.some(parameter => parameter.type.references.some(reference => reference.kind === 'project')))
+    }
+  }
+
+  const remoteSearch = await call(client, 'search_components', { project, query: '远程' })
+  for (const name of ['RequestCascader', 'RequestSelectV2', 'RequestTreeSelect']) {
+    assert.ok(remoteSearch.items.some(item => item.name === name), `${name} must be discoverable by its documented purpose`)
+    const requestArgs = { project, component: name }
+    const request = await call(client, 'get_component', requestArgs)
+    assert.match(request.component.description, /远程/)
+    assert.equal(request.component.extraction.status, 'partial')
+    assert.ok(request.component.extraction.missing.includes('props'))
+    assert.ok(request.component.extraction.missing.includes('events'))
+    assert.ok(request.diagnostics.some(item => item.code === 'ATTRS_FORWARDING_EXTERNAL_TARGET'))
+    const records = await call(client, 'list_component_examples', requestArgs)
+    const demo = records.items.find(item => item.kind === 'demo' && item.source.path === `src/${name}/docs/index.md`)
+    assert.ok(demo, `${name} must expose its existing Markdown demo`)
+    const { example: documentation } = await call(client, 'get_component_example', { ...requestArgs, exampleId: demo.id })
+    assert.match(documentation.code, /<script setup/)
+    assert.match(documentation.code, /placeholder=/)
+    const markdown = readFileSync(join(root, project, documentation.source.path), 'utf8')
+    assert.equal(documentation.code, markdown.slice(documentation.source.start.offset, documentation.source.end.offset))
+  }
+  const unknownExport = await call(client, 'get_analysis_diagnostics', { project, component: 'ColumnSettings' })
+  assert.ok(unknownExport.items.some(item => item.code === 'EXPORT_SOURCE_NOT_FOUND' && item.source.path === 'package.json'))
+  const knownExport = await call(client, 'get_analysis_diagnostics', args)
+  assert.ok(!knownExport.items.some(item => item.code === 'EXPORT_SOURCE_NOT_FOUND'))
+
   const examples = await call(client, 'list_component_examples', args)
   const usage = examples.items.find(item => item.kind === 'test')
   const { example } = await call(client, 'get_component_example', { ...args, exampleId: usage.id })

@@ -94,6 +94,7 @@ export default defineConfig({
         '@vue/repl',
         /^@vue\/repl\//,
         '@vue/compiler-sfc',
+        '@moluoxixi/ai-doc-assistant/documentation',
         'nprogress',
         'markdown-it-container',
         'eslint',

@@ -50,6 +50,8 @@ function vueDeclarations(candidate: Candidate, source: SourceText) {
   const required = new Map<string, boolean>()
   let describe: string | null = null
   let exposeCall: SourceRange | undefined
+  let slotsCall: SourceRange | undefined
+  let slotsOption: SourceRange | undefined
   let name: string | null = null
   let hasDynamicExpose = false
 
@@ -111,6 +113,8 @@ function vueDeclarations(candidate: Candidate, source: SourceText) {
         }
         if (call === 'defineProps')
           runtimeProps(unit, node.arguments[0])
+        if (call === 'defineSlots')
+          slotsCall = nodeRange(unit, node)
         if (call === 'withDefaults' && node.arguments[1] && ts.isObjectLiteralExpression(node.arguments[1])) {
           for (const prop of node.arguments[1].properties) {
             const name = propertyName(prop.name)
@@ -168,6 +172,9 @@ function vueDeclarations(candidate: Candidate, source: SourceText) {
       if (runtime && ts.isPropertyAssignment(runtime))
         runtimeProps(unit, unwrap(runtime.initializer))
       const emits = objectProperty(literal, 'emits')
+      const declaredSlots = objectProperty(literal, 'slots')
+      if (declaredSlots)
+        slotsOption = nodeRange(unit, declaredSlots)
       if (emits && ts.isPropertyAssignment(emits)) {
         const declaration = unwrap(emits.initializer)
         if (ts.isObjectLiteralExpression(declaration)) {
@@ -259,7 +266,7 @@ function vueDeclarations(candidate: Candidate, source: SourceText) {
     }
     template.ast.children.forEach(visit)
   }
-  return { name, describe, exposeNames, exposeCall, tags: Array.from(tags).filter(Boolean).sort(), hasDynamicExpose, props, events, slots, defaults, required }
+  return { name, describe, exposeNames, exposeCall, slotsCall, slotsOption, tags: Array.from(tags).filter(Boolean).sort(), hasDynamicExpose, props, events, slots, defaults, required }
 }
 
 function memberSource(project: Project, declarations: Declaration[]) {
@@ -395,6 +402,8 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
       const tsChecker = program.getTypeChecker()
       const types = createTypeGraph(tsChecker, project.host)
       const authoredEvents = new Map<string, { source: SourceRange, description: string | null }[]>()
+      let authoredSlots: ts.Type | undefined
+      let optionsSlots: ts.Type | undefined
       const sourceFile = program.getSourceFile(file)
       const module = sourceFile && tsChecker.getSymbolAtLocation(sourceFile)
       const exported = module && tsChecker.getExportsOfModule(module).find(symbol => symbol.name === candidate.exportName)
@@ -404,7 +413,7 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
         ? tsChecker.getTypeOfSymbol(signature.parameters[0])
         : undefined
       let compiledExpose: ts.Type | undefined
-      if (sourceFile && candidate.format === 'sfc') {
+      if (sourceFile) {
         function eventDeclaration(name: string, node: ts.Node, description: string | null) {
           const source = types.location(node)
           if (!source)
@@ -414,10 +423,12 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
           authoredEvents.set(name, entries)
         }
         walk(sourceFile, (node) => {
-          if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+          if (candidate.format === 'sfc' && ts.isCallExpression(node) && ts.isIdentifier(node.expression)
             && ['defineProps', 'defineEmits', 'defineSlots', 'defineExpose', 'defineModel'].includes(node.expression.text)) {
             node.typeArguments?.forEach(types.captureAnnotation)
             const annotation = node.typeArguments?.[0]
+            if (annotation && node.expression.text === 'defineSlots')
+              authoredSlots = tsChecker.getTypeAtLocation(annotation)
             if (annotation && node.expression.text === 'defineEmits') {
               const emissions = tsChecker.getTypeAtLocation(annotation)
               for (const symbol of emissions.getProperties()) {
@@ -436,6 +447,19 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
                     eventDeclaration(name.value, declaration, ts.displayPartsToString(signature.getDocumentationComment(tsChecker)) || null)
                 }
               }
+            }
+          }
+          if (details.slotsOption && ts.isPropertyAssignment(node) && propertyName(node.name) === 'slots') {
+            const source = types.location(node)
+            if (source?.path === details.slotsOption.path && source.start.offset === details.slotsOption.start.offset) {
+              const option = tsChecker.getTypeAtLocation(node.initializer)
+              const wrapper = option.getProperties().find(symbol => symbol.declarations?.some(declaration =>
+                ts.isPropertySignature(declaration) && ts.isComputedPropertyName(declaration.name)
+                && ts.isIdentifier(declaration.name.expression) && declaration.name.expression.text === 'SlotSymbol'
+                && /[\\/]@vue[\\/]runtime-core[\\/]/.test(declaration.getSourceFile().fileName),
+              ))
+              if (wrapper)
+                optionsSlots = tsChecker.getNonNullableType(tsChecker.getTypeOfSymbol(wrapper))
             }
           }
           // Volar gives the expose argument its own type before combining it with public instance members.
@@ -530,18 +554,65 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
         const projected = member(slot, type, slot.declarations.length ? undefined : authored?.source)
         return { ...projected, description: projected.description ?? authored?.description ?? null, parameters, dynamic: false }
       })
-      for (const index of slotType ? tsChecker.getIndexInfosOfType(slotType) : []) {
-        const call = tsChecker.getNonNullableType(index.type).getCallSignatures()[0]
-        const source = index.declaration && types.location(index.declaration)
-        if (!call || !source)
+      function unionUses(alternatives: TypeUse[]): TypeUse {
+        const unique = Array.from(new Map(alternatives.map(type => [JSON.stringify(type), type])).values())
+        if (unique.length === 1)
+          return unique[0]
+        return {
+          raw: null,
+          shape: { kind: 'union', text: unique.map(type => `(${type.shape.text})`).join(' | '), members: unique.map(type => type.shape) },
+          references: Array.from(new Map(unique.flatMap(type => type.references).map(ref => [ref.id ?? `${ref.kind}:${ref.source?.path}:${ref.name}`, ref])).values()),
+        }
+      }
+
+      // Volar intersects public slots with InternalSlots. That synthetic index can
+      // lose its declaration and put Vue's (...args: any[]) signature first. Use
+      // the already-resolved defineSlots annotation to retain authored scopes.
+      // InternalSlots supplies a generic string index even to components with no
+      // dynamic slot declaration. Only an authored contract may establish one.
+      const dynamicSlots = authoredSlots ?? optionsSlots
+      for (const index of dynamicSlots ? tsChecker.getIndexInfosOfType(dynamicSlots) : []) {
+        const mapped = index.declaration && types.location(index.declaration)
+        const source = mapped && !/\/node_modules\/@vue\/(?:runtime-core|runtime-dom)\//.test(mapped.path)
+          ? mapped
+          : authoredSlots ? details.slotsCall : undefined
+        if (!source) {
+          missing.add('slots')
           continue
-        const parameters = types.signatureParameters(call)
+        }
+        const value = tsChecker.getNonNullableType(index.type)
+        const alternatives = (value.isUnion() ? value.types : [value]).map(type => type.getCallSignatures())
+        if (alternatives.some(signatures => !signatures.length))
+          missing.add('slots')
+        const calls = alternatives.flat()
+        const signatures = calls.map(call => types.signatureParameters(call))
+        let parameters: Bodies['slots'][number]['parameters'] = []
+        let scope = types.use(undefined)
+        if (signatures.length) {
+          scope = unionUses(signatures.map(parameters => parameters[0]?.type ?? fallbackType('void')))
+          const first = signatures[0]
+          if (signatures.every(signature => signature.length === first.length
+            && signature.every((parameter, index) => parameter.rest === first[index].rest))) {
+            parameters = first.map((parameter, index) => ({
+              ...parameter,
+              name: signatures.every(signature => signature[index].name === parameter.name) ? parameter.name : null,
+              optional: signatures.some(signature => signature[index].optional),
+              type: unionUses(signatures.map(signature => signature[index].type)),
+            }))
+          }
+          else {
+            missing.add('slots')
+          }
+        }
+        else {
+          missing.add('slots')
+        }
         slots.push({
           name: `[${tsChecker.typeToString(index.keyType)}]`,
           description: null,
           dynamic: true,
           parameters,
-          type: parameters[0]?.type ?? fallbackType('void'),
+          type: scope,
           source: [source],
           origin: source.path === candidate.source.path ? 'direct' : 'inherited',
         })
@@ -562,7 +633,7 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
           missing.add('slots')
       }
       if (missing.has('slots'))
-        report('SLOT_SCOPE_INCOMPLETE', 'Some slot declarations had no confirmed parameter type.')
+        report('SLOT_SCOPE_INCOMPLETE', 'Some slot declarations had no confirmed parameter signature or exact source evidence.')
 
       const provenExpose = compiledExpose && !(compiledExpose.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))
       const confirmed = new Set([...details.exposeNames.keys(), ...provenExpose ? compiledExpose!.getProperties().map(item => item.name) : []])
