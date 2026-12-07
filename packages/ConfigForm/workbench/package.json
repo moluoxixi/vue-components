@@ -7,6 +7,8 @@
     "dev": "vite",
     "test": "vitest run --config vitest.config.ts",
     "test:e2e": "playwright test --config playwright.config.ts",
+    "bench:storage": "node scripts/bench-storage.mjs",
+    "bench:storage:limits": "node scripts/bench-storage-limits.mjs",
     "typecheck": "vue-tsc -p tsconfig.app.json --noEmit",
     "verify:templates": "vitest run --config vitest.integration.config.ts",
     "generate:catalogs": "node scripts/generate-studio-catalogs.mjs"

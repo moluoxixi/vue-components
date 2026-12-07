@@ -5,19 +5,16 @@ import type {
   WorkspaceStorageErrorCode,
 } from '@moluoxixi/config-form-model'
 import type { HttpProjectRepository, RepositoryMethod, WorkspaceChange } from '../types'
-import { ProjectRepositoryError, WorkspaceStorageError } from '@moluoxixi/config-form-model'
+import { encodeWorkspaceBytes as bytesToBase64, decodeWorkspaceBytes, ProjectRepositoryError, WorkspaceStorageError } from '@moluoxixi/config-form-model'
 import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER } from '../constants'
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let offset = 0; offset < bytes.length; offset += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
-  return btoa(binary)
-}
 function base64ToBytes(value: string): Uint8Array {
-  if (typeof value !== 'string' || !/^(?:[A-Z0-9+/]{4})*(?:[A-Z0-9+/]{2}==|[A-Z0-9+/]{3}=)?$/i.test(value))
-    throw new TypeError('Resource bytes must be canonical base64.')
-  return Uint8Array.from(atob(value), char => char.charCodeAt(0))
+  try {
+    return decodeWorkspaceBytes(value)
+  }
+  catch (cause) {
+    throw new TypeError('Resource bytes must be canonical base64.', { cause })
+  }
 }
 /** Encode only repository byte fields, leaving user JSON values untouched. */
 export function mapRepositoryArguments(method: RepositoryMethod, args: unknown[], direction: 'encode' | 'decode'): unknown[] {

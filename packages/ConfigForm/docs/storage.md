@@ -69,3 +69,57 @@ pnpm -C packages/ConfigForm/workbench typecheck
 ```
 
 适配器契约对 IndexedDB 与实际 SQLite HTTP 服务运行相同用例。覆盖项目历史、页面回读、资源摘要、模板、会话、偏好、批量失败及分页。另有双向迁移、冲突拒绝、损坏归档、数据库断线和事务回滚用例。
+
+## 容量与性能基准
+
+容量夹具与上述契约测试共用项目、版本、会话、附件和恢复草稿的创建与回读逻辑。性能基准通过真实 Chromium IndexedDB 和独立 Node 进程中的真实 SQLite HTTP 服务执行，不使用 `fake-indexeddb` 计分。每轮使用 `launchPersistentContext` 和独立持久用户目录启动新的 Chromium 进程，并新建隔离的 SQLite 工作区；完整关闭浏览器后再关闭临时服务并清理目录。浏览器启动与清理不计入操作时长，只有 Node 后端进程跨轮复用，因此不能将其解释成同一页面持续运行的热状态测试，也不代表操作系统文件缓存已清空。
+
+Chromium 用户目录和 SQLite 工作区默认均位于 `workbench/node_modules/.cache/storage-benchmark-*`，不使用 `os.tmpdir()`；可用 `--storage-root /绝对路径` 指定父目录，runner 只使用并清理新建的独立子目录。结果记录 `statfs` 与 `df -PT` 文件系统信息，Linux 检测到 tmpfs 就拒绝运行磁盘性能矩阵。应以实测的文件系统字段确认两类存储的位置。
+
+正式矩阵前必须通过计时外的持久化探针：写入含 4 MiB 资源、会话、附件和恢复草稿的小工作区，完整校验后关闭整个浏览器；确认用户目录存在非空 IndexedDB 文件，再以同一目录和 origin 启动新浏览器，完整回读并核对归档 checksum。`persistenceProbe` 保存落盘与跨重启证据；探针失败就不进入性能矩阵，成功后删除探针目录。该探针只证明这次环境里的持久化路径，不提供性能分位数。
+
+| 档位     | 项目 | 当前页面 | 初始版本 | AI 会话 | 对话轮数 | AI 附件 | 归档资源原始字节 |
+| -------- | ---: | -------: | -------: | ------: | -------: | ------: | ---------------: |
+| smoke    |    4 |       12 |       12 |       8 |       32 |      16 |     0.140625 MiB |
+| projects |   50 |      500 |      300 |     150 |    1,500 |     300 |        5.625 MiB |
+| media    |    8 |       32 |       24 |      16 |       96 |      32 |      71.0625 MiB |
+| chat     |   20 |       60 |       60 |     200 |   10,000 |     800 |     0.484375 MiB |
+
+版本数量包括创建时的版本，单次增量保存另增加一个版本。每个资源的内容不同，避免数据库内容去重使测试失真；媒体档包含 2 MiB 原图及其历史缩略图。AI 附件独立统计，聊天档另含 25 MiB 附件正文。现有归档统计的 `messages` 实际表示对话轮数，`bytes` 不包含 AI 附件文本。最终条目数和 UTF-8 JSON 大小以实测 JSON 为准。
+
+```sh
+# 仓库根目录：安装已有依赖及真实浏览器
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm --filter @moluoxixi/indexed-db --filter @moluoxixi/zod3-to-rule --filter @moluoxixi/ai-chat build
+
+# 先验证数据契约与大资源编解码
+pnpm -C packages/ConfigForm/workbench test tests/storage-contract.test.ts tests/storage-archive-boundary.test.ts
+
+# 默认每档预热 1 次、记录 20 次；每一步保留原始样本及失败信息
+pnpm -C packages/ConfigForm/workbench bench:storage --profiles smoke,projects,media,chat --samples 20 --warmup 1 --output ./dist/storage-benchmark.json
+
+# 独立容量边界，开销较大，不混入常规性能测量
+CONFIG_FORM_STORAGE_BOUNDARIES=1 pnpm -C packages/ConfigForm/workbench test tests/storage-archive-boundary.test.ts
+pnpm -C packages/ConfigForm/workbench bench:storage:limits --out ./dist/storage-boundaries.json
+```
+
+已有 Chromium 可用 `--chromium /absolute/path/to/chromium` 指定。短诊断可用 `--samples 1 --warmup 0`，这种结果不能作为稳定 P95。详细参数见 [基准说明](../workbench/bench/storage/README.md)。
+
+指标口径：
+
+- `save` 为整个夹具的批量建立，包含确定性测试数据构造和预期 SHA-256 计算；`save-edit` 也包含单个新版本的文档构建、预期 SHA-256 计算及提交，不能直接视为纯存储调用耗时。
+- 单次真实 `projects.create` / `projects.commit` 的耗时保存在 `fixtures[].data.projectWrites`；文档、输入、资源字节和预期摘要的构建均在这层计时之外，数据库模式仍包含编解码、HTTP 往返与服务端处理。只有调用成功且完整来源验证成功后才输出该数组，来源验证失败时不输出。可排除预热后按 fixture 的 `mode`、写入的 `kind`（create/commit）、`stage`（populate/edit）离线汇总 P50/P95，不与批量建立时长混合，也不把一轮内的多次项目写入当成多轮完整迁移样本。
+- `read` 回读所有项目、全部历史版本、资源、会话、附件、模板和草稿；测试用的摘要核对与逐项比较放在计时之外。每个项目版本首次构建时缓存覆盖全部可枚举字段的规范化 SHA-256，回读后重新计算实际文档摘要核对；规范化只消除对象键顺序差异，保留数组顺序、长度、空位、`undefined` 和原始字符串。资源仍逐字节检查，其余记录核对完整内容；夹具长期只保留文档摘要及少量标识、资源元数据，不长期保留所有完整文档副本。
+- `backup` 包含导出及 `JSON.stringify`，不包含用户保存文件到磁盘的时间。`restore` 包含 `JSON.parse`、界面入口验证、预检与提交，保留现有重复校验，不包含文件选择、`file.text()` 和编辑器草稿刷新。
+- 双向迁移包含初次导出、预检、来源复核、事务导入和目标回读校验；计时后另外核对所有历史、完整资源字节、会话附件及目标独有记录。
+- `stages` 既有嵌套也有并行等待。`prepare` 使用 `Promise.all` 同时执行来源验证和目标导出，`target.exportArchive` 的壁钟时长可能包含来源验证占用主线程造成的排队，不能视作纯目标 I/O 耗时；各阶段时长也不能简单相加。
+- P50/P95 使用最近秩法，只纳入完成且通过完整性核对的样本；失败、跳过、未验证和预热均保留。少于 20 个成功样本时只作为描述性分位数。
+- 主线程阻塞来自真实浏览器 `longtask` 和定时器延迟，不等同于 Lighthouse 的 TBT。服务端事件循环延迟另报。
+- RSS 由独立控制进程采样，峰值是观察到的下界；浏览器/服务端堆采样可能漏过同步任务内的分配峰值。进程生命周期 RSS 高水位与单次操作观测峰值分开记录，不能混作精确堆峰值。
+
+### 容量边界的含义
+
+128 MiB 是浏览器选择的 JSON 备份文件大小限制，也是服务端 `/storage` **整个请求体**的限制。归档外还有 `action`、`expectedTarget` 等封装，恰好 128 MiB 的归档文件发到数据库时可能超过请求上限。二进制经过 Base64 后通常膨胀约三分之一，原始资源预算还需扣除项目、历史、会话、附件和封装。导出本身没有同样的文件大小上限，因此可导出不代表当前入口一定能恢复。
+
+普通 `/repository` 请求另限 24 MiB，归档验证另限 150,000 条记录。边界脚本分别检查 128 MiB 请求体及归档本体、24 MiB 请求体的前一字节/恰好/后一字节；24 MiB 用例使用带人工填充的只读请求，只证明传输限制。记录数边界检查 149,999、150,000 和 150,001 条。所有超限导入均核对目标没有发生写入；这些是功能边界探测，不能用单次耗时推算 P95。
