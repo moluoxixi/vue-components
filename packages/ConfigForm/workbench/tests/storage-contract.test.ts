@@ -1,14 +1,13 @@
 // @vitest-environment node
-import type { StorageAdapter, WorkspaceStorageMode } from '../src/storage'
+import type { WorkspaceStorageMode } from '../src/storage'
 import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { countWorkspaceArchive, sha256ContentHash } from '@moluoxixi/config-form-model'
-import { createStudioNode, createStudioProject } from '@moluoxixi/config-form-studio'
+import { countWorkspaceArchive } from '@moluoxixi/config-form-model'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startLocalWorkspace } from '../../local/src/services/server'
-import { copyTemplate, createBlankTemplate } from '../src/project'
 import { DatabaseStorageAdapter, executeWorkspaceTransfer, LocalStorageAdapter, prepareWorkspaceTransfer } from '../src/storage'
+import { capacityProfiles, chat, populate, populateCapacity, readCapacity, updateTitle } from './helpers/storage-capacity-fixture'
 import 'fake-indexeddb/auto'
 
 const cleanups: Array<() => void | Promise<void>> = []
@@ -40,56 +39,23 @@ async function fixture(mode: WorkspaceStorageMode, endpoint?: string) {
   return { adapter: await open(), reopen: open }
 }
 
-function chat(text: string) {
-  const reference = { id: 'title-reference', label: 'Intake title', target: { surfaceId: 'home', nodeId: 'title' } }
-  return {
-    activeId: 'session',
-    sessions: [{
-      id: 'session',
-      created: 1,
-      draft: {
-        text: 'next',
-        attachments: [{ id: 'brief', name: 'brief.txt', mediaType: 'text/plain', data: 'Title should describe the intake form.' }],
-        references: [reference],
-        annotations: [{ ...reference, id: 'check-title', text: 'Check this heading.' }],
-      },
-      pending: [{ id: 'next-turn', transcript: 'Check the updated title.' }],
-      turns: [{
-        id: 'turn',
-        state: 'done',
-        prompt: 'Review the page',
-        reply: text,
-        tools: [{ id: 'read', name: 'Read page', status: 'done', output: { title: 'Intake page' } }],
-        tasks: [{ id: 'review', label: 'Review selected title', status: 'done' }],
-      }],
-    }],
-  }
-}
-
-async function populate(adapter: StorageAdapter) {
-  const document = createStudioProject({ id: 'intake', name: 'Intake', preset: 'studio' })
-  const node = createStudioNode({ id: 'title', component: 'native.title', preset: 'studio', props: { text: 'Intake page' } })
-  Object.assign(document.surfacesById.home!.graph.nodesById, node.nodesById)
-  document.surfacesById.home!.graph.root.push(...node.root)
-  const bytes = new Uint8Array([99, 111, 112, 121])
-  const contentHash = await sha256ContentHash(bytes)
-  document.resources.cover = { id: 'cover', name: 'Cover', fileName: 'cover.bin', mediaType: 'application/octet-stream', kind: 'embedded', contentHash, byteLength: bytes.length }
-  await adapter.projects.create({ document, embeddedContents: [{ resourceId: 'cover', contentHash, bytes }] })
-  const template = copyTemplate(createBlankTemplate('studio', 'page'), 'Reusable intake')
-  const { providerId: _, ...seed } = template
-  await adapter.records.write('templates', [{ key: template.manifest.id, value: seed }])
-  await adapter.records.write('conversations', [{ key: document.id, value: chat('Page reviewed') }])
-  await adapter.records.write('preferences', [{ key: 'appearance', value: { theme: 'light' } }])
-  return { document, bytes, contentHash, template }
-}
-
-function updateTitle(document: Awaited<ReturnType<typeof populate>>['document'], text: string) {
-  const edited = structuredClone(document)
-  edited.surfacesById.home!.graph.nodesById.title!.props.text = text
-  return edited
-}
-
 describe.each(['local', 'database'] as const)('%s storage contract', (mode) => {
+  it('persists and reads a four MiB resource through the public adapter', async () => {
+    const { adapter, reopen } = await fixture(mode)
+    const data = await populateCapacity(adapter, {
+      ...capacityProfiles.smoke!,
+      name: 'large-resource',
+      projects: 1,
+      pagesPerProject: 1,
+      versionsPerProject: 1,
+      resourcesPerProject: 1,
+      resourceBytes: 4 * 1024 * 1024,
+      draftProjects: 0,
+    })
+    adapter.close()
+    await readCapacity(await reopen(), data)
+  }, 30_000)
+
   it('persists and queries projects, pages, resources, templates, chat and preferences', async () => {
     const { adapter, reopen } = await fixture(mode)
     const { document, bytes, contentHash, template } = await populate(adapter)
@@ -184,3 +150,83 @@ it('rolls back a database transfer when the resource directory cannot be written
   expect((await database.exportArchive()).checksum).toBe(target.checksum)
   expect((await local.exportArchive()).checksum).toBe(source.checksum)
 })
+
+it('preserves many projects, all historic bytes, chats, attachments and drafts in both migration directions', async () => {
+  const { adapter: local, reopen } = await fixture('local')
+  const { adapter: database } = await fixture('database')
+  const data = await populateCapacity(local, {
+    ...capacityProfiles.smoke!,
+    name: 'contract-capacity',
+    projects: 6,
+    pagesPerProject: 5,
+    versionsPerProject: 4,
+    nodesPerPage: 6,
+    resourceBytes: 64 * 1024,
+    sessionsPerProject: 3,
+    turnsPerSession: 8,
+    attachmentsPerSession: 2,
+    attachmentBytes: 2048,
+    draftProjects: 2,
+  })
+  const original = await local.exportArchive()
+  expect(countWorkspaceArchive(original)).toEqual(data.expectedCounts)
+  expect(data.attachments).toBe(72)
+  await database.records.write('preferences', [{ key: 'target-only', value: 'Keep me across both directions' }])
+  await executeWorkspaceTransfer(await prepareWorkspaceTransfer(original, database), database, { source: local })
+  await readCapacity(database, data)
+  expect((await local.exportArchive()).checksum).toBe(original.checksum)
+  expect(await database.records.get('preferences', 'target-only')).toBe('Keep me across both directions')
+  const copied = await database.exportArchive()
+  expect(countWorkspaceArchive(copied)).toEqual({ ...data.expectedCounts, preferences: 2 })
+
+  await executeWorkspaceTransfer(await prepareWorkspaceTransfer(copied, local), local, { source: database })
+  expect((await local.exportArchive()).checksum).toBe(copied.checksum)
+  expect((await database.exportArchive()).checksum).toBe(copied.checksum)
+  local.close()
+  const reopened = await reopen()
+  await readCapacity(reopened, data)
+  expect(await reopened.records.get('preferences', 'target-only')).toBe('Keep me across both directions')
+}, 60_000)
+
+it('rejects stale multi-project plans on either side and rejects corruption without any partial import', async () => {
+  const { adapter: local } = await fixture('local')
+  const { adapter: database } = await fixture('database')
+  await populateCapacity(local, { ...capacityProfiles.smoke!, name: 'contract-conflicts' })
+  const original = await local.exportArchive()
+  const before = await database.exportArchive()
+  const staleSource = await prepareWorkspaceTransfer(original, database)
+  await local.records.write('preferences', [{ key: 'concurrent-source-edit', value: 'source changed after planning' }])
+  await expect(executeWorkspaceTransfer(staleSource, database, { source: local })).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+  expect((await database.exportArchive()).checksum).toBe(before.checksum)
+  const changedSource = await local.exportArchive()
+
+  const staleTarget = await prepareWorkspaceTransfer(changedSource, database)
+  await database.records.write('preferences', [{ key: 'concurrent-target-edit', value: 'target changed after planning' }])
+  const changedTarget = await database.exportArchive()
+  await expect(executeWorkspaceTransfer(staleTarget, database, { source: local })).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+  expect((await database.exportArchive()).checksum).toBe(changedTarget.checksum)
+
+  const corrupted = structuredClone(changedSource)
+  const binary = corrupted.records.find(entry => entry.binary)!
+  binary.binary = `${binary.binary![0] === 'A' ? 'B' : 'A'}${binary.binary!.slice(1)}`
+  await expect(database.importArchive(corrupted, { expectedTarget: changedTarget.checksum })).rejects.toMatchObject({ code: 'STORAGE_CORRUPT' })
+  expect((await database.exportArchive()).checksum).toBe(changedTarget.checksum)
+  expect((await local.exportArchive()).checksum).toBe(changedSource.checksum)
+}, 30_000)
+
+it('rolls back all projects in a capacity transfer when the resource directory is unavailable', async () => {
+  const { directory, service } = await backend()
+  const { adapter: database } = await fixture('database', service.url)
+  const { adapter: local } = await fixture('local')
+  await populateCapacity(local, { ...capacityProfiles.smoke!, name: 'contract-rollback' })
+  await database.records.write('preferences', [{ key: 'target-only', value: 'Must survive failed batch' }])
+  const source = await local.exportArchive()
+  const before = await database.exportArchive()
+  const plan = await prepareWorkspaceTransfer(source, database)
+  const resources = join(directory, '.configform', 'resources')
+  await rename(resources, `${resources}-unavailable`)
+  await expect(executeWorkspaceTransfer(plan, database, { source: local })).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' })
+  expect(await database.projects.list()).toEqual([])
+  expect((await database.exportArchive()).checksum).toBe(before.checksum)
+  expect((await local.exportArchive()).checksum).toBe(source.checksum)
+}, 30_000)
