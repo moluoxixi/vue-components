@@ -1,7 +1,7 @@
 {
   "name": "@moluoxixi/docs",
   "type": "module",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "scripts": {
     "build:workspace-component-intelligence": "pnpm --filter @moluoxixi/ai-doc-assistant build",
