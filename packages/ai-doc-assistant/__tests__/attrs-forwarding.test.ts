@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
 import { mergeProps } from 'vue'
 import { ComponentKnowledge, validateManifest } from '../index'
@@ -40,7 +41,7 @@ const emit = defineEmits<{ handled: [value: string] }>()
 </template>
 `
 
-function project(files: Record<string, string>, run: (root: string, service: ComponentKnowledge, cache: string) => void) {
+async function project(files: Record<string, string>, run: (root: string, service: ComponentKnowledge, cache: string) => void | Promise<void>) {
   const work = join(workspace, 'tmp-analysis-tests')
   const existed = readdirSync(workspace).includes('tmp-analysis-tests')
   mkdirSync(work, { recursive: true })
@@ -61,7 +62,7 @@ function project(files: Record<string, string>, run: (root: string, service: Com
     symlinkSync(resolve(import.meta.dirname, '../node_modules/vue'), join(root, 'node_modules/vue'), 'dir')
     const service = new ComponentKnowledge({ root: workspace, cacheDirectory: cache })
     service.scanProject(root)
-    run(root, service, cache)
+    await run(root, service, cache)
   }
   finally {
     rmSync(root, { recursive: true, force: true })
@@ -73,7 +74,7 @@ function project(files: Record<string, string>, run: (root: string, service: Com
 
 describe('local $attrs contract projection', () => {
   it('keeps proven forwarded inputs, event payloads and evidence without leaking wrapper implementation inputs', () => {
-    project({ 'Leaf.vue': leaf, 'Parent.vue': parent }, (root, service) => {
+    return project({ 'Leaf.vue': leaf, 'Parent.vue': parent }, (root, service) => {
       const { component, types } = service.getComponent('Parent', root)
       const columns = component.props.find(prop => prop.name === 'columns')!
       expect(columns).toMatchObject({ required: true, origin: 'forwarded', type: { references: expect.arrayContaining([expect.objectContaining({ name: 'Column' })]) } })
@@ -105,13 +106,16 @@ describe('local $attrs contract projection', () => {
     })
   }, 30_000)
 
+  // V8 coverage can push the five-scan sequence beyond 30 seconds on CI runners.
   it('rebuilds the projection from native analysis after cache reuse, child changes and removal of the forwarding path', () => {
-    project({
+    return project({
       'Leaf.vue': leaf,
       'Parent.vue': parent,
       'Grand.vue': `<script setup lang="ts">import Parent from './Parent.vue'</script><template><Parent v-bind="$attrs" /></template>`,
       'Other.vue': '<template><span>other</span></template>',
-    }, (root, service, cache) => {
+    }, async (root, service, cache) => {
+      // Five real Vue/TypeScript scans need event-loop turns for Vitest worker updates.
+      await setImmediate()
       writeFileSync(join(root, 'Other.vue'), '<template><p>other</p></template>')
       expect(service.refreshProject(root).changes).toMatchObject({ parsed: 1, reused: 3 })
       let component = service.getComponent('Parent', root).component
@@ -121,14 +125,17 @@ describe('local $attrs contract projection', () => {
       expect(restored.getComponent('Parent', root).component).toEqual(component)
       expect(restored.getComponent('Grand', root).component.props.find(prop => prop.name === 'columns')).toMatchObject({ origin: 'forwarded' })
 
+      await setImmediate()
       writeFileSync(join(root, 'Leaf.vue'), leaf.replace('<div>', '<section>').replace('</div>', '</section>'))
       expect(restored.refreshProject(root).changes).toMatchObject({ parsed: 3, reused: 1 })
       expect(restored.getComponent('Grand', root).component.props.filter(prop => prop.name === 'columns')).toHaveLength(1)
 
+      await setImmediate()
       writeFileSync(join(root, 'Leaf.vue'), leaf.replace('width?: number', 'width?: string').replace('width: 320', 'width: \'wide\''))
       restored.refreshProject(root)
       expect(restored.getComponent('Parent', root).component.props.find(prop => prop.name === 'width')).toMatchObject({ default: '\'wide\'', type: { shape: { text: 'string | undefined' } } })
 
+      await setImmediate()
       writeFileSync(join(root, 'Parent.vue'), parent.replace('v-bind="$attrs"', ''))
       expect(restored.refreshProject(root).changes).toMatchObject({ parsed: 2, reused: 2 })
       component = restored.getComponent('Parent', root).component
@@ -140,10 +147,10 @@ describe('local $attrs contract projection', () => {
       expect(restored.getDiagnostics(root, 'Parent').items.some(item => item.code.startsWith('ATTRS_FORWARDING_'))).toBe(false)
       expect(readFileSync(join(root, 'Parent.vue'), 'utf8')).not.toContain('v-bind="$attrs"')
     })
-  }, 30_000)
+  }, 60_000)
 
   it('keeps conditional required inputs and ambiguous bindings explicit instead of asserting a complete contract', () => {
-    project({
+    return project({
       'Leaf.vue': leaf,
       'Conditional.vue': `<script setup lang="ts">import Leaf from './Leaf.vue'; const props = defineProps<{ show?: boolean }>()</script><template><section v-if="props.show"><Leaf v-bind="$attrs" internal-ref="local" /></section></template>`,
       'Multiple.vue': `<script setup lang="ts">import Leaf from './Leaf.vue'</script><template><Leaf v-bind="$attrs" internal-ref="one" /><Leaf v-bind="$attrs" internal-ref="two" /></template>`,
@@ -182,7 +189,7 @@ describe('local $attrs contract projection', () => {
     const script = `import Leaf from './Leaf.vue';`
     const root = '<Leaf v-bind="$attrs" :width="640" />'
     const component = (options = '', template = root) => `<script setup lang="ts">${script}${options}</script><template>${template}</template>`
-    project({
+    return project({
       'Leaf.vue': `<script setup lang="ts">const props = defineProps<{ width: number, label?: string }>()</script><template><span /></template>`,
       'Automatic.vue': component(),
       'Enabled.vue': component('defineOptions({ inheritAttrs: true })'),
@@ -226,7 +233,7 @@ describe('local $attrs contract projection', () => {
   }, 30_000)
 
   it('does not spread contracts around cyclic local forwarding paths', () => {
-    project({
+    return project({
       'First.vue': `<script setup lang="ts">import Second from './Second.vue'; const props = defineProps<{ first?: string }>()</script><template><Second v-bind="$attrs" /></template>`,
       'Second.vue': `<script setup lang="ts">import First from './First.vue'; const props = defineProps<{ second?: number }>()</script><template><First v-bind="$attrs" /></template>`,
     }, (root, service) => {
