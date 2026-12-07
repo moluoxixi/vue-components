@@ -5,9 +5,9 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import ts from 'typescript'
-import { componentTypeReferences, schemaVersion, validateManifest } from '../schemas/manifest'
+import { componentTypeReferences, extractionSchema, schemaVersion, validateManifest } from '../schemas/manifest'
 import { digest, directory, scopedSystem, within } from './project-files'
-import { ProjectChangedDuringScan, scan } from './scan'
+import { analysisRevision, ProjectChangedDuringScan, scan } from './scan'
 
 export interface KnowledgeOptions {
   /** Canonical directory containing every project accessible to this service. */
@@ -92,7 +92,7 @@ export function statistics(manifest: ComponentManifest) {
   }
 }
 
-const cacheVersion = 3
+const cacheVersion = analysisRevision
 
 export class ComponentKnowledge {
   readonly root: string
@@ -144,6 +144,20 @@ export class ComponentKnowledge {
         || !snapshot.watched || !Object.keys(snapshot.watched).every(isAbsolute)
         || !Object.values(snapshot.watched).every(value => value === null || typeof value === 'string')) {
         return undefined
+      }
+      // Forwarded APIs are rebuilt from native analysis on every changed scan.
+      // Older or incomplete cache metadata must never make projected APIs native.
+      if (!snapshot.nativeAnalysis || typeof snapshot.nativeAnalysis !== 'object' || Array.isArray(snapshot.nativeAnalysis))
+        return undefined
+      for (const component of manifest.components) {
+        const native = snapshot.nativeAnalysis[component.id]
+        const types = new Set(component.types)
+        if (!native || !Array.isArray(native.types)
+          || native.types.some((id: unknown) => typeof id !== 'string' || !types.has(id))
+          || (native.description !== null && typeof native.description !== 'string')
+          || !extractionSchema.safeParse(native.extraction).success) {
+          return undefined
+        }
       }
       const result: Snapshot = { ...snapshot, manifest }
       this.snapshots.set(root, result)
@@ -258,22 +272,36 @@ export class ComponentKnowledge {
     return select(manifest.components, key, 'component', item => item.name === key || item.exports.some(entry => entry.name === key))
   }
 
-  private componentDetails(key: string, manifest: ComponentManifest) {
+  private componentDiagnostics(component: ComponentRecord, snapshot: Snapshot) {
+    const unresolvedExports = component.visibility === 'unknown' && component.extraction.missing.includes('exports')
+    // Use the indexed package boundary, never a diagnostic's wording or the current disk state.
+    const owner = unresolvedExports
+      ? Object.keys(snapshot.files)
+        .filter(path => path === 'package.json' || path.endsWith('/package.json'))
+        .filter(path => path === 'package.json' || component.source.path.startsWith(path.slice(0, -'package.json'.length)))
+        .sort((a, b) => b.length - a.length)[0]
+      : undefined
+    return snapshot.manifest.diagnostics.filter(item => item.componentId === component.id
+      || (owner && !item.componentId && item.code === 'EXPORT_SOURCE_NOT_FOUND' && item.source?.path === owner))
+  }
+
+  private componentDetails(key: string, snapshot: Snapshot) {
+    const manifest = snapshot.manifest
     const component = this.component(key, manifest)
     const ids = new Set(component.types)
     return {
       component,
       types: manifest.types.filter(type => ids.has(type.id)),
-      diagnostics: manifest.diagnostics.filter(item => item.componentId === component.id),
+      diagnostics: this.componentDiagnostics(component, snapshot),
     }
   }
 
   getComponent(key: string, project?: string) {
-    return structuredClone(this.componentDetails(key, this.manifest(project)))
+    return structuredClone(this.componentDetails(key, this.snapshot(project)))
   }
 
   componentApi<Section extends 'props' | 'events' | 'slots' | 'exposed'>(key: string, section: Section, project?: string) {
-    const { component, types, diagnostics } = this.componentDetails(key, this.manifest(project))
+    const { component, types, diagnostics } = this.componentDetails(key, this.snapshot(project))
     return structuredClone({
       componentId: component.id,
       items: component[section],
@@ -336,9 +364,8 @@ export class ComponentKnowledge {
   }
 
   getDiagnostics(project?: string, key?: string, options: Pick<ListOptions, 'offset' | 'limit'> = {}) {
-    const manifest = this.manifest(project)
-    const id = key ? this.component(key, manifest).id : undefined
-    const diagnostics = id ? manifest.diagnostics.filter(diagnostic => diagnostic.componentId === id) : manifest.diagnostics
+    const snapshot = this.snapshot(project)
+    const diagnostics = key ? this.componentDiagnostics(this.component(key, snapshot.manifest), snapshot) : snapshot.manifest.diagnostics
     return structuredClone(page(diagnostics, options))
   }
 
@@ -360,10 +387,11 @@ export class ComponentKnowledge {
   }
 
   getManifest(project?: string, componentKey?: string): ComponentManifest {
-    const manifest = this.manifest(project)
+    const snapshot = this.snapshot(project)
+    const manifest = snapshot.manifest
     if (!componentKey)
       return structuredClone(manifest)
-    const { component, types, diagnostics } = this.componentDetails(componentKey, manifest)
+    const { component, types, diagnostics } = this.componentDetails(componentKey, snapshot)
     return validateManifest({
       ...manifest,
       scope: { kind: 'component', componentId: component.id },

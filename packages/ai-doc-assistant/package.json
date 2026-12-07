@@ -20,6 +20,11 @@
       "types": "./dist/src/api-contract.d.ts",
       "import": "./dist/api-contract.js"
     },
+    "./documentation": {
+      "source": "./src/shared/documentation/index.ts",
+      "types": "./dist/src/shared/documentation/index.d.ts",
+      "import": "./dist/documentation.js"
+    },
     "./mcp": {
       "source": "./src/mcp/index.ts",
       "types": "./dist/src/mcp/index.d.ts",
@@ -53,8 +58,11 @@
   "dependencies": {
     "@modelcontextprotocol/node": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
+    "@types/markdown-it": "catalog:",
     "@vue/compiler-dom": "catalog:dev",
     "@vue/compiler-sfc": "catalog:dev",
+    "markdown-it": "catalog:",
+    "markdown-it-container": "catalog:",
     "typescript": "catalog:dev",
     "vue-component-meta": "catalog:data",
     "zod": "catalog:conflicts_dev_h4_2_0"
@@ -63,6 +71,7 @@
     "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
     "@moluoxixi/components": "workspace:*",
+    "@types/markdown-it-container": "catalog:",
     "@types/node": "catalog:type",
     "@vitest/coverage-v8": "catalog:dev",
     "unplugin-dts": "catalog:dev",

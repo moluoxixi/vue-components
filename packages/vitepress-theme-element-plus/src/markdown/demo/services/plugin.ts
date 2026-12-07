@@ -2,22 +2,17 @@ import type MarkdownIt from 'markdown-it'
 import type Token from 'markdown-it/lib/token.mjs'
 import type { ElementPlusDocsExternalProjectSource } from '../../../content/playground/external/vue-project'
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
+import { createElementPlusDocsDemoId } from '@moluoxixi/ai-doc-assistant/documentation'
 import container from 'markdown-it-container'
 import { formatSfcTypeScript, sfcTs2js } from '../../utils'
+
+export { collectElementPlusDocsDemos, createElementPlusDocsDemoId } from '@moluoxixi/ai-doc-assistant/documentation'
+export type { ElementPlusDocsDemoSource } from '@moluoxixi/ai-doc-assistant/documentation'
 
 const compatibleContainer = container as unknown as Parameters<MarkdownIt['use']>[0]
 
 function encodeBase64(value: string): string {
   return Buffer.from(value, 'utf8').toString('base64')
-}
-
-export interface ElementPlusDocsDemoSource {
-  code: string
-  demoId: string
-  endLine: number
-  startLine: number
-  title: string
 }
 
 export interface ElementPlusDocsDemoSourceHrefContext {
@@ -38,44 +33,6 @@ interface ElementPlusDocsDemoPluginOptions {
     context: ElementPlusDocsDemoExternalProjectContext,
   ) => ElementPlusDocsExternalProjectSource | undefined
   resolveSourceHref?: (context: ElementPlusDocsDemoSourceHrefContext) => string | undefined
-}
-
-export function createElementPlusDocsDemoId(title: string, code: string): string {
-  return `demo-${createHash('sha256').update(title).update('\0').update(code).digest('hex').slice(0, 16)}`
-}
-
-export function collectElementPlusDocsDemos(md: MarkdownIt, source: string): ElementPlusDocsDemoSource[] {
-  const tokens = md.parse(source, {})
-  const demos: ElementPlusDocsDemoSource[] = []
-
-  for (let index = 0; index < tokens.length; index += 1) {
-    const containerToken = tokens[index]
-    if (containerToken.type !== 'container_demo_open' || containerToken.nesting !== 1)
-      continue
-
-    const title = containerToken.info.trim().replace(/^demo\s*/, '')
-    for (let cursor = index + 1; cursor < tokens.length; cursor += 1) {
-      const candidate = tokens[cursor]
-      if (candidate.type === 'container_demo_close')
-        break
-      if (candidate.type !== 'fence')
-        continue
-
-      const code = candidate.content
-      const startLine = candidate.map ? candidate.map[0] + 1 : 0
-      const endLine = candidate.map ? candidate.map[1] : 0
-      demos.push({
-        code,
-        demoId: createElementPlusDocsDemoId(title, code),
-        endLine,
-        startLine,
-        title,
-      })
-      break
-    }
-  }
-
-  return demos
 }
 
 export function elementPlusDocsDemoPlugin(

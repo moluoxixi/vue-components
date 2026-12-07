@@ -33,7 +33,7 @@ export const browserJavaScriptEntrypointAllowlist = Object.freeze({
 })
 
 export const browserJavaScriptEntrypointExclusions = Object.freeze({
-  '@moluoxixi/ai-doc-assistant': ['.', './mcp'],
+  '@moluoxixi/ai-doc-assistant': ['.', './documentation', './mcp'],
   '@moluoxixi/config-form-local': ['.', './mcp'],
   '@moluoxixi/i18n-tool': ['.', './config', './core', './server'],
   '@moluoxixi/open-in-editor': ['.'],
@@ -51,7 +51,7 @@ export const browserStylesheetEntrypointAllowlist = Object.freeze({
 })
 
 export const nodeJavaScriptRuntimeEntrypointAllowlist = Object.freeze({
-  '@moluoxixi/ai-doc-assistant': ['.', './mcp'],
+  '@moluoxixi/ai-doc-assistant': ['.', './documentation', './mcp'],
   '@moluoxixi/config-form-local': ['.', './mcp'],
   '@moluoxixi/config-form-studio': ['.', './client'],
   '@moluoxixi/i18n-tool': ['./config', './core', './server'],

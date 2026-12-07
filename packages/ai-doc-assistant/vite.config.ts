@@ -30,6 +30,7 @@ const config = {
       entry: {
         'index': resolve(import.meta.dirname, 'index.ts'),
         'api-contract': resolve(import.meta.dirname, 'src/api-contract.ts'),
+        'documentation': resolve(import.meta.dirname, 'src/shared/documentation/index.ts'),
         'cli': resolve(import.meta.dirname, 'cli.ts'),
         'mcp': resolve(import.meta.dirname, 'src/mcp/index.ts'),
       },
@@ -37,7 +38,7 @@ const config = {
       fileName: (_, entryName) => `${entryName}.js`,
     },
     rollupOptions: {
-      external: [/^node:/, /^@modelcontextprotocol\//, /^@vue\//, /^vue-component-meta(?:\/|$)/, 'typescript', 'zod'],
+      external: [/^node:/, /^@modelcontextprotocol\//, /^@vue\//, /^vue-component-meta(?:\/|$)/, 'markdown-it', 'markdown-it-container', 'typescript', 'zod'],
     },
   },
 } satisfies UserConfig & { test: Record<string, unknown> }

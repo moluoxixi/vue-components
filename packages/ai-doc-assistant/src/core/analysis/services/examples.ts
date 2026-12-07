@@ -1,10 +1,12 @@
 import type { DirectiveNode, ElementNode, TemplateChildNode } from '@vue/compiler-dom'
 import type { ComponentRelation, ExampleRecord, SourceRange } from '../schemas/manifest'
+import type { AttrsForwarding } from './attrs-forwarding'
 import type { Candidate, ImportBinding, ModuleGraph, ScriptUnit } from './modules'
 import type { Project } from './project'
 // Vue compiler AST node types for text, comment, simple expression, element and directive.
-import { NodeTypes } from '@vue/compiler-dom'
+import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import ts from 'typescript'
+import { attrsExpressionName, collectAttrsBindings, templateBindingNames } from './attrs-bindings'
 import { exampleKind, nodeRange, objectProperty, propertyName, unwrap, walk } from './modules'
 
 import { byName } from './project-files'
@@ -44,6 +46,8 @@ function elementSlots(node: ElementNode, range: (start: number, end: number) => 
 export function collectUsage(project: Project, graph: ModuleGraph) {
   const examples = new Map<string, ExampleRecord[]>()
   const dependencies = new Map<string, ComponentRelation[]>()
+  const conditionalExamples = new Set<string>()
+  const attrsForwarding = new Map<string, AttrsForwarding[]>()
   const byFile = new Map<string, Candidate[]>()
   for (const candidate of graph.candidates.values()) {
     const list = byFile.get(candidate.file) ?? []
@@ -138,19 +142,89 @@ export function collectUsage(project: Project, graph: ModuleGraph) {
     const template = module.descriptor?.template
     if (template?.ast) {
       const visible = templateBindings()
+      const attrs = collectAttrsBindings(module, graph, project)
       const evidence = project.files.get(file)!
       const range = evidence.range.bind(evidence)
-      function visit(node: TemplateChildNode, parents: { component: Candidate, example: ExampleRecord }[]) {
+      const externalTargets = new Map<string, AttrsForwarding['target']>()
+      function unresolvedTarget(binding: ImportBinding | undefined, tag: string): AttrsForwarding['target'] {
+        if (!binding)
+          return { kind: 'unresolved', label: tag }
+        const key = `${binding.specifier}#${binding.name}`
+        const existing = externalTargets.get(key)
+        if (existing)
+          return existing
+        const resolved = ts.resolveModuleName(binding.specifier, file, project.configuration(file).options, project.host.sys).resolvedModule
+        const external = resolved && (resolved.isExternalLibraryImport || /[\\/]node_modules[\\/]/.test(resolved.resolvedFileName))
+        const target: AttrsForwarding['target'] = external
+          ? { kind: 'external', importPath: binding.specifier, exportName: binding.name, version: resolved.packageId?.version ?? null }
+          : { kind: 'unresolved', label: `${binding.name} from ${binding.specifier}` }
+        externalTargets.set(key, target)
+        return target
+      }
+      function visit(node: TemplateChildNode, parents: { component: Candidate, example: ExampleRecord }[], conditional = false, inheritedScope = new Set<string>()) {
         if (node.type !== NodeTypes.ELEMENT)
           return
+        conditional ||= node.props.some(prop => prop.type === NodeTypes.DIRECTIVE && ['if', 'else-if', 'else', 'for'].includes(prop.name))
+        const scope = new Set(inheritedScope)
+        const forDirective = node.props.find(prop => prop.type === NodeTypes.DIRECTIVE && prop.name === 'for')
+        if (forDirective?.type === NodeTypes.DIRECTIVE) {
+          const parsed = forDirective.forParseResult
+          if (!parsed)
+            scope.add('*')
+          for (const binding of [parsed?.value, parsed?.key, parsed?.index]) {
+            if (binding) {
+              const names = templateBindingNames(binding.loc.source)
+              names?.forEach(name => scope.add(name))
+              if (!names)
+                scope.add('*')
+            }
+          }
+        }
+        const childScope = new Set(scope)
+        const slotDirective = node.props.find(prop => prop.type === NodeTypes.DIRECTIVE && prop.name === 'slot')
+        if (slotDirective?.type === NodeTypes.DIRECTIVE && slotDirective.exp) {
+          const names = templateBindingNames(slotDirective.exp.loc.source)
+          names?.forEach(name => childScope.add(name))
+          if (!names)
+            childScope.add('*')
+        }
         const [first, member] = node.tag.split('.')
-        const binding = visible.get(first) ?? [...visible].find(([name]) => kebab(name) === first)?.[1]
-        const found = target(file, binding && member && binding.name === '*' ? { ...binding, name: member } : binding)
+        const entry = visible.has(first) ? [first, visible.get(first)!] as const : [...visible].find(([name]) => kebab(name) === first)
+        const binding = scope.has(first) || scope.has('*') || (entry && scope.has(entry[0])) ? undefined : entry?.[1]
+        const imported = binding && member && binding.name === '*' ? { ...binding, name: member } : binding
+        const found = target(file, imported)
+        const source = range(node.loc.start.offset, node.loc.end.offset)
+        const forwarding: AttrsForwarding[] = []
+        if (found || node.tagType === ElementTypes.COMPONENT) {
+          for (const prop of node.props) {
+            if (prop.type !== NodeTypes.DIRECTIVE || prop.name !== 'bind' || staticArg(prop) !== '*' || !prop.exp)
+              continue
+            const expression = prop.exp.loc.source
+            const name = attrsExpressionName(expression)
+            if (!name || scope.has(name) || scope.has('*'))
+              continue
+            const proven = attrs.bindings.get(name)
+              ?? (name === '$attrs' && !attrs.topLevel.has(name) ? { confirmed: true, evidence: [] } : undefined)
+            if (!proven)
+              continue
+            forwarding.push({
+              ...proven,
+              evidence: [...proven.evidence, ...imported ? [imported.source] : []],
+              source,
+              binding: range(prop.loc.start.offset, prop.loc.end.offset),
+              expression,
+              target: found ? { kind: 'local', id: found.component.id } : unresolvedTarget(imported, node.tag),
+            })
+          }
+          for (const owner of ownerAt(source.start.offset)) {
+            if (forwarding.length)
+              attrsForwarding.set(owner.id, [...attrsForwarding.get(owner.id) ?? [], ...forwarding])
+          }
+        }
         const parentStack = [...parents]
         if (found) {
-          const source = range(node.loc.start.offset, node.loc.end.offset)
           const observed = observations()
-          let forwards = false
+          const forwards = forwarding.some(item => item.confirmed)
           for (const prop of node.props) {
             const src = range(prop.loc.start.offset, prop.loc.end.offset)
             if (prop.type === NodeTypes.ATTRIBUTE) {
@@ -161,7 +235,6 @@ export function collectUsage(project: Project, graph: ModuleGraph) {
               const name = staticArg(prop)
               if (prop.name === 'bind') {
                 observed.props.push({ name, expression, source: src })
-                forwards ||= name === '*' && expression === '$attrs'
               }
               if (prop.name === 'on')
                 observed.events.push({ name, expression, source: src })
@@ -176,6 +249,8 @@ export function collectUsage(project: Project, graph: ModuleGraph) {
           }
           observed.slots.push(...elementSlots(node, range))
           const example = push(file, found.component, source, node.tag, found.importPath, observed)
+          if (conditional)
+            conditionalExamples.add(example.id)
           for (const { component, example: parent } of parents) {
             if (component.id !== found.component.id && !parent.composedWith.includes(found.component.id))
               parent.composedWith.push(found.component.id)
@@ -187,7 +262,7 @@ export function collectUsage(project: Project, graph: ModuleGraph) {
               relation(owner, found.component, 'forwards-attrs', source)
           }
         }
-        node.children.forEach(child => visit(child, parentStack))
+        node.children.forEach(child => visit(child, parentStack, conditional, childScope))
       }
       template.ast.children.forEach(node => visit(node, []))
     }
@@ -318,5 +393,5 @@ export function collectUsage(project: Project, graph: ModuleGraph) {
     list.sort((a, b) => byName(a.source.path, b.source.path) || a.source.start.offset - b.source.start.offset)
   for (const list of dependencies.values())
     list.sort((a, b) => byName(a.source.path, b.source.path) || a.source.start.offset - b.source.start.offset)
-  return { examples, dependencies }
+  return { examples, dependencies, conditionalExamples, attrsForwarding }
 }

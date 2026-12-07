@@ -12,6 +12,7 @@ export const builtInExcludedDirectories = ['node_modules', 'dist', 'build', 'cov
 const ignored = new Set<string>(builtInExcludedDirectories)
 const locked = /^(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lock|pnpm-workspace\.yaml)$/
 export const scripts = /\.(?:[cm]?[jt]s|[jt]sx)$/i
+export const documentationFile = /\.md$/i
 export const configs = /^(?:tsconfig|jsconfig)(?:\..+)?\.json$/
 export const byName = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 export const slash = (path: string) => path.split(sep).join('/')
@@ -72,7 +73,7 @@ export function inventory(root: string, excluded: string[] = []): Map<string, So
         visit(path)
       }
       if (entry.isFile() && !entry.name.startsWith('.') && (
-        scripts.test(entry.name) || /\.vue$/i.test(entry.name)
+        scripts.test(entry.name) || /\.vue$/i.test(entry.name) || documentationFile.test(entry.name)
         || configs.test(entry.name) || entry.name === 'package.json' || locked.test(entry.name)
       )) {
         files.set(path, new SourceText(slash(relative(root, path)), readFileSync(path, 'utf8')))
@@ -119,7 +120,7 @@ export function scopedSystem(root: string, boundary: string, files: Map<string, 
       return knownFile.text
     if (known.has(absolute))
       return known.get(absolute)
-    if (!statSync(actual).isFile() || !/\.(?:[cm]?[jt]sx?|vue|json)$/i.test(actual))
+    if (!statSync(actual).isFile() || !/\.(?:[cm]?[jt]sx?|vue|json|md)$/i.test(actual))
       return undefined
     const content = readFileSync(actual, 'utf8')
     known.set(absolute, content)

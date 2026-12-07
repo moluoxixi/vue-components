@@ -1,6 +1,7 @@
 import type { Diagnostic } from '../schemas/manifest'
 import type { Project } from './project'
 import ts from 'typescript'
+import { collectDocumentation } from './documentation'
 import { collectUsage } from './examples'
 import { buildModuleGraph } from './modules'
 import { digest } from './project-files'
@@ -8,7 +9,8 @@ import { createVueAnalyzer } from './vue-analyzer'
 
 export function prepareVueProject(project: Project, diagnostics: Diagnostic[], analyzedAt: string) {
   const graph = buildModuleGraph(project, diagnostics)
-  const { examples, dependencies } = collectUsage(project, graph)
+  const { examples, dependencies, conditionalExamples, attrsForwarding } = collectUsage(project, graph)
+  const documentation = collectDocumentation(project, graph)
   const analyzer = createVueAnalyzer(project, graph.candidates.values(), analyzedAt)
   const scripts = Object.fromEntries(Array.from(graph.modules.values()).flatMap(({ file, descriptor }) => {
     if (!descriptor)
@@ -43,6 +45,9 @@ export function prepareVueProject(project: Project, diagnostics: Diagnostic[], a
     candidates: graph.candidates,
     examples,
     dependencies,
+    conditionalExamples,
+    attrsForwarding,
+    documentation,
     scripts,
     expandAffected,
     analyze: analyzer.analyze,

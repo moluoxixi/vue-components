@@ -10,6 +10,12 @@ import { sha256 } from '../../local/index.js'
 import { codePath } from '../../shared/index.js'
 
 const mountedApis = new WeakMap<ComponentManifest, Map<string, string>>()
+const apiKnowledge = new Set<ComponentRecord['extraction']['missing'][number]>(['props', 'events', 'slots', 'exposed', 'sources', 'types'])
+
+function incompleteApi(component: ComponentRecord) {
+  return component.extraction.missing.filter(part => apiKnowledge.has(part)).sort()
+}
+
 function signatures(manifest: ComponentManifest) {
   const cached = mountedApis.get(manifest)
   if (cached)
@@ -22,7 +28,13 @@ function signatures(manifest: ComponentManifest) {
     const events = component.events.map(event => [event.name, typeSignature(event.type)])
     const slots = component.slots.map(slot => [slot.name, slot.dynamic, typeSignature(slot.type)])
     const exposed = component.exposed.map(item => [item.name, typeSignature(item.type)])
-    return [component.id, sha256(JSON.stringify([component.name, exports, props, events, slots, exposed, component.types.map(id => [id, types.get(id)])]))]
+    const signature: unknown[] = [component.name, exports, props, events, slots, exposed, component.types.map(id => [id, types.get(id)])]
+    const missing = incompleteApi(component)
+    const exportsMissing = component.extraction.missing.includes('exports')
+    // Keep complete legacy signatures stable; incomplete knowledge now requires rechecking.
+    if (component.extraction.status !== 'success' || missing.length || exportsMissing)
+      signature.push(['extraction', component.extraction.status, missing, exportsMissing])
+    return [component.id, sha256(JSON.stringify(signature))]
   }))
   mountedApis.set(manifest, byId)
   return byId
@@ -102,15 +114,20 @@ export function inspectExample(draft: Pick<ExampleDraft, 'files' | 'componentIds
 
   function check(component: ComponentRecord, uses: Observed, issue: IssueWriter) {
     found.add(component.id)
+    const missing = incompleteApi(component)
+    if (!checked.has(component.id) && (missing.length || component.extraction.status === 'failed')) {
+      const details = missing.length ? `（${missing.join('、')}）` : ''
+      issue('warning', 'INCOMPLETE_COMPONENT_KNOWLEDGE', `${component.name} 的组件知识尚不完整${details}，本次仅检查已确认的 API，不能据此确认完整用法。`, uses.line)
+    }
     checked.add(component.id)
     const props = new Map(component.props.map(prop => [camel(prop.name), prop]))
     const events = new Set(component.events.map(event => camel(event.name)))
     const slots = new Set(component.slots.map(slot => slot.name))
-    const severity = component.extraction.status === 'success' ? 'error' : 'warning'
+    const unknownSeverity = (section: 'props' | 'slots') => component.extraction.status === 'failed' || missing.includes(section) || missing.includes('types') ? 'warning' : 'error'
     for (const { name, value } of uses.props) {
       const prop = props.get(camel(name))
       if (!prop && !globalAttr.test(name))
-        issue(severity, 'UNKNOWN_PROP', `${component.name} 的索引没有 Props ${name}。`, uses.line)
+        issue(unknownSeverity('props'), 'UNKNOWN_PROP', `${component.name} 的索引没有 Props ${name}。`, uses.line)
       if (prop && value !== undefined && accepts(prop.type.shape, value) === false)
         issue('error', 'PROP_LITERAL_TYPE', `${component.name}.${prop.name} 不接受字面量 ${JSON.stringify(value).slice(0, 80)}。`, uses.line)
     }
@@ -120,7 +137,7 @@ export function inspectExample(draft: Pick<ExampleDraft, 'files' | 'componentIds
     }
     for (const name of uses.slots) {
       if (!slots.has(name) && !component.slots.some(slot => slot.dynamic))
-        issue(name === 'default' ? 'warning' : severity, 'UNKNOWN_SLOT', `${component.name} 的索引没有插槽 ${name}。`, uses.line)
+        issue(name === 'default' ? 'warning' : unknownSeverity('slots'), 'UNKNOWN_SLOT', `${component.name} 的索引没有插槽 ${name}。`, uses.line)
     }
     if (uses.spread) {
       issue('warning', 'DYNAMIC_BINDING', `${component.name} 使用了动态绑定，只检查静态可见的 API。`, uses.line)

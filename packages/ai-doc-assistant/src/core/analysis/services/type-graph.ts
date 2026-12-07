@@ -101,7 +101,11 @@ export function createTypeGraph(checker: ts.TypeChecker, host: ProjectSystem) {
           ...fields.flatMap(field => field.type.references),
           ...inheritance.flatMap(type => type.references),
           ...typeParameters.flatMap(item => [...item.constraint?.references ?? [], ...item.default?.references ?? []]),
-          ...ts.isTypeAliasDeclaration(node) ? annotationReferences(node.type) : [],
+          // Call, construct and index signatures have no named field. Their authored
+          // references still belong to the definition, even when inline shapes stop.
+          ...ts.isTypeAliasDeclaration(node)
+            ? annotationReferences(node.type)
+            : ts.isInterfaceDeclaration(node) ? annotationReferences(node) : [],
         ]
         types.set(id, {
           id,

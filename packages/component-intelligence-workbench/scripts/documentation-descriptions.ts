@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import MarkdownIt from 'markdown-it'
+import { collectDocumentationDescription } from '@moluoxixi/ai-doc-assistant/documentation'
 
 const catalog = 'virtual:component-documentation'
 const resolvedCatalog = `\0${catalog}`
@@ -9,7 +9,6 @@ const resolvedCatalog = `\0${catalog}`
 export function documentationDescriptions(): Plugin {
   const library = resolve(import.meta.dirname, '../../components')
   const manifestPath = resolve(library, 'package.json')
-  const markdown = new MarkdownIt()
 
   return {
     name: 'component-documentation-descriptions',
@@ -33,10 +32,9 @@ export function documentationDescriptions(): Plugin {
           continue
 
         this.addWatchFile(path)
-        const tokens = markdown.parse(readFileSync(path, 'utf8'), {})
-        const intro = tokens.findIndex(token => token.type === 'paragraph_open')
-        if (intro >= 0)
-          descriptions.push([`${manifest.name}/${name}`, tokens[intro + 1].content.replaceAll('`', '')])
+        const description = collectDocumentationDescription(readFileSync(path, 'utf8'))
+        if (description)
+          descriptions.push([`${manifest.name}/${name}`, description])
       }
       return `export default new Map(${JSON.stringify(descriptions)});`
     },

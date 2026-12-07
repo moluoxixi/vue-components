@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   browserJavaScriptEntrypointAllowlist,
@@ -18,6 +19,7 @@ import {
   getPublicSpecifier,
   getStylesheetEntrypoints,
   getTypedJavaScriptEntrypoints,
+  nodeJavaScriptRuntimeEntrypointAllowlist,
 } from '../published-package-verifier.mjs'
 
 describe('published package verifier helpers', () => {
@@ -77,7 +79,7 @@ describe('published package verifier helpers', () => {
     expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/ai-doc-assistant'])
       .toEqual(['./api-contract'])
     expect(browserJavaScriptEntrypointExclusions['@moluoxixi/ai-doc-assistant'])
-      .toEqual(['.', './mcp'])
+      .toEqual(['.', './documentation', './mcp'])
     expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/config-form-antd-vue'])
       .toEqual(['.'])
     expect(browserJavaScriptEntrypointAllowlist['@moluoxixi/config-form-element'])
@@ -112,6 +114,10 @@ describe('published package verifier helpers', () => {
           '.': {
             import: './dist/index.js',
             types: './dist/index.d.ts',
+          },
+          './documentation': {
+            import: './dist/documentation.js',
+            types: './dist/src/shared/documentation/index.d.ts',
           },
           './mcp': {
             import: './dist/mcp.js',
@@ -163,6 +169,7 @@ describe('published package verifier helpers', () => {
       },
     ])).toEqual([
       '@moluoxixi/ai-doc-assistant',
+      '@moluoxixi/ai-doc-assistant/documentation',
       '@moluoxixi/ai-doc-assistant/mcp',
       '@moluoxixi/config-form-local',
       '@moluoxixi/config-form-local/mcp',
@@ -175,6 +182,18 @@ describe('published package verifier helpers', () => {
       '@moluoxixi/vitepress-theme-element-plus/node',
       '@moluoxixi/vitepress-theme-element-plus/repository/node',
     ])
+  })
+
+  it('classifies the published documentation entry as Node-only and includes it in runtime smoke imports', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../../packages/ai-doc-assistant/package.json', import.meta.url), 'utf8'))
+    expect(getBrowserConsumerSpecifiers(
+      [manifest],
+      { [manifest.name]: browserJavaScriptEntrypointAllowlist[manifest.name] },
+      {},
+    )).toEqual({ javaScript: ['@moluoxixi/ai-doc-assistant/api-contract'], stylesheets: [] })
+    const entries = getNodeRuntimeSpecifiers([manifest], { [manifest.name]: nodeJavaScriptRuntimeEntrypointAllowlist[manifest.name] })
+    expect(entries).toContain('@moluoxixi/ai-doc-assistant/documentation')
+    expect(createNodeSmokeSource(entries, [])).toMatch(/import \* as \w+ from "@moluoxixi\/ai-doc-assistant\/documentation";/)
   })
 
   it('fails when the browser allowlist drifts from public exports', () => {
