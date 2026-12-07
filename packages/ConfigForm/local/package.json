@@ -1,7 +1,7 @@
 {
   "name": "@moluoxixi/config-form-local",
   "type": "module",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "ConfigForm local workspace server, source CLI and MCP tools",
   "repository": {
     "type": "git",

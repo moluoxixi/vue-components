@@ -1,5 +1,14 @@
 # @moluoxixi/config-form-studio
 
+## 0.1.4
+
+### Patch Changes
+
+- Automatically release packages changed in 9726505d00d2.
+- Updated dependencies
+  - @moluoxixi/config-form-model@0.2.4
+  - @moluoxixi/config-form-source@0.1.5
+
 ## 0.1.3
 
 ### Patch Changes

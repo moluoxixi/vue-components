@@ -1,5 +1,12 @@
 # @moluoxixi/config-form-designer
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies
+  - @moluoxixi/config-form-model@0.2.4
+
 ## 0.3.2
 
 ### Patch Changes

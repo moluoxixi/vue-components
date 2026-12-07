@@ -1,5 +1,13 @@
 # @moluoxixi/vitepress-theme-element-plus
 
+## 0.2.6
+
+### Patch Changes
+
+- Automatically release packages changed in 9726505d00d2.
+- Updated dependencies
+  - @moluoxixi/ai-doc-assistant@2.0.1
+
 ## 0.2.5
 
 ### Patch Changes

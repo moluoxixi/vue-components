@@ -1,5 +1,12 @@
 # @moluoxixi/config-form-compiler
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies
+  - @moluoxixi/config-form-model@0.2.4
+
 ## 0.2.3
 
 ### Patch Changes
