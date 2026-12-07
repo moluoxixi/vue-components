@@ -6,7 +6,7 @@ import type { Project } from './project'
 // Vue compiler AST node types for text, comment, simple expression, element and directive.
 import { ElementTypes, NodeTypes } from '@vue/compiler-dom'
 import ts from 'typescript'
-import { attrsExpressionName, collectAttrsBindings, templateBindingNames } from './attrs-bindings'
+import { attrsExpressionName, attrsInheritance, collectAttrsBindings, templateBindingNames } from './attrs-bindings'
 import { exampleKind, nodeRange, objectProperty, propertyName, unwrap, walk } from './modules'
 
 import { byName } from './project-files'
@@ -143,6 +143,24 @@ export function collectUsage(project: Project, graph: ModuleGraph) {
     if (template?.ast) {
       const visible = templateBindings()
       const attrs = collectAttrsBindings(module, graph, project)
+      const inheritance = attrsInheritance(module, graph)
+      const roots = template.ast.children.filter(node => node.type !== NodeTypes.COMMENT && !(node.type === NodeTypes.TEXT && !node.content.trim()))
+      const structural = (node: TemplateChildNode) => node.type === NodeTypes.ELEMENT
+        && node.props.some(prop => prop.type === NodeTypes.DIRECTIVE && ['if', 'else-if', 'else', 'for'].includes(prop.name))
+      function fallthrough(node: ElementNode): AttrsForwarding['fallthrough'] {
+        if (inheritance.mode === 'disabled')
+          return 'disabled'
+        // An ordinary DOM root does not pass its inherited attrs into descendants.
+        if (roots.length === 1 && roots[0] !== node && roots[0].type === NodeTypes.ELEMENT && roots[0].tagType === ElementTypes.ELEMENT)
+          return 'disabled'
+        if (roots.some(structural))
+          return 'unknown'
+        if (roots.length !== 1)
+          return 'disabled'
+        if (roots[0] !== node)
+          return 'unknown'
+        return inheritance.mode
+      }
       const evidence = project.files.get(file)!
       const range = evidence.range.bind(evidence)
       const externalTargets = new Map<string, AttrsForwarding['target']>()
@@ -209,10 +227,11 @@ export function collectUsage(project: Project, graph: ModuleGraph) {
               continue
             forwarding.push({
               ...proven,
-              evidence: [...proven.evidence, ...imported ? [imported.source] : []],
+              evidence: [...proven.evidence, ...inheritance.evidence, ...imported ? [imported.source] : []],
               source,
               binding: range(prop.loc.start.offset, prop.loc.end.offset),
               expression,
+              fallthrough: fallthrough(node),
               target: found ? { kind: 'local', id: found.component.id } : unresolvedTarget(imported, node.tag),
             })
           }

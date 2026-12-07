@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { ComponentKnowledge } from '@moluoxixi/ai-doc-assistant'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { assess, basis, inspectExample } from '../src/assets/services/validation'
 import { assistantInput, ComponentAssistant } from '../src/server/services/assistant'
 import { Projects } from '../src/server/services/projects'
@@ -150,6 +151,75 @@ describe('knowledge completeness in example validation', () => {
     const next = structuredClone(initial)
     next.types[0].raw = 'type Label = number'
     expect(assess(next, [componentId], basis(initial, [componentId])).impact).toBe('changed')
+  })
+})
+
+describe('automatic root attrs in scanned wrapper examples', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  const work = join(root, 'work')
+  let target: string
+  let createdWork: string | undefined
+  let core: ComponentKnowledge
+  let manifest: ComponentManifest
+
+  beforeAll(() => {
+    createdWork = mkdirSync(work, { recursive: true })
+    target = mkdtempSync(join(work, 'ci-root-attrs-'))
+    mkdirSync(join(target, 'node_modules'))
+    symlinkSync(fileURLToPath(new URL('../node_modules/vue', import.meta.url)), join(target, 'node_modules/vue'), 'dir')
+    writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'root-attrs-fixture', exports: { '.': { source: './index.ts' } }, dependencies: { vue: '^3.5.0' } }))
+    writeFileSync(join(target, 'index.ts'), [
+      'export { default as Leaf } from "./Leaf.vue"',
+      'export { default as DefaultWrapper } from "./DefaultWrapper.vue"',
+      'export { default as ExplicitWrapper } from "./ExplicitWrapper.vue"',
+    ].join('\n'))
+    writeFileSync(join(target, 'Leaf.vue'), '<script setup lang="ts">\nconst props = defineProps<{ width: number, label?: string }>()\n</script>\n<template><span>{{ props.width }} {{ props.label }}</span></template>')
+    for (const [name, options] of [['DefaultWrapper', ''], ['ExplicitWrapper', 'defineOptions({ inheritAttrs: false })\n']])
+      writeFileSync(join(target, `${name}.vue`), `<script setup lang="ts">\nimport Leaf from "./Leaf.vue"\n${options}</script>\n<template><Leaf v-bind="$attrs" :width="640" /></template>`)
+    core = new ComponentKnowledge({ root })
+    core.scanProject(target)
+    manifest = core.getManifest(target)
+  }, 30_000)
+
+  afterAll(() => {
+    if (target)
+      rmSync(target, { recursive: true, force: true })
+    if (createdWork)
+      removeEmptyDirectory(work)
+  })
+
+  function inspect(name: string, attributes: string) {
+    const { component } = core.getComponent(name, target)
+    const content = `<script setup lang="ts">\nimport { ${name} } from "root-attrs-fixture"\n</script>\n<template><${name} ${attributes} /></template>`
+    return { component, ...inspectExample({ componentIds: [component.id], files: [{ path: 'Example.vue', encoding: 'utf8', content }] }, manifest) }
+  }
+
+  it('keeps caller width usable and the fallback qualified when inheritAttrs uses its default', () => {
+    const { component, validation } = inspect('DefaultWrapper', ':width="320" label="caller"')
+    // Vue reapplies undeclared caller attrs to the single component root after render.
+    // The explicit root width is therefore a fallback, not proof that caller width is unsupported.
+    expect(validation.issues.filter(issue => issue.severity === 'error')).toEqual([])
+    expect(validation.issues.some(issue => issue.code === 'UNKNOWN_PROP' && issue.message.includes('width'))).toBe(false)
+    expect(validation.state).toBe('issues')
+    expect(validation.issues).toContainEqual(expect.objectContaining({ code: 'INCOMPLETE_COMPONENT_KNOWLEDGE', severity: 'warning' }))
+    expect(validation.checked).toContain(component.id)
+    expect(component.props.find(prop => prop.name === 'width')).toMatchObject({ origin: 'forwarded', required: false })
+    expect(manifest.diagnostics).toContainEqual(expect.objectContaining({ componentId: component.id, code: 'ATTRS_FORWARDING_DEFAULT_UNCONFIRMED', severity: 'warning' }))
+    const fallback = inspect('DefaultWrapper', 'label="fallback"').validation
+    expect(fallback.state).toBe('issues')
+    expect(fallback.issues.some(issue => issue.severity === 'error')).toBe(false)
+    expect(inspect('DefaultWrapper', 'width="not-a-number"').validation.issues).toContainEqual(expect.objectContaining({ code: 'PROP_LITERAL_TYPE', severity: 'error' }))
+  })
+
+  it('keeps explicit overwrite exclusions precise when inheritAttrs is false', () => {
+    const { component, validation } = inspect('ExplicitWrapper', ':width="320" label="caller"')
+    expect(component.props.some(prop => prop.name === 'width')).toBe(false)
+    expect(component.extraction.missing).not.toContain('props')
+    expect(component.extraction.missing).not.toContain('types')
+    expect(validation.checked).toContain(component.id)
+    expect(validation.state).toBe('failed')
+    expect(validation.issues).toEqual([expect.objectContaining({ code: 'UNKNOWN_PROP', severity: 'error', message: expect.stringContaining('width') })])
+    expect(inspect('ExplicitWrapper', 'label="supported"').validation.state).toBe('passed')
   })
 })
 

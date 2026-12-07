@@ -58,17 +58,17 @@ describe('proven Vue attrs aliases and external boundaries', () => {
       for (const name of ['Renamed', 'Namespaced']) {
         const component = service.getComponent(name, root).component
         expect(component.props.find(prop => prop.name === 'width')).toMatchObject({ origin: 'forwarded', required: false })
-        expect(component.props.some(prop => prop.name === 'internalRef')).toBe(false)
+        expect(component.props.find(prop => prop.name === 'internalRef')).toMatchObject({ origin: 'forwarded', required: false, default: null })
         expect(component.events.find(event => event.name === 'select')).toMatchObject({ origin: 'forwarded', signatures: [[{ type: { references: expect.arrayContaining([expect.objectContaining({ name: 'Choice' })]) } }]] })
         const sources = component.props.find(prop => prop.name === 'width')!.source.filter(source => source.path === `${name}.vue`).map(source => readFileSync(join(root, source.path), 'utf8').slice(source.start.offset, source.end.offset))
         expect(sources.join('\n')).toContain(name === 'Renamed' ? 'useAttrs as readAttrs' : '* as Vue')
         expect(sources.join('\n')).toContain(name === 'Renamed' ? 'attrs = (original)' : 'attrs = Vue.useAttrs()')
-        expect(service.getDiagnostics(root, name).items.filter(item => item.code.startsWith('ATTRS_FORWARDING_'))).toEqual([])
+        expect(service.getDiagnostics(root, name).items.filter(item => item.code.startsWith('ATTRS_FORWARDING_'))).toEqual([expect.objectContaining({ code: 'ATTRS_FORWARDING_DEFAULT_UNCONFIRMED' })])
       }
       const renamed = service.getComponent('Renamed', root).component
       expect(renamed.props.filter(prop => prop.name === 'own')).toEqual([expect.objectContaining({ origin: 'direct' })])
       expect(renamed.events.filter(event => event.name === 'handled')).toEqual([expect.objectContaining({ origin: 'direct' })])
-      expect(service.getComponent('Overridden', root).component.props.some(prop => prop.name === 'width')).toBe(false)
+      expect(service.getComponent('Overridden', root).component.props.find(prop => prop.name === 'width')).toMatchObject({ origin: 'forwarded', required: false, default: null })
 
       const before = readFileSync(join(root, 'Renamed.vue'), 'utf8')
       writeFileSync(join(root, 'Renamed.vue'), before.replace('const attrs = (original)', 'let attrs = (original)'))
@@ -126,7 +126,7 @@ describe('proven Vue attrs aliases and external boundaries', () => {
       expect(same.props.some(prop => prop.name === 'width')).toBe(false)
       expect(same.dependencies.filter(item => item.kind === 'forwards-attrs')).toHaveLength(1)
       expect(service.getComponent('EmptySlot', root).component.props.find(prop => prop.name === 'width')).toMatchObject({ origin: 'forwarded' })
-      expect(service.getDiagnostics(root, 'EmptySlot').items.filter(item => item.code.startsWith('ATTRS_FORWARDING_'))).toEqual([])
+      expect(service.getDiagnostics(root, 'EmptySlot').items.filter(item => item.code.startsWith('ATTRS_FORWARDING_'))).toEqual([expect.objectContaining({ code: 'ATTRS_FORWARDING_FALLTHROUGH_UNRESOLVED' })])
       expect(service.getComponent('TargetShadow', root).component.props.some(prop => prop.origin === 'forwarded')).toBe(false)
       expect(service.getDiagnostics(root, 'TargetShadow').items).toContainEqual(expect.objectContaining({ code: 'ATTRS_FORWARDING_TARGET_UNRESOLVED' }))
     })

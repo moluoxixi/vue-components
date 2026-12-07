@@ -2,12 +2,68 @@ import type { SourceRange } from '../schemas/manifest'
 import type { Candidate, ModuleGraph } from './modules'
 import type { Project } from './project'
 import ts from 'typescript'
-import { nodeRange, unwrap, walk } from './modules'
+import { nodeRange, propertyName, unwrap, walk } from './modules'
 
 export interface AttrsBinding {
   confirmed: boolean
   evidence: SourceRange[]
   reason?: string
+}
+
+/** Read only literal component options; dynamic options remain an explicit boundary. */
+export function attrsInheritance(module: Candidate['module'], graph: ModuleGraph): { mode: 'enabled' | 'disabled' | 'unknown', evidence: SourceRange[] } {
+  let mode: 'enabled' | 'disabled' | 'unknown' = 'enabled'
+  const evidence: SourceRange[] = []
+  function options(expression: ts.Expression, unit: Candidate['module']['units'][number]) {
+    evidence.push(nodeRange(unit, expression))
+    let value = unwrap(expression)
+    if (ts.isCallExpression(value)) {
+      const imported = graph.importedBinding(module, value.expression)
+      if (imported?.specifier !== 'vue' || imported.name !== 'defineComponent' || !value.arguments[0]) {
+        mode = 'unknown'
+        return
+      }
+      value = unwrap(value.arguments[0])
+    }
+    if (!ts.isObjectLiteralExpression(value)
+      || value.properties.some(prop => ts.isSpreadAssignment(prop) || !propertyName(prop.name) || ['mixins', 'extends'].includes(propertyName(prop.name)!))) {
+      mode = 'unknown'
+      return
+    }
+    const inherit = value.properties.filter(prop => propertyName(prop.name) === 'inheritAttrs')
+    if (inherit.length) {
+      const property = inherit[inherit.length - 1]
+      const flag = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined
+      mode = flag?.kind === ts.SyntaxKind.TrueKeyword ? 'enabled' : flag?.kind === ts.SyntaxKind.FalseKeyword ? 'disabled' : 'unknown'
+    }
+  }
+  const normal = module.units.find(unit => unit.offset === module.descriptor?.script?.loc.start.offset)
+  if (normal) {
+    const exported = module.exports.get('default')
+    if (exported) {
+      if (ts.isExportAssignment(exported.node))
+        options(exported.node.expression, normal)
+      else
+        mode = 'unknown'
+    }
+  }
+  const setup = module.units.find(unit => unit.offset === module.descriptor?.scriptSetup?.loc.start.offset)
+  if (setup) {
+    const localMacro = declarations(setup.ast.statements).includes('defineOptions')
+    for (const statement of setup.ast.statements) {
+      const call = ts.isExpressionStatement(statement) ? unwrap(statement.expression) : undefined
+      if (call && ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === 'defineOptions') {
+        if (localMacro || call.arguments.length !== 1) {
+          mode = 'unknown'
+          evidence.push(nodeRange(setup, call))
+        }
+        else {
+          options(call.arguments[0], setup)
+        }
+      }
+    }
+  }
+  return { mode, evidence }
 }
 
 function names(binding: ts.BindingName): string[] {

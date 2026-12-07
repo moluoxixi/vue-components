@@ -18,7 +18,7 @@ export interface Snapshot {
 }
 
 // Internal algorithm revision: invalidate both persisted indexes and asset evidence.
-export const analysisRevision = 5
+export const analysisRevision = 6
 
 export class ProjectChangedDuringScan extends Error {}
 

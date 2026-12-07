@@ -167,13 +167,61 @@ describe('local $attrs contract projection', () => {
       expect(service.getDiagnostics(root, 'Dynamic').items).toContainEqual(expect.objectContaining({ code: 'ATTRS_FORWARDING_DYNAMIC_BINDING' }))
       expect(service.getComponent('Before', root).component.props.find(prop => prop.name === 'width')).toMatchObject({ default: null, required: false, origin: 'forwarded' })
       expect(service.getDiagnostics(root, 'Before').items).toContainEqual(expect.objectContaining({ code: 'ATTRS_FORWARDING_DEFAULT_UNCONFIRMED' }))
-      expect(service.getComponent('After', root).component.props.some(prop => prop.name === 'width')).toBe(false)
+      expect(service.getComponent('After', root).component.props.find(prop => prop.name === 'width')).toMatchObject({ default: null, required: false, origin: 'forwarded' })
+      expect(service.getDiagnostics(root, 'After').items).toContainEqual(expect.objectContaining({ code: 'ATTRS_FORWARDING_DEFAULT_UNCONFIRMED' }))
       expect(mergeProps({ width: 640 }, { width: 900 }).width).toBe(900)
       expect(mergeProps({ width: 900 }, { width: 640 }).width).toBe(640)
       expect(service.getComponent('Consumed', root).component.events.some(event => event.name === 'select')).toBe(false)
       expect(service.getComponent('OnceConsumed', root).component.events.find(event => event.name === 'select')).toMatchObject({ origin: 'forwarded' })
       expect(service.getComponent('Merged', root).component.props.some(prop => prop.origin === 'forwarded')).toBe(false)
       expect(service.getDiagnostics(root, 'Merged').items).toContainEqual(expect.objectContaining({ code: 'ATTRS_FORWARDING_MERGED_PROP_BINDING' }))
+    })
+  }, 30_000)
+
+  it('accounts for automatic root fallthrough and keeps uncertain roots and options incomplete', () => {
+    const script = `import Leaf from './Leaf.vue';`
+    const root = '<Leaf v-bind="$attrs" :width="640" />'
+    const component = (options = '', template = root) => `<script setup lang="ts">${script}${options}</script><template>${template}</template>`
+    project({
+      'Leaf.vue': `<script setup lang="ts">const props = defineProps<{ width: number, label?: string }>()</script><template><span /></template>`,
+      'Automatic.vue': component(),
+      'Enabled.vue': component('defineOptions({ inheritAttrs: true })'),
+      'Disabled.vue': component('defineOptions({ inheritAttrs: false })'),
+      'Comment.vue': component('', `<!-- stable root -->${root}`),
+      'Unknown.vue': component(`defineOptions({ inheritAttrs: Math.random() > 0.5 })`),
+      'Spread.vue': component(`import { options } from './options'; defineOptions({ ...options })`),
+      'ConditionalRoot.vue': component('const props = defineProps<{ show?: boolean }>()', '<Leaf v-if="props.show" v-bind="$attrs" :width="640" />'),
+      'TemplateRoot.vue': component('const props = defineProps<{ show?: boolean }>()', `<template v-if="props.show">${root}</template>`),
+      'MultipleRoots.vue': component('', `${root}<span />`),
+      'Nested.vue': component('', `<div>${root}</div>`),
+      'ConsumedWidth.vue': component('const props = defineProps<{ width?: number }>()'),
+      'OptionsFalse.vue': `<script lang="ts">import { defineComponent } from 'vue'; import Leaf from './Leaf.vue'; export default defineComponent({ components: { Leaf }, inheritAttrs: false })</script><template>${root}</template>`,
+      'options.ts': 'export const options = { inheritAttrs: Math.random() > 0.5 }',
+    }, (directory, service) => {
+      expect(service.getDiagnostics(directory).items.filter(item => ['VUE_TYPES_UNAVAILABLE', 'COMPONENT_ANALYSIS_FAILED'].includes(item.code))).toEqual([])
+      for (const name of ['Automatic', 'Enabled', 'Comment']) {
+        const component = service.getComponent(name, directory).component
+        const width = component.props.find(prop => prop.name === 'width')!
+        expect(width).toMatchObject({ origin: 'forwarded', required: false, default: null, type: { shape: { text: 'number' } } })
+        expect(width.source.some(source => source.path === `${name}.vue`
+          && readFileSync(join(directory, source.path), 'utf8').slice(source.start.offset, source.end.offset) === ':width="640"')).toBe(true)
+        expect(service.getDiagnostics(directory, name).items).toContainEqual(expect.objectContaining({ code: 'ATTRS_FORWARDING_DEFAULT_UNCONFIRMED' }))
+      }
+      for (const name of ['Disabled', 'MultipleRoots', 'Nested', 'OptionsFalse']) {
+        const component = service.getComponent(name, directory).component
+        expect(component.props.some(prop => prop.name === 'width')).toBe(false)
+        expect(component.props.find(prop => prop.name === 'label')).toMatchObject({ origin: 'forwarded' })
+        expect(component.extraction.missing).not.toContain('props')
+      }
+      for (const name of ['Unknown', 'Spread', 'ConditionalRoot', 'TemplateRoot']) {
+        expect(service.getComponent(name, directory).component.extraction.missing).toContain('props')
+        expect(service.getDiagnostics(directory, name).items).toContainEqual(expect.objectContaining({ code: 'ATTRS_FORWARDING_FALLTHROUGH_UNRESOLVED' }))
+      }
+      expect(service.getComponent('ConsumedWidth', directory).component.props.filter(prop => prop.name === 'width')).toEqual([expect.objectContaining({ origin: 'direct' })])
+      writeFileSync(join(directory, 'Automatic.vue'), component('defineOptions({ inheritAttrs: false })'))
+      service.refreshProject(directory)
+      expect(service.getComponent('Automatic', directory).component.props.some(prop => prop.name === 'width')).toBe(false)
+      expect(service.getDiagnostics(directory, 'Automatic').items.some(item => item.code === 'ATTRS_FORWARDING_DEFAULT_UNCONFIRMED')).toBe(false)
     })
   }, 30_000)
 

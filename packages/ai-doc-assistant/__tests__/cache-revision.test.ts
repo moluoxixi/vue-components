@@ -16,7 +16,7 @@ describe('knowledge cache algorithm revisions', () => {
       initial.scanProject(project)
       const path = join(cacheDirectory, readdirSync(cacheDirectory).find(path => path.endsWith('.json'))!)
       const cache = JSON.parse(readFileSync(path, 'utf8'))
-      cache.version = 3
+      cache.version -= 1
       writeFileSync(path, JSON.stringify(cache))
 
       const restored = new ComponentKnowledge({ root, cacheDirectory })

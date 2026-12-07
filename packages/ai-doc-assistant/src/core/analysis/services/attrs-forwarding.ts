@@ -7,6 +7,7 @@ export interface AttrsForwarding {
   evidence: SourceRange[]
   expression: string
   confirmed: boolean
+  fallthrough: 'enabled' | 'disabled' | 'unknown'
   reason?: string
   target:
     | { kind: 'local', id: string }
@@ -123,13 +124,20 @@ export function projectForwardedAttrs(
       }
 
       // Declared parent inputs are consumed by Vue, so they never remain in $attrs.
-      // A binding after $attrs overrides caller input; one before it is a fallback.
+      // Automatic attrs fallthrough is applied after render, so a proven component
+      // root treats every explicit binding as a fallback, regardless of its order.
       const consumedProps = new Set(component.props.map(prop => camelize(prop.name)))
+      const fallthrough = observed[0]?.fallthrough ?? 'unknown'
+      const explicit = example.props.filter(prop => prop.name !== '*')
+      if (fallthrough === 'unknown' && explicit.some(binding => binding.source.start.offset > attrs[0].source.start.offset
+        && !consumedProps.has(camelize(binding.name)) && child.props.some(prop => camelize(prop.name) === camelize(binding.name)))) {
+        report(component, 'FALLTHROUGH_UNRESOLVED', 'The root structure or inheritAttrs option could not prove whether automatic attrs fallthrough overrides explicit child bindings. Those prop inputs remain unverified.', path.source, ['props'])
+      }
       const fallbacks = new Map(example.props.filter(prop => prop.name !== '*'
-        && prop.source.start.offset < attrs[0].source.start.offset).map(prop => [camelize(prop.name), prop]))
+        && (fallthrough === 'enabled' || prop.source.start.offset < attrs[0].source.start.offset)).map(prop => [camelize(prop.name), prop]))
       const excludedProps = new Set([
         ...consumedProps,
-        ...example.props.filter(prop => prop.name !== '*' && prop.source.start.offset > attrs[0].source.start.offset).map(prop => camelize(prop.name)),
+        ...explicit.filter(prop => fallthrough !== 'enabled' && prop.source.start.offset > attrs[0].source.start.offset).map(prop => camelize(prop.name)),
       ])
       const mergedProps = child.props.filter(prop => !consumedProps.has(camelize(prop.name))
         && (['class', 'style'].includes(prop.name) || /^on[^a-z]/.test(prop.name))
@@ -197,7 +205,7 @@ export function projectForwardedAttrs(
         report(component, 'CONDITIONAL_REQUIRED', `The conditional $attrs target requires ${conditionalRequired.join(', ')} when rendered. These inputs are not marked unconditionally required on the wrapper.`, path.source, ['props'])
       }
       if (suppliedDefaults.length) {
-        report(component, 'DEFAULT_UNCONFIRMED', `The wrapper supplies ${suppliedDefaults.join(', ')} before $attrs, so callers can override them. Child defaults do not describe these wrapper expressions; inspect the binding evidence.`, path.source, ['props'])
+        report(component, 'DEFAULT_UNCONFIRMED', `The wrapper supplies ${suppliedDefaults.join(', ')} and callers can override them. Child defaults do not describe these wrapper expressions; inspect the binding evidence.`, path.source, ['props'])
       }
       const childMissing = child.extraction.missing.filter(item => ['props', 'events', 'types', 'sources'].includes(item))
       if (childMissing.length)
