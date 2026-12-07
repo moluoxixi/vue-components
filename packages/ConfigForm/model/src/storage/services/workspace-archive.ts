@@ -20,7 +20,10 @@ export function decodeWorkspaceBytes(value: string): Uint8Array {
   if (typeof value !== 'string' || value.length % 4 !== 0 || /[^a-z0-9+/=]/iu.test(value))
     throw new WorkspaceStorageError('STORAGE_INVALID', 'Expected canonical base64 data.')
   try {
-    const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0))
+    const binary = atob(value)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index++)
+      bytes[index] = binary.charCodeAt(index)
     if (encodeWorkspaceBytes(bytes) === value)
       return bytes
   }
