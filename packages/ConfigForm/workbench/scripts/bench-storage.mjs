@@ -60,7 +60,7 @@ const sourceHashes = Object.fromEntries(await Promise.all(provenanceFiles.map(as
 const cgroup = Object.fromEntries(await Promise.all(['cpu.max', 'memory.max', 'memory.current'].map(async file => [file, await readFile(`/sys/fs/cgroup/${file}`, 'utf8').then(value => value.trim()).catch(() => null)])))
 
 const report = {
-  schemaVersion: 1,
+  reportVersion: 1,
   label: String(args.label ?? 'working-tree'),
   startedAt: new Date().toISOString(),
   finishedAt: null,
