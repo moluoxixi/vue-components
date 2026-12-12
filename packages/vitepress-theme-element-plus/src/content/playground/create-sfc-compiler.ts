@@ -3,6 +3,13 @@ import type { ElementPlusDocsSfcCompiler, ElementPlusDocsSfcCompilerOptions } fr
 
 let compileVersion = 0
 
+async function loadSfcCompiler(): Promise<typeof import('vue3-sfc-loader')> {
+  // This is already a minified, standalone ES module. Let the site fingerprint
+  // it once and load it only when a visitor edits a live example.
+  const { default: url } = await import('vue3-sfc-loader/dist/vue3-sfc-loader.esm.js?url')
+  return import(/* @vite-ignore */ url)
+}
+
 function createVirtualPath(id: string, prefix: string): string {
   const safeId = id.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'demo'
   compileVersion += 1
@@ -31,7 +38,7 @@ export function createElementPlusDocsSfcCompiler(
 
     try {
       const [{ loadModule }, suppliedModules] = await Promise.all([
-        import('vue3-sfc-loader'),
+        loadSfcCompiler(),
         compilerOptions.createModuleCache(),
       ])
       const moduleCache = Object.assign(Object.create(null) as Record<string, unknown>, suppliedModules)

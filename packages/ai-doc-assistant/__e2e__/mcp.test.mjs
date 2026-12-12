@@ -114,7 +114,9 @@ it('official MCP client queries the real component library over stdio and refres
       // This escape hatch is explicitly authored as any; do not invent a tighter scope.
       assert.equal(indexed.type.shape.kind, 'any')
       const authored = await call(client, 'get_type_definition', { project, component: name, type: 'HeadlessTableSlots' })
-      assert.match(authored.type.raw, /Record<string,\s*\(\(scope: any\)/)
+      assert.match(authored.type.raw, /\[name: string\]:\s*\(\(scope: any\) => any\) \| undefined/)
+      assert.equal(indexed.source[0].path, 'src/HeadlessTable/types/slots.ts')
+      assert.equal(indexed.description, '按列配置的插槽名渲染表头、单元格或编辑器。')
     }
     else {
       assert.ok(indexed.parameters.some(parameter => parameter.type.references.some(reference => reference.kind === 'project')))

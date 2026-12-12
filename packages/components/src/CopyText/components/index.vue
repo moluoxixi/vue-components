@@ -5,6 +5,7 @@ import { Check, Clipboard, LoaderCircle } from '@lucide/vue'
 import { useTemplateRef } from 'vue'
 import HeadlessCopyText from '#components/HeadlessCopyText'
 
+/** 带状态反馈的复制文本组件，支持复制到剪贴板并显示加载、已复制或出错状态。 */
 defineOptions({ name: 'CopyText' })
 
 const props = withDefaults(defineProps<CopyTextProps>(), {

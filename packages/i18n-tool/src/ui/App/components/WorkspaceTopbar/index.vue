@@ -2,6 +2,7 @@
 import type { SanitizedConfigResponse } from '../../../../shared/protocol'
 import type { RequestStatus } from '../../state'
 import { Languages, RefreshCw, Wifi, WifiOff } from '@lucide/vue'
+import { ElButton, ElTooltip } from 'element-plus'
 
 const props = defineProps<{
   config?: SanitizedConfigResponse
@@ -35,17 +36,19 @@ defineEmits<{
         <WifiOff v-else :size="15" aria-hidden="true" />
         AI {{ props.config.ai.status === 'configured' ? 'ready' : 'missing' }}
       </span>
-      <el-tooltip content="Rescan locale resources" placement="bottom">
-        <el-button
-          class="icon-button"
-          circle
-          :loading="props.refreshStatus === 'loading'"
-          aria-label="Rescan locale resources"
-          @click="$emit('refresh')"
-        >
-          <RefreshCw v-if="props.refreshStatus !== 'loading'" :size="17" aria-hidden="true" />
-        </el-button>
-      </el-tooltip>
+      <ElTooltip :content="props.refreshStatus === 'loading' ? 'Wait for the current scan to finish.' : 'Rescan locale resources'" placement="bottom">
+        <span class="tooltip-trigger">
+          <ElButton
+            class="icon-button"
+            circle
+            :loading="props.refreshStatus === 'loading'"
+            aria-label="Rescan locale resources"
+            @click="$emit('refresh')"
+          >
+            <RefreshCw v-if="props.refreshStatus !== 'loading'" :size="17" aria-hidden="true" />
+          </ElButton>
+        </span>
+      </ElTooltip>
     </div>
   </header>
 </template>

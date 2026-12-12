@@ -24,7 +24,7 @@ const themeFallbacks: Record<WorkbenchThemePreference, string> = {
   dark: 'Dark',
 }
 const paletteFallbacks: Record<WorkbenchPaletteFamily, string> = {
-  ink: 'Ink Wash',
+  ink: 'Ink Blue',
   morandi: 'Morandi Cream',
   cyber: 'Cyber Tech',
   glass: 'Glassmorphism',

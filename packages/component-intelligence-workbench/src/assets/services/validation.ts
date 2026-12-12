@@ -122,7 +122,6 @@ export function inspectExample(draft: Pick<ExampleDraft, 'files' | 'componentIds
     checked.add(component.id)
     const props = new Map(component.props.map(prop => [camel(prop.name), prop]))
     const events = new Set(component.events.map(event => camel(event.name)))
-    const slots = new Set(component.slots.map(slot => slot.name))
     const unknownSeverity = (section: 'props' | 'slots') => component.extraction.status === 'failed' || missing.includes(section) || missing.includes('types') ? 'warning' : 'error'
     for (const { name, value } of uses.props) {
       const prop = props.get(camel(name))
@@ -136,7 +135,11 @@ export function inspectExample(draft: Pick<ExampleDraft, 'files' | 'componentIds
         issue('warning', 'UNKNOWN_EVENT', `${component.name} 的索引没有事件 ${name}，请确认是否为原生透传。`, uses.line)
     }
     for (const name of uses.slots) {
-      if (!slots.has(name) && !component.slots.some(slot => slot.dynamic))
+      if (component.slots.some(slot => !slot.dynamic && slot.name === name))
+        continue
+      if (component.slots.some(slot => slot.dynamic))
+        issue('warning', 'DYNAMIC_SLOT', `${component.name} 支持动态插槽，请核对 ${name} 是否与实际配置一致。`, uses.line)
+      else
         issue(name === 'default' ? 'warning' : unknownSeverity('slots'), 'UNKNOWN_SLOT', `${component.name} 的索引没有插槽 ${name}。`, uses.line)
     }
     if (uses.spread) {

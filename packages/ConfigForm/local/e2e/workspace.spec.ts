@@ -28,6 +28,45 @@ async function request<T>(path: string, input: unknown): Promise<T> {
   return workspaceRequest<T>(`${service.url}/api/config-form/${path}`, input)
 }
 
+test('opening the AI workspace consumes no previews until requested and retains linked drafts', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { document } = await request<PersistedProjectEnvelope>('create', { id: 'linked-draft', name: 'Linked draft', preset: 'element-plus', templateId: 'element-profile' })
+  let allocated = 0
+  page.on('request', (req) => {
+    if (req.url().endsWith('/preview-session/create'))
+      allocated++
+  })
+  const url = `${service.url}/#/assistant/new?projectId=${document.id}`
+  const design = page.getByRole('link', { name: '继续设计', exact: true })
+  for (let i = 0; i < 40; i++) {
+    await page.goto(url)
+    await expect(design).toBeVisible()
+    if (i === 0 || i === 39)
+      await expect(page.frameLocator('iframe[data-preview-runtime-host]').locator('[data-field="name"]')).toBeVisible()
+    if (i < 39) {
+      await page.getByRole('link', { name: '返回项目', exact: true }).click()
+      await expect(design).toHaveCount(0)
+    }
+  }
+  expect(allocated).toBe(0)
+  await page.getByRole('button', { name: '创建预览链接', exact: true }).click()
+  await expect(page).toHaveURL(/#\/assistant\/(?!new)[^/?]+$/)
+  const sessionId = page.url().split('/').pop()!
+  await request('preview-session/apply', {
+    sessionId,
+    commandId: 'unsaved-rename',
+    expectedSessionRevision: 0,
+    label: 'Rename',
+    operations: [{ type: 'project.rename', name: 'Only in draft' }],
+  })
+  await expect(page.getByRole('heading', { name: 'Only in draft' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Only in draft' })).toBeVisible()
+  expect(allocated).toBe(1)
+  expect((await service.repository.get(document.id))?.document.name).toBe('Linked draft')
+  await request('preview-session/close', { sessionId })
+})
+
 test('separate browser contexts share projects, refresh saved edits, and preserve a conflicting local draft', async ({ page, browser }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -40,15 +79,16 @@ test('separate browser contexts share projects, refresh saved edits, and preserv
     const created = await request<PersistedProjectEnvelope>('create', { id: 'shared-browser', name: 'Shared account', preset: 'element-plus', templateId: 'element-profile' })
     await expect(page.getByText('Shared account', { exact: true }).first()).toBeVisible()
     await expect(right.getByText('Shared account', { exact: true }).first()).toBeVisible()
-    await page.getByRole('button', { name: 'Storage: workspace', exact: true }).hover()
+    await page.getByRole('button', { name: 'Storage: database', exact: true }).hover()
     await expect(page.getByRole('tooltip')).toContainText('config-form-browser-')
     const surfaceId = created.document.homeSurfaceId
     await page.goto(`${service.url}/#/projects/${created.document.id}/pages/${surfaceId}/design`)
+    await page.getByRole('button', { name: 'Design', exact: true }).click()
     const canvas = page.frameLocator('iframe[data-design-runtime-variant="canvas"]')
     await expect(canvas.locator('[data-field="name"]')).toContainText('Name')
     await request('operations', { projectId: created.document.id, expectedRepositoryRevision: 0, commandId: 'remote-field', label: 'Rename field', operations: [{ type: 'node.settings', surfaceId, nodeId: 'profile-name', settings: { kind: 'field', component: 'element.input', field: 'name', label: 'Shared name', defaultValue: '' } }] })
     await expect(canvas.locator('[data-field="name"]')).toContainText('Shared name')
-    await expect(page.locator('.revision-state')).toContainText('v1')
+    await expect(page.locator('.revision-state')).toHaveAttribute('data-repository-revision', '1')
 
     // Hold autosave while another client commits, forcing the real conflict path.
     const held = new Promise<void>(accept => releaseCommit = accept)
@@ -57,12 +97,11 @@ test('separate browser contexts share projects, refresh saved edits, and preserv
         await held
       await route.continue()
     })
-    await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Designer navigation' }).getByRole('button', { name: 'Layers', exact: true }).click()
     await page.locator('[data-layer-id="profile-name"] .designer-layer-select').click()
-    const showProperties = page.getByRole('button', { name: 'Show properties', exact: true })
-    if (await showProperties.isVisible())
-      await showProperties.click()
-    const inspector = page.locator('.mx-config-form-designer__properties')
+    const inspector = page.getByRole('complementary', { name: 'Properties', exact: true })
+    if (!await inspector.isVisible())
+      await page.getByRole('button', { name: 'Properties inspector', exact: true }).click()
     const label = inspector.getByRole('textbox', { name: /^(Label|标签)$/ })
     await label.fill('My unsaved name')
     await label.press('Tab')

@@ -155,7 +155,7 @@
   display: grid;
   min-width: 0;
   min-height: 54px;
-  @apply py-2 px-3;
+  @apply py-2 px-4;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   @apply gap-4;
@@ -273,7 +273,7 @@
   min-height: 0;
   @apply p-4;
   overflow: hidden;
-  background: var(--wb-surface);
+  background: var(--wb-workspace-bg);
 }
 
 .template-runtime-preview .design-runtime-host {
@@ -290,7 +290,7 @@
   height: 100%;
   @apply p-4;
   border: 1px solid var(--wb-canvas-frame);
-  border-radius: 4px;
+  border-radius: 10px;
   background: var(--wb-canvas-sheet);
 }
 
@@ -416,6 +416,16 @@
   }
   .template-detail-header dl > div:last-child {
     grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1000px) {
+  .is-quick-start .template-workspace-layout {
+    grid-template-columns: clamp(238px, 32vw, 282px) minmax(0, 1fr);
+  }
+
+  .is-quick-start .template-catalog-pane {
+    display: block;
   }
 }
 

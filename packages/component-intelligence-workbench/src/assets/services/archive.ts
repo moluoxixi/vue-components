@@ -7,6 +7,7 @@ import { ASSET_FORMAT, assetLibrary, EXAMPLE_FILE_COUNT_LIMIT, exampleDraft, FIL
 import { bytes } from './storage.js'
 
 const entryLimit = 2048
+const tooLarge = () => new Error('示例包超过 32 MiB。请分批导出，或在设置中使用本机备份保留完整历史。')
 const libraryFile = 'component-intelligence-library.json'
 const sourceIndex = 'component-intelligence-sources.json'
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`, 'utf8')
@@ -54,29 +55,43 @@ function zipFiles(files: Record<string, Uint8Array>) {
   for (const [path, data] of Object.entries(files)) {
     size += data.length
     if (data.length > (path === libraryFile ? TRANSFER_LIMIT : FILE_LIMIT) || size > TRANSFER_LIMIT)
-      throw new Error('示例包解压后超过 32 MiB，或单个源码文件超过 2 MiB。')
+      throw new Error('示例包解压后超过 32 MiB，或单个源码文件超过 2 MiB。请减少导出数量，或在设置中使用本机备份。')
   }
-  return zipSync(files, { level: 6 })
+  const data = zipSync(files, { level: 6 })
+  if (data.length > TRANSFER_LIMIT)
+    throw tooLarge()
+  return data
 }
 
 export function exportLibrary(library: AssetLibrary, format: 'json' | 'zip' | 'source') {
+  // Reject an oversized history before allocating all file buffers or serializing the full library.
+  let size = 0
+  for (const asset of library.assets) {
+    const versions = format === 'source' ? asset.versions.slice(-1) : asset.versions
+    for (const version of versions) {
+      for (const file of version.draft.files) {
+        size += Buffer.byteLength(file.content, format === 'json' ? 'utf8' : file.encoding)
+        if (size > TRANSFER_LIMIT)
+          throw tooLarge()
+      }
+    }
+  }
   if (format === 'json') {
     const data = json(library)
     if (data.length > TRANSFER_LIMIT)
-      throw new Error('JSON 大于 32 MiB。请分批导出。')
+      throw tooLarge()
     return { filename: 'component-intelligence-examples.json', type: 'application/json', data }
   }
   const files: Record<string, Uint8Array> = Object.create(null)
   if (format === 'source') {
     const entries = library.assets.map((asset) => {
       const { draft } = asset.versions.at(-1)!
-      const group = library.assets.length === 1 ? '' : `asset-${asset.id}/`
+      const atRoot = library.assets.length === 1 && hasUniquePaths([libraryFile, sourceIndex, ...draft.files.map(file => file.path)])
+      const group = atRoot ? '' : `asset-${asset.id}/`
       for (const file of draft.files)
         files[group + file.path] = bytes(file)
       return { name: draft.name, files: draft.files.map(file => ({ ...file, content: group + file.path })), components: draft.componentIds }
     })
-    if (Object.hasOwn(files, sourceIndex))
-      throw new Error(`源码目录已使用保留文件名 ${sourceIndex}。请修改文件名后再导出。`)
     files[sourceIndex] = json({ formatVersion: ASSET_FORMAT, entries })
     return { filename: 'component-intelligence-source.zip', type: 'application/zip', data: zipFiles(files) }
   }
@@ -176,8 +191,11 @@ type TransferContents = { files: number, unknown: string[] } & (
   | { format: 'source', sources: SourceGroup[], library?: never }
 )
 export function readTransfer(input: TransferInput): TransferContents {
-  if (input.format === 'source')
+  if (input.format === 'source') {
+    if (input.files.reduce((size, file) => size + Buffer.byteLength(file.content, file.encoding), 0) > TRANSFER_LIMIT)
+      throw new Error('源码文件总大小超过 32 MiB。')
     return { format: input.format, files: input.files.length, sources: [{ name: input.filename || '源码示例', files: input.files, componentIds: [] }], unknown: [] }
+  }
   const data = Buffer.from(input.content, 'base64')
   if (data.length > TRANSFER_LIMIT)
     throw new Error('文件大于 32 MiB。')

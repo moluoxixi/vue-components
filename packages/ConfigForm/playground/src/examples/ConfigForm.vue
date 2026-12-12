@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ElTabPane, ElTabs } from 'element-plus'
-import { shallowRef } from 'vue'
-import { AntdConfigForm, ElementConfigForm } from './ConfigForm/components'
+import { defineAsyncComponent, shallowRef } from 'vue'
+import { ElementConfigForm } from './ConfigForm/components'
 
 type LibraryTab = 'element' | 'antd'
 
+const AntdConfigForm = defineAsyncComponent(() => import('./ConfigForm/components/AntdConfigForm.vue'))
 const activeLibrary = shallowRef<LibraryTab>('element')
 </script>
 
@@ -23,7 +24,7 @@ export const exampleMeta = {
     <ElTabPane label="Element" name="element">
       <ElementConfigForm />
     </ElTabPane>
-    <ElTabPane label="Antd" name="antd">
+    <ElTabPane label="Antd" name="antd" lazy>
       <AntdConfigForm />
     </ElTabPane>
   </ElTabs>

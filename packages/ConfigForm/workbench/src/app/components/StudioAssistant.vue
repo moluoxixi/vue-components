@@ -7,18 +7,19 @@ import type { PreviewViewport } from '../../studio'
 import type { AgentApprovalMode } from '../types'
 import type { RevisionPreviewCapture } from '../types/revision-preview'
 import type { AgentRequest, AgentRun, AgentTurn } from './StudioAssistant/types'
-import { Check, File, GitCompareArrows, LoaderCircle, LocateFixed, MessageSquarePlus, MessageSquareText, Plus, RefreshCw, Scan } from '@lucide/vue'
+import { Check, File, GitCompareArrows, LoaderCircle, LocateFixed, MessageSquarePlus, MessageSquareText, Plus, RefreshCw, Scan, Settings2, Sparkles } from '@lucide/vue'
 import { applyChatProgress, buildChatHistory, ChatAnnotations, ChatApprovalPicker, ChatComposer, ChatHistory, ChatModelPicker, ChatQueue, ChatThread, ChatWorkspace, finishChatProgress, readChatEvents, useChatQueue, useChatSessions } from '@moluoxixi/ai-chat'
-import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, WORKSPACE_STREAM_TYPE, workspaceRequest } from '@moluoxixi/config-form-studio/client'
+import { WORKSPACE_API_PATH, WORKSPACE_STREAM_TYPE, workspaceRequest, workspaceRequestHeaders } from '@moluoxixi/config-form-studio/client'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
 import WorkbenchCommandHint from '../../components/WorkbenchCommandHint/index.vue'
 import { provideRuntimeResourceUrls } from '../../runtime-host'
-import { useWorkspaceStorage } from '../../storage'
+import { createConversationStorage, useWorkspaceStorage } from '../../storage'
 import { cloneWorkbenchJson } from '../../utils'
 import { discoverWorkspaceUrl } from '../services'
 import { agentApprovalChoices, canAutoApplyAgentProposal } from '../services/agent-approval'
 import { prepareRevisionPreview } from '../services/revision-preview'
+import ModelSetupDialog from './ModelSetupDialog.vue'
 import '@moluoxixi/ai-chat/style.css'
 
 type ElementAnnotation = ChatAnnotation<StudioLayerChatTarget>
@@ -81,6 +82,7 @@ const annotationLabel = computed(() => {
 const workspace = ref<string>()
 const status = ref<AssistantStatus>()
 const connecting = ref(true)
+const showModelSetup = ref(false)
 const modelProfiles = shallowRef<ChatModelProfile[]>([])
 const modelChoice = ref<ChatModelChoice>()
 const loadingModels = ref(false)
@@ -103,30 +105,30 @@ const frames = shallowRef<RevisionPreviewCapture[]>([])
 const frameDocuments = shallowRef<ProjectDocument[]>([])
 const readyToSteer = ref<string>()
 const storageError = ref(false)
+const concurrentHistory = ref(false)
 const storage = useWorkspaceStorage()
 const conversations = useChatSessions<AgentTurn, ChatDraft<StudioLayerChatTarget>, AgentRequest>({
   key: props.document.id,
   newDraft: () => ({ text: '', attachments: [], references: [], annotations: [] }),
-  storage: {
-    async read(key) {
-      const value = await (await storage.ensureStorage()).records.get('conversations', key)
-      return value === null ? null : JSON.stringify(value)
-    },
-    async write(key, value) {
-      await (await storage.ensureStorage()).records.write('conversations', [{ key, value: JSON.parse(value) }])
-    },
-  },
+  storage: createConversationStorage(storage.ensureStorage, (key) => {
+    if (key === props.document.id)
+      concurrentHistory.value = true
+  }),
   onStorageError: () => storageError.value = true,
 })
 const turns = computed(() => conversations.current.value.turns)
 const composer = computed(() => conversations.current.value.draft)
 const message = computed({ get: () => composer.value.text, set: value => composer.value.text = value })
 const annotations = computed({ get: () => composer.value.annotations, set: value => composer.value.annotations = value })
-const sessionItems = computed(() => conversations.sessions.value.map(item => ({
-  id: item.id,
-  title: item.turns[0]?.prompt.trim().slice(0, 90) || item.turns[0]?.target || (zh.value ? '新会话' : 'New conversation'),
-  archived: item.archived,
-})))
+const sessionItems = computed(() => conversations.sessions.value.map((item) => {
+  const isCopy = 'conflictCopy' in item && item.conflictCopy
+  // Copies often share the opening prompt. Show the edit that distinguishes each one.
+  const draftText = item.draft.text?.trim()
+  const title = (isCopy ? draftText || item.turns.at(-1)?.prompt.trim() : '')
+    || item.turns[0]?.prompt.trim() || item.turns[0]?.target || draftText || (zh.value ? '新会话' : 'New conversation')
+  const prefix = isCopy ? (zh.value ? '会话副本 · ' : 'Concurrent copy · ') : ''
+  return { id: item.id, title: prefix + title.slice(0, 90), archived: item.archived }
+}))
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
 function focus(): void {
@@ -237,13 +239,31 @@ defineExpose({
 provideRuntimeResourceUrls(() => frameDocuments.value, props.readEmbedded, cause => frameError.value = (cause as Error).message)
 
 const targetSurfaceId = computed(() => annotationSurfaceId.value ?? props.surfaceId)
-const currentPageName = computed(() => props.document.surfacesById[targetSurfaceId.value]?.name ?? props.document.name)
+const currentSurface = computed(() => props.document.surfacesById[targetSurfaceId.value])
+const currentPageName = computed(() => currentSurface.value?.name ?? props.document.name)
+const starter = computed(() => {
+  if (currentSurface.value?.graph.root.length) {
+    return zh.value
+      ? { label: '优化手机布局', prompt: '帮我检查这个页面在手机上的显示，优化布局和间距，保留现有内容与交互。' }
+      : { label: 'Improve mobile layout', prompt: 'Improve the mobile layout and spacing of this page while keeping its content and interactions.' }
+  }
+  return zh.value
+    ? { label: '生成客户管理页', prompt: '帮我生成一个现代化的 CRM 客户管理页面。' }
+    : { label: 'Design a customer management page', prompt: 'Design a modern CRM page for managing customers.' }
+})
+
+function useStarter(): void {
+  if (!message.value.trim())
+    message.value = starter.value.prompt
+  focus()
+}
+
 const sessionTitle = computed(() => turns.value[0] ? sessionItems.value.find(item => item.id === conversations.activeId.value)?.title : currentPageName.value)
 const targetAnnotations = computed(() => annotations.value.filter(note => note.target.surfaceId === targetSurfaceId.value))
 const annotationPages = computed(() => [...new Set(annotations.value.map(note => note.target.surfaceId))])
 const annotationPageLabel = (note: ElementAnnotation) => note.target.surfaceId === targetSurfaceId.value ? undefined : props.document.surfacesById[note.target.surfaceId]?.name
 const targetReferences = computed(() => composer.value.references.filter(item => item.target.surfaceId === targetSurfaceId.value))
-const references = computed<LayerReference[]>(() => Object.keys(props.document.surfacesById[targetSurfaceId.value]?.graph.nodesById ?? {}).map(nodeId => ({
+const references = computed<LayerReference[]>(() => Object.keys(currentSurface.value?.graph.nodesById ?? {}).map(nodeId => ({
   id: `${targetSurfaceId.value}:${nodeId}`,
   label: componentLabel(targetSurfaceId.value, nodeId) ?? nodeId,
   target: { surfaceId: targetSurfaceId.value, nodeId },
@@ -470,6 +490,15 @@ const switchSessionReason = computed(() => {
   return undefined
 })
 
+async function reloadHistory(): Promise<void> {
+  const id = props.document.id
+  await saveHistory()
+  if (storageError.value || switchSessionReason.value || props.document.id !== id)
+    return
+  concurrentHistory.value = false
+  await conversations.restore(id)
+}
+
 function updateConversations(update: () => void): boolean {
   if (switchSessionReason.value)
     return false
@@ -505,7 +534,7 @@ async function refreshModels(force = false): Promise<void> {
     return
   loadingModels.value = true
   try {
-    const profiles = await workspaceRequest<ChatModelProfile[]>(`${workspace.value}${WORKSPACE_API_PATH}/ai/models`, { refresh: force }, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000) }))
+    const profiles = await workspaceRequest<ChatModelProfile[]>(`${workspace.value}${WORKSPACE_API_PATH}/ai/models`, { refresh: force }, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000) }), storage.adapter.value?.workspaceId)
     if (profiles.length)
       modelProfiles.value = profiles
     const saved = modelChoice.value ?? JSON.parse(storage.getItem(modelPreferenceKey()) ?? 'null') as ChatModelChoice | undefined
@@ -522,22 +551,24 @@ async function refreshModels(force = false): Promise<void> {
   finally { loadingModels.value = false }
 }
 
-async function connect(): Promise<void> {
+async function connect(): Promise<boolean> {
   connecting.value = true
   error.value = ''
   try {
-    workspace.value = await discoverWorkspaceUrl()
+    workspace.value = storage.adapter.value?.endpoint ?? await discoverWorkspaceUrl()
     status.value = workspace.value
-      ? await workspaceRequest<AssistantStatus>(`${workspace.value}${WORKSPACE_API_PATH}/ai/status`, {}, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(5000) }))
+      ? await workspaceRequest<AssistantStatus>(`${workspace.value}${WORKSPACE_API_PATH}/ai/status`, {}, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(5000) }), storage.adapter.value?.workspaceId)
       : undefined
     modelProfiles.value = status.value?.profiles ?? []
     void refreshModels()
   }
   catch {
     status.value = undefined
+    modelProfiles.value = []
     error.value = zh.value ? '本地服务未连接。启动后可重试。' : 'The local service is unreachable. Start it and retry.'
   }
   finally { connecting.value = false }
+  return status.value?.configured === true
 }
 
 function clearDraft(): void {
@@ -609,7 +640,7 @@ async function steer(request: AgentRequest): Promise<void> {
     await workspaceRequest(`${workspace.value}${WORKSPACE_API_PATH}/ai/propose/steer`, {
       runId: run.id,
       ...toGuidance(request),
-    }, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000) }))
+    }, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8000) }), storage.adapter.value?.workspaceId)
     recordGuidance(run, request)
   }
   catch (cause) {
@@ -625,10 +656,20 @@ async function steer(request: AgentRequest): Promise<void> {
   }
 }
 
+function proposalFailure(failure?: { code?: string, message?: string }, status?: number): string {
+  if (failure?.code === 'AI_QUOTA')
+    return zh.value ? '模型额度不足。请检查服务商账户的余额和用量上限，或切换可用模型。' : 'Model quota exhausted. Check your provider balance and spending limit, or switch models.'
+  if (failure?.code === 'AI_RATE_LIMIT')
+    return zh.value ? '模型请求过于频繁。请稍后重试。' : 'Too many requests. Try again shortly.'
+  if (status === 429 || failure?.code === 'AI_LIMIT_UNKNOWN')
+    return zh.value ? '服务商限制了本次请求，未说明具体原因。请检查额度和请求频率。' : 'The provider did not specify which limit was reached. Check your quota and request rate.'
+  return failure?.message || (zh.value ? '本地服务请求失败。' : 'The local service request failed.')
+}
+
 async function readProposal(response: Response, run: AgentRun, turn: AgentTurn, saveSummary: (summary: ChatHistorySummary) => Promise<void>): Promise<StudioEditProposal> {
   if (!response.ok) {
-    const body = await response.json() as { error?: { message: string } }
-    throw new Error(body.error?.message || (zh.value ? '本地服务请求失败。' : 'The local service request failed.'))
+    const body = await response.json().catch(() => undefined)
+    throw new Error(proposalFailure(body?.error, response.status))
   }
   if (!response.body || !response.headers.get('content-type')?.includes(WORKSPACE_STREAM_TYPE))
     throw new Error(zh.value ? '本地服务没有返回有效的对话内容。' : 'The service did not return a valid conversation stream.')
@@ -637,7 +678,7 @@ async function readProposal(response: Response, run: AgentRun, turn: AgentTurn, 
   for await (const event of readChatEvents<StudioProposalEvent>(response.body)) {
     run.controller.signal.throwIfAborted()
     if (event.type === 'error')
-      throw new Error(event.message)
+      throw new Error(proposalFailure(event))
     if (event.type === 'progress' && event.stage === 'changes')
       turn.changes = event.count
     if (event.type === 'guidance') {
@@ -864,7 +905,7 @@ async function executeRequest(run: AgentRun): Promise<boolean> {
     const snapshot = { document: cloneWorkbenchJson(props.document) as ProjectDocument, version: props.editVersion }
     const response = await fetch(`${workspace.value}${WORKSPACE_API_PATH}/ai/propose`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': WORKSPACE_STREAM_TYPE, [WORKSPACE_REQUEST_HEADER]: '1' },
+      headers: { ...workspaceRequestHeaders(storage.adapter.value?.workspaceId), Accept: WORKSPACE_STREAM_TYPE },
       body: JSON.stringify({
         runId: run.id,
         document: snapshot.document,
@@ -1006,6 +1047,7 @@ watch(() => props.document.id, (id) => {
   closeAnnotation(false)
   error.value = ''
   storageError.value = false
+  concurrentHistory.value = false
   void conversations.restore(id)
 })
 watch(conversations.ready, (ready) => {
@@ -1104,15 +1146,16 @@ onBeforeUnmount(() => {
     >
       <template #empty>
         <div class="studio-agent-empty">
-          <h3>{{ zh ? '想设计什么？' : 'What are we designing?' }}</h3>
+          <Sparkles v-if="props.layout === 'page'" :size="34" :stroke-width="1.4" aria-hidden="true" />
+          <h3>{{ zh ? `想在「${currentPageName}」里做什么？` : `What would you like to build in ${currentPageName}?` }}</h3>
           <p>{{ zh ? '描述页面、布局或交互。选中组件后，可继续调整细节。' : 'Describe a page, a layout or an interaction. Select a component to work on the details.' }}</p>
-          <button type="button" @click="message = zh ? '帮我生成一个现代化的 CRM 客户管理页面。' : 'Design a modern CRM page for managing customers.'; focus()">
-            {{ zh ? '生成客户管理页' : 'Design a customer management page' }}
+          <button type="button" @click="useStarter">
+            {{ message.trim() ? (zh ? '继续编辑草稿' : 'Continue your draft') : starter.label }}
           </button>
         </div>
       </template>
       <template #annotation="{ annotation }">
-        <button type="button" class="studio-agent-text-action" :title="zh ? '定位批注' : 'Locate annotation'" @click="locateSentAnnotation(annotation)">
+        <button type="button" class="studio-agent-text-action studio-agent-sent-note" :title="zh ? '定位批注' : 'Locate annotation'" @click="locateSentAnnotation(annotation)">
           <LocateFixed :size="13" aria-hidden="true" /> {{ annotation.label }} · {{ annotation.text }}
         </button>
       </template>
@@ -1149,6 +1192,12 @@ onBeforeUnmount(() => {
           {{ zh ? '重试加载' : 'Retry loading' }}
         </button>
       </p>
+      <p v-if="concurrentHistory" class="studio-agent-notice" role="status">
+        {{ zh ? '其他窗口也修改了会话，已保留不同版本。' : 'Another window edited these conversations. Both versions are preserved.' }}
+        <button v-if="!switchSessionReason" type="button" @click="reloadHistory">
+          {{ zh ? '刷新会话' : 'Reload conversations' }}
+        </button>
+      </p>
       <!-- @vue-generic {AgentRequest} -->
       <ChatQueue
         v-if="pending.length"
@@ -1180,7 +1229,9 @@ onBeforeUnmount(() => {
         :suggestions="references"
         :chinese="zh"
         :label="zh ? '告诉 Agent 要修改什么' : 'Message Agent'"
-        :placeholder="zh ? '继续告诉 Agent 你想怎么改…' : 'Tell Agent what to change…'"
+        :placeholder="turns.length
+          ? (zh ? '继续告诉 Agent 你想怎么改…' : 'Tell Agent what to change…')
+          : (zh ? '描述你想做的页面或改动…' : 'Describe a page or a change…')"
         :allow-attachments="status?.configured"
         :allow-images="currentModel?.images"
         :busy="generating"
@@ -1234,7 +1285,13 @@ onBeforeUnmount(() => {
           </WorkbenchCommandHint>
         </template>
         <template #end>
-          <WorkbenchCommandHint v-if="!connecting && !status?.configured" :label="zh ? '重新连接本地工作区' : 'Reconnect to the local workspace'">
+          <WorkbenchCommandHint v-if="!connecting && status && !status.configured" :label="zh ? '查看模型配置说明' : 'View model setup instructions'">
+            <button type="button" class="studio-agent-tool studio-agent-status" @click="showModelSetup = true">
+              <Settings2 :size="14" aria-hidden="true" />
+              <span>{{ zh ? '配置模型' : 'Set up model' }}</span>
+            </button>
+          </WorkbenchCommandHint>
+          <WorkbenchCommandHint v-else-if="!connecting && !status" :label="zh ? '重新连接本地工作区' : 'Reconnect to the local workspace'">
             <button type="button" class="studio-agent-tool studio-agent-status" :aria-label="zh ? '重新连接' : 'Reconnect'" @click="connect">
               <RefreshCw :size="14" aria-hidden="true" />
               <span role="status">{{ connectionText }}</span>
@@ -1250,6 +1307,7 @@ onBeforeUnmount(() => {
     </template>
   </ChatWorkspace>
 
+  <ModelSetupDialog v-if="showModelSetup" :chinese="zh" :check="connect" @close="showModelSetup = false" />
   <StudioAnnotationEditor
     v-if="annotationEditor"
     :key="annotationEditor.note.id"
@@ -1303,8 +1361,9 @@ onBeforeUnmount(() => {
   --chat-inset: var(--wb-control-bg);
   --chat-text: var(--wb-text-strong);
   --chat-muted: var(--wb-muted);
-  --chat-line: var(--wb-separator);
-  --chat-accent: var(--wb-accent-text);
+  --chat-line: color-mix(in srgb, var(--wb-text-strong) 10%, var(--wb-surface));
+  --chat-accent: var(--wb-text-strong);
+  --chat-accent-ink: var(--wb-surface);
   --chat-warning: var(--wb-warning);
   --chat-danger: var(--wb-danger);
   --chat-visible-height: var(--wb-visible-height, 100dvh);
@@ -1352,22 +1411,43 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-.studio-agent-empty h3 { color: var(--wb-text-strong); font-size: clamp(21px, 3vw, 28px); }
+.studio-agent-empty > svg { opacity: .52; }
+.studio-agent-empty h3, .studio-agent-empty p { @apply m-0; overflow-wrap: anywhere; }
+.studio-agent-empty h3 {
+  color: var(--wb-text-strong);
+  font-size: clamp(20px, 2.3vw, 27px);
+  font-weight: 550;
+  line-height: 1.45;
+  text-wrap: balance;
+}
 
 .studio-agent-empty button {
   width: fit-content;
-  @apply py-1 px-2;
-  border: 1px solid var(--wb-separator);
-  border-radius: 5px;
-  color: var(--wb-accent-text);
-  background: var(--wb-elevated);
+  @apply py-2 px-3;
+  border: 0;
+  border-radius: 16px;
+  color: var(--wb-text);
+  background: var(--wb-control-bg);
   cursor: pointer;
 }
+.studio-agent-empty button:hover { background: var(--wb-hover); }
 
 .studio-agent-step { color: var(--wb-muted); font-size: 11px; }
 .studio-review-removals { color: var(--wb-danger); font-size: 12px; }
 .studio-review-removals summary { cursor: pointer; }
 .studio-review-removals ul { max-height: 80px; @apply my-1 ps-4; overflow: auto; }
+
+.studio-agent-notice {
+  @apply m-0;
+  @apply py-2 px-3;
+  font-size: 12px;
+  line-height: 1.5;
+
+  button {
+    color: inherit;
+    text-decoration: underline;
+  }
+}
 
 .studio-agent-error {
   color: var(--wb-danger);
@@ -1388,6 +1468,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.studio-agent-sent-note { color: inherit; overflow-wrap: anywhere; }
 .studio-agent-text-action:disabled { color: var(--wb-disabled); cursor: default; }
 
 .studio-agent-tool {
@@ -1417,6 +1498,9 @@ onBeforeUnmount(() => {
 
 @media (width < 440px) {
   .studio-agent-context-trigger { max-width: 76px; }
+}
+@media (width < 380px) {
+  .studio-agent-context-trigger span { @apply sr-only; }
 }
 .studio-agent-context-trigger svg { flex: none; }
 .studio-agent-context-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import type { AssetDetails, ComponentPage, ComponentSummary, ExampleDraft, ExportFormat, ValidationResult } from '../../../../shared'
+import type { AssetDetails, ComponentSummary, ExampleDraft, ExportFormat, ValidationResult } from '../../../../shared'
 import { ArrowLeft, Check, Download, History, Pencil, Plus, Save, Sparkles, Star, Trash2 } from '@lucide/vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref, shallowRef, toRaw, watch, watchEffect } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
+import { EXAMPLE_FILE_COUNT_LIMIT } from '../../../../shared'
 import { useFilters, useResource } from '../../../composables/resource'
 import { useWorkbench } from '../../../composables/workbench'
-import { assetStatusNames, dateLabel, errorMessage, impactNames, params, post, request } from '../../../services/api'
+import { assetStatusNames, dateLabel, errorMessage, impactNames, post, request } from '../../../services/api'
 import { assetExportOptions, downloadFile, exportAssets, readFiles } from '../../../services/transfer'
 import CodeBlock from '../../CodeBlock.vue'
 import FilterSelect from '../../FilterSelect.vue'
 import StatusPane from '../../StatusPane.vue'
-import ComponentPicker from './ComponentPicker.vue'
+import ComponentAssociations from './ComponentAssociations.vue'
 import 'element-plus/es/components/message-box/style/css'
 
 const props = defineProps<{ id: string, sourceComponent?: Pick<ComponentSummary, 'id' | 'name'> }>()
@@ -34,11 +35,15 @@ const baseline = shallowRef('')
 const editingBase = shallowRef<{ expected?: string, base?: string }>()
 const selectedFile = ref('')
 const fileName = ref('')
+const newFileHint = computed(() => {
+  if (draft.value?.files.length === EXAMPLE_FILE_COUNT_LIMIT)
+    return `每条示例最多 ${EXAMPLE_FILE_COUNT_LIMIT} 个文件，请先移除文件。`
+  return fileName.value.trim() ? undefined : '输入相对文件路径后可以创建。'
+})
 const confirmation = ref('')
 const checking = shallowRef<ValidationResult>()
 const pending = ref('')
 const error = ref('')
-const selectedComponent = ref('')
 const compareFrom = ref('')
 const compareTo = ref('')
 const exportFormat = ref<ExportFormat>('zip')
@@ -49,7 +54,6 @@ const generated = computed(() => {
   return editing.value && seed?.project === project.value && (seed.target?.id ?? 'new') === props.id ? seed.generated : undefined
 })
 const sourceNames = { manual: '手动编辑', ai: 'AI 生成', import: '导入', restore: '恢复历史', validation: '重新校验' }
-const componentOptions = useResource(signal => indexed.value ? query<ComponentPage>(`components?${params({ limit: 100 })}`, signal) : undefined)
 const activeFiles = computed(() => editing.value ? draft.value?.files : version.value?.draft.files)
 const file = computed(() => activeFiles.value?.find(file => file.path === selectedFile.value) ?? activeFiles.value?.[0])
 const compareVersions = computed(() => [asset.value?.versions.find(item => item.id === compareFrom.value), asset.value?.versions.find(item => item.id === compareTo.value)] as const)
@@ -146,7 +150,7 @@ function setText(key: 'tags' | 'dependencies', value: string) {
 }
 
 function addFile() {
-  if (!draft.value || !fileName.value.trim())
+  if (!draft.value || newFileHint.value)
     return
   const path = fileName.value.trim()
   if (draft.value.files.some(item => item.path === path)) {
@@ -167,8 +171,8 @@ function addFiles(event: Event) {
     const next = await readFiles(files)
     if (next.some(file => draft.value!.files.some(item => file.path === item.path)))
       throw new Error('已存在同名文件。可先移除旧文件再导入。')
-    if (draft.value!.files.length + next.length > 64)
-      throw new Error('每条示例最多 64 个文件。')
+    if (draft.value!.files.length + next.length > EXAMPLE_FILE_COUNT_LIMIT)
+      throw new Error(`每条示例最多 ${EXAMPLE_FILE_COUNT_LIMIT} 个文件。`)
     draft.value!.files.push(...next)
     selectedFile.value = next[0].path
   })
@@ -176,11 +180,6 @@ function addFiles(event: Event) {
 function removeFile(path: string) {
   if (draft.value && draft.value.files.length > 1)
     draft.value.files = draft.value.files.filter(item => item.path !== path)
-}
-function addComponent() {
-  if (draft.value && selectedComponent.value && !draft.value.componentIds.includes(selectedComponent.value))
-    draft.value.componentIds.push(selectedComponent.value)
-  selectedComponent.value = ''
 }
 
 function save() {
@@ -345,7 +344,7 @@ const importedValidation = computed(() => !editing.value && Boolean(asset.value?
         </button><span v-if="editing && draft" class="control-wrap" :title="draft.files.length <= 1 ? '示例至少需要保留一个文件。' : undefined"><button type="button" class="button danger" :disabled="draft.files.length <= 1" @click="removeFile(file.path)">移除此文件</button></span>
       </div>
       <div v-if="editing" class="actions">
-        <input v-model="fileName" aria-label="新增文件路径" placeholder="例如 types.ts 或 assets/data.json" @keyup.enter="addFile"><span class="control-wrap" :title="!fileName.trim() ? '输入相对文件路径后可以创建。' : undefined"><button type="button" class="button" :disabled="!fileName.trim()" @click="addFile"><Plus :size="15" /> 新建文件</button></span>
+        <input v-model="fileName" aria-label="新增文件路径" placeholder="例如 types.ts 或 assets/data.json" @keyup.enter="addFile"><span class="control-wrap" :title="newFileHint"><button type="button" class="button" :disabled="Boolean(newFileHint)" @click="addFile"><Plus :size="15" /> 新建文件</button></span>
       </div>
       <label v-if="editing && !newAsset" class="asset-label">版本说明<input v-model="note" maxlength="500" placeholder="记录此次调整"></label>
       <div v-if="currentValidation" class="definition-row">
@@ -362,24 +361,8 @@ const importedValidation = computed(() => !editing.value && Boolean(asset.value?
     </section>
     <aside class="panel section">
       <h2>关联组件与依据</h2>
-      <ul class="line-list">
-        <li v-for="key in (editing ? draft : version?.draft)?.componentIds" :key="key">
-          <RouterLink :to="{ name: 'components', params: { project, component: key } }">
-            <code>{{ props.sourceComponent?.id === key ? props.sourceComponent.name : componentOptions.value.value?.items.find(item => item.id === key)?.name ?? key }}</code>
-          </RouterLink><button v-if="editing && draft" type="button" class="subtle" :aria-label="`移除关联组件 ${key}`" @click="draft.componentIds = draft.componentIds.filter(id => id !== key)">
-            移除
-          </button>
-        </li>
-      </ul>
-      <p v-if="!(editing ? draft : version?.draft)?.componentIds.length" class="empty-line">
-        尚未关联组件
-      </p>
-      <template v-if="editing && indexed">
-        <div class="actions">
-          <ComponentPicker v-model="selectedComponent" label="选择要添加的组件" empty-label="选择组件" />
-          <span class="control-wrap" :title="!selectedComponent ? '选择组件后可以添加。' : undefined"><button type="button" class="button" :disabled="!selectedComponent" @click="addComponent">添加关联</button></span>
-        </div>
-      </template>
+      <ComponentAssociations v-if="editing && draft" v-model:ids="draft.componentIds" editable />
+      <ComponentAssociations v-else-if="version" :ids="version.draft.componentIds" />
       <details v-if="version?.basis || generated" class="definition-row">
         <summary>Manifest 知识依据</summary><code>{{ version?.basis?.fingerprint ?? generated?.fingerprint }}</code><small v-if="version?.basis">Schema {{ version.basis.schemaVersion }}</small><p v-if="payload.value.value?.changed.length">
           已变更：{{ payload.value.value.changed.join('、') }}

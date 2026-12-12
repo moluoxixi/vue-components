@@ -2,7 +2,7 @@ import type { StorageAdapter, StorageConfiguration } from '../types'
 import { listAllWorkspaceRecords, WorkspaceStorageError } from '@moluoxixi/config-form-model'
 import { shallowReactive, shallowRef } from 'vue'
 import { adoptCurrentBrowserData } from './adopt-browser-data'
-import { getStorageConfiguration, openStorage } from './configuration'
+import { getStorageConfiguration, openStorage, rememberWorkspaceIdentity } from './configuration'
 
 export function createWorkspaceAccess() {
   const adapter = shallowRef<StorageAdapter>()
@@ -20,8 +20,14 @@ export function createWorkspaceAccess() {
     configuration.value = selected
     const storage = await openStorage(selected)
     try {
-      await adoptCurrentBrowserData(storage)
+      // A confirmed database connection must not import another workspace's browser data.
+      if (!selected.workspaceId)
+        await adoptCurrentBrowserData(storage)
       const rows = await listAllWorkspaceRecords(storage.records, 'preferences')
+      if (storage.mode === 'database' && storage.endpoint && storage.workspaceId && !selected.workspaceId) {
+        rememberWorkspaceIdentity(storage.endpoint, storage.workspaceId)
+        configuration.value = { ...selected, workspaceId: storage.workspaceId }
+      }
       preferences.clear()
       rows.forEach(row => preferences.set(row.key, row.value))
       adapter.value = storage
@@ -34,7 +40,12 @@ export function createWorkspaceAccess() {
   }
 
   function ensureStorage(): Promise<StorageAdapter> {
-    return adapter.value ? Promise.resolve(adapter.value) : (initializing ??= initialize())
+    if (adapter.value)
+      return Promise.resolve(adapter.value)
+    return initializing ??= initialize().catch((error) => {
+      initializing = undefined
+      throw error
+    })
   }
 
   function getItem(key: string): string | null {

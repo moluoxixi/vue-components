@@ -4,7 +4,8 @@
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "tsconfig*.json",
-    "scripts/fail-on-dts-diagnostics.mjs"
+    "scripts/fail-on-dts-diagnostics.mjs",
+    "scripts/vite-chunks.ts"
   ],
   "globalEnv": ["CI_PERFORMANCE_BUDGET_MULTIPLIER"],
   "tasks": {

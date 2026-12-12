@@ -139,7 +139,7 @@ function handleMenuVisibility(visible: boolean): void {
           </button>
         </WorkbenchCommandHint>
       </template>
-      <span v-if="props.project && !props.fullscreen" class="revision-state" :class="{ 'is-dirty': props.dirty }" :data-repository-revision="props.repositoryRevision" role="status" aria-live="polite">
+      <span v-if="props.project && !props.fullscreen" class="revision-state" :title="props.statusLabel" :class="{ 'is-dirty': props.dirty }" :data-repository-revision="props.repositoryRevision" role="status" aria-live="polite">
         <CircleCheck v-if="!props.dirty && !props.busy && !props.configError" :size="14" aria-hidden="true" />
         <span>{{ props.statusLabel }}</span>
       </span>
@@ -194,6 +194,7 @@ function handleMenuVisibility(visible: boolean): void {
             @click="emit('showDesign')"
           >
             <MousePointer2 :size="16" aria-hidden="true" />
+            <span class="topbar-caption">{{ locale.t('workbench.design', 'Design') }}</span>
           </button>
         </WorkbenchCommandHint>
         <WorkbenchCommandHint :label="props.previewOpen ? locale.t('preview.hide', 'Hide preview') : (chinese ? '预览 · 验证表单和交互' : 'Preview · try validation and interactions')">
@@ -205,6 +206,7 @@ function handleMenuVisibility(visible: boolean): void {
             @click="emit('togglePreview')"
           >
             <Play :size="16" aria-hidden="true" />
+            <span class="topbar-caption">{{ locale.t('workbench.preview', 'Preview') }}</span>
           </button>
         </WorkbenchCommandHint>
       </div>
@@ -220,8 +222,9 @@ function handleMenuVisibility(visible: boolean): void {
         </button>
       </WorkbenchCommandHint>
       <WorkbenchCommandHint v-if="props.project && !props.fullscreen" :label="chinese ? '源码交付 · 查看、复制或下载源码' : 'Handoff · inspect, copy or download source code'">
-        <button type="button" class="topbar-icon topbar-extra" :aria-label="locale.t('workbench.code', 'Handoff')" :aria-pressed="props.sourceOpen === true" @click="emit('export', 'source')">
+        <button type="button" class="topbar-icon topbar-extra topbar-handoff" :aria-label="locale.t('workbench.code', 'Handoff')" :aria-pressed="props.sourceOpen === true" @click="emit('export', 'source')">
           <Code2 :size="17" aria-hidden="true" />
+          <span class="topbar-caption">{{ locale.t('workbench.code', 'Handoff') }}</span>
         </button>
       </WorkbenchCommandHint>
       <WorkbenchCommandHint detached :label="chinese ? '更多操作 · 命令中心、版本和设置' : 'More actions · commands, versions and settings'">

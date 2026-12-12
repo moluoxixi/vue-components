@@ -55,7 +55,7 @@ validateManifest(JSON.parse(json))
 const schema = componentManifestJsonSchema()
 ```
 
-`ComponentKnowledge` 还提供 `refreshProject`、`getProjectInfo`、`listComponents`、`componentApi`、`getTypeDefinition`、`listExamples`、`getExample`、`getRelations`、`getDiagnostics` 和 `getManifest`。传入 `cacheDirectory` 时可跨进程复用索引。VitePress 的 `/api-contract` 表格投影继续服务现有文档。
+`ComponentKnowledge` 还提供 `refreshProject`、`getProjectInfo`、`listComponents`、`componentApi`、`getTypeDefinition`、`listExamples`、`getExample`、`getRelations`、`getDiagnostics` 和 `getManifest`。传入 `cacheDirectory` 时可跨进程复用索引。`@moluoxixi/ai-doc-assistant/api-contract` 同时提供 VitePress 表格投影与 `documentationFeed`。后者校验工作台交付给文档的 `component-intelligence.delivery.json`（版本 1），包含组件可见性和选定的示例版本，独立于源码 Manifest。
 
 ## Manifest 1.0.0
 
@@ -139,7 +139,8 @@ tool_timeout_sec = 90
 - `src/core/analysis/services` 负责文件快照、TypeScript 配置、组件发现、导出追踪、类型抽取、真实用例和查询。SFC 脚本和模板来自 Vue 编译器。Props、Events、Slots 与组件实例类型使用 `vue-component-meta` 3.1.8。TypeScript 类型对象补充联合类型、泛型、定义与循环引用，AST 补充导出链、源码位置和模板用例。Manifest 由 `schemas` 定义。
 - Vue 适配器固定使用 3.1.8 的宿主注入入口，将源码读取限制在配置的工作区，并让生成的 Vue 全局类型留在内存中。项目的编译器插件不会在分析期间执行。
 - `cli.ts` 与 `src/mcp` 通过同一个知识服务对外提供索引。扫描按内容哈希识别变化，模板和样式修改时复用无关组件的结果。脚本、类型、配置、入口和依赖变化时，保守重建受影响知识。扫描完成前复核输入，缓存采用原子替换。
-- 动态注册、构建转换才能确定的导出、未安装或越界的依赖、过大的推导类型以及恰好缺失源码映射的成员会带诊断。类型树保留可追踪的声明，限制超大内联结构展开。第三方类型保留引用和可确认来源。
+- 发现文件时会跳过已识别的工作台示例文件库中的版本目录，防止导入文件或生成的示例成为源码证据。普通项目中的同名 `objects/` 目录仍可扫描。
+- 动态注册、构建转换才能确定的导出、未安装或越界的依赖、过大的推导类型以及恰好缺失源码映射的成员会带诊断。类型树保留可追踪的声明，限制超大内联结构展开。第三方类型保留引用和可确认来源。`TYPE_STRUCTURE_LIMIT` 会尽可能定位到成员声明，并在消息中列出最多 12 个受影响的名称。旧索引需要全量扫描后才有新的定位信息。
 - 用例支持可静态绑定的 Vue 模板、JSX、`h` 调用、常见 Storybook CSF 写法和 Vue Test Utils 的挂载调用。运行时生成的组件、计算出的属性和插槽键、任意测试助手与 Story 渲染逻辑只能提取实际具备静态证据的部分。
 - 首个分析适配器面向 Vue 3。版本化数据、反向关系、示例源码和诊断可供下一轮浏览器与工作台使用。
 

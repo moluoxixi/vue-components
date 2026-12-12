@@ -1,33 +1,35 @@
 <script setup lang="ts">
-import type { ComponentKnowledge, ComponentRecord } from '@moluoxixi/ai-doc-assistant'
-import { computed, reactive } from 'vue'
+import type { ComponentKnowledge } from '@moluoxixi/ai-doc-assistant'
+import type { ApiMember } from '../../../services/api-members'
+import { computed, nextTick, reactive } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useWorkbench } from '../../../composables/workbench'
 import { exampleKinds, sourceLabel } from '../../../services/api'
+import { apiMemberLabel, apiSections } from '../../../services/api-members'
+import { groupExportPaths } from '../../../services/relation-links'
 import Evidence from '../../Evidence.vue'
 import TypeExpression from '../../TypeExpression.vue'
 
-type Section = 'props' | 'events' | 'slots' | 'exposed'
-type Member = ComponentRecord[Section][number]
 const props = defineProps<{ knowledge: ReturnType<ComponentKnowledge['getComponent']>, reveal?: string }>()
 const { project } = useWorkbench()
 const component = computed(() => props.knowledge.component)
+const exportsByPath = computed(() => groupExportPaths(component.value.exports))
 const types = computed(() => new Map(props.knowledge.types.map(type => [type.id, type])))
-const sections = [
-  { id: 'props', label: 'Props' },
-  { id: 'events', label: 'Events' },
-  { id: 'slots', label: 'Slots' },
-  { id: 'exposed', label: 'Expose' },
-] as const
 const expanded = reactive(new Set<string>())
 
-function toggle(event: Event, id: string) {
-  if (event.currentTarget instanceof HTMLDetailsElement && event.currentTarget.open)
-    expanded.add(id)
-  else
+async function toggle(event: Event, id: string) {
+  const group = event.currentTarget
+  if (!(group instanceof HTMLDetailsElement && group.open)) {
     expanded.delete(id)
+    return
+  }
+  expanded.add(id)
+  if (id === props.reveal) {
+    await nextTick()
+    group.scrollIntoView({ block: 'start' })
+  }
 }
-function references(member: Member) {
+function references(member: ApiMember) {
   const parameters = 'signatures' in member ? member.signatures.flat() : 'parameters' in member ? member.parameters : []
   const all = [member.type, ...parameters.map(parameter => parameter.type)].flatMap(type => type.references)
   return [...new Map(all.map(reference => [reference.id ?? `${reference.kind}:${reference.name}`, reference])).values()]
@@ -43,7 +45,7 @@ function typeLink(type: string) {
   </p>
   <Evidence :source="component.source" label="定义位置" />
   <section class="knowledge-tree" aria-label="组件 API 和类型">
-    <details v-for="section in sections" :key="section.id" class="knowledge-group" @toggle="toggle($event, section.id)">
+    <details v-for="section in apiSections" :key="section.id" class="knowledge-group" @toggle="toggle($event, section.id)">
       <summary><strong>{{ section.label }}</strong><small>{{ component[section.id].length }}</small></summary>
       <div v-if="expanded.has(section.id)" class="knowledge-branch">
         <p v-if="!component[section.id].length" class="muted">
@@ -51,7 +53,7 @@ function typeLink(type: string) {
         </p>
         <details v-for="member in component[section.id]" :key="member.name" class="knowledge-member" @toggle="toggle($event, `${section.id}:${member.name}`)">
           <summary>
-            <span class="member-title"><code>{{ member.name }}</code><small v-if="'required' in member && member.required">必填</small></span>
+            <span class="member-title"><code>{{ apiMemberLabel(member) }}</code><small v-if="'required' in member && member.required">必填</small></span>
             <span v-if="member.description" class="member-description">{{ member.description }}</span>
           </summary>
           <div v-if="expanded.has(`${section.id}:${member.name}`)" class="knowledge-branch member-branch">
@@ -96,15 +98,23 @@ function typeLink(type: string) {
     </details>
   </section>
   <div class="knowledge-sources">
-    <details :open="props.reveal === 'exports'" @toggle="toggle($event, 'exports')">
-      <summary>公开入口 <small>{{ component.exports.length }}</small></summary>
-      <ul v-if="expanded.has('exports') && component.exports.length" class="line-list knowledge-branch">
-        <li v-for="entry in component.exports" :key="`${entry.importPath}:${entry.entry}:${entry.name}:${entry.conditions.join(',')}`">
-          <div><code>{{ entry.importPath ?? entry.entry }}</code><Evidence v-for="source in entry.evidence" :key="`${source.path}:${source.start.offset}`" :source="source" /></div>
+    <details v-for="group in exportsByPath" :key="group.id" :open="props.reveal === group.id" @toggle="toggle($event, group.id)">
+      <summary>{{ group.label }} <small>{{ group.paths.length }}</small></summary>
+      <ul v-if="expanded.has(group.id) && group.paths.length" class="line-list knowledge-branch">
+        <li v-for="[path, entries] in group.paths" :key="path">
+          <div class="export-path">
+            <code>{{ path }}</code>
+            <details v-for="entry in entries" :key="entry.id" @toggle="toggle($event, entry.id)">
+              <summary>{{ entry.name === 'default' ? '默认导出' : entry.name }} <span v-if="entry.conditions.length" class="muted">· {{ entry.conditions.join(' / ') }}</span></summary>
+              <template v-if="expanded.has(entry.id)">
+                <Evidence v-for="source in entry.evidence" :key="`${source.path}:${source.start.offset}:${source.end.offset}`" :source="source" />
+              </template>
+            </details>
+          </div>
         </li>
       </ul>
-      <p v-else-if="expanded.has('exports')" class="knowledge-branch muted">
-        暂无已确认的导出入口。
+      <p v-else-if="expanded.has(group.id)" class="knowledge-branch muted">
+        暂无已确认的{{ group.label }}。
       </p>
     </details>
     <details :open="props.reveal === 'usage'" @toggle="toggle($event, 'usage')">
@@ -144,5 +154,7 @@ function typeLink(type: string) {
 .knowledge-types dd { margin: 2px 0 0; color: var(--muted); font-size: 12px; white-space: pre-line; }
 .knowledge-types > div + div { margin-top: 8px; }
 .knowledge-sources { margin-top: 10px; }
+.export-path { overflow-wrap: anywhere; }
+.export-path > code { color: var(--accent-strong); font-weight: 650; }
 .knowledge-sources .line-list li { padding-inline: 0; align-items: start; font-size: 12px; }
 </style>

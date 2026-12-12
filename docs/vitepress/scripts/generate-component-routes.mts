@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFile
 import { dirname, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { documentationKey } from '../../../packages/component-intelligence-workbench/src/shared/services/documentation-feed.ts'
+import { documentationKey } from '@moluoxixi/ai-doc-assistant/api-contract'
 import { docsProject, getLocalizedComponents } from '../.vitepress/catalog/index.ts'
 import { docsLocales } from '../.vitepress/site/config/index.ts'
 import { readComponentDelivery } from './component-delivery.mts'

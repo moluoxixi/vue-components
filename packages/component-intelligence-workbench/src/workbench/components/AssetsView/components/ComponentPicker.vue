@@ -132,11 +132,12 @@ function toggle(value: boolean) {
 <style>
 .ci-component-picker { display: inline-block; width: 192px; max-width: 100%; }
 .ci-component-picker .ci-select { width: 100%; }
+.ci-component-menu.el-select-dropdown { min-width: min(308px, calc(100vw - 32px)); }
 .ci-component-menu .el-select-dropdown__header, .ci-component-menu .el-select-dropdown__footer { padding: 5px 8px; border-color: var(--line); }
 .ci-component-menu .el-select-dropdown__item { display: flex; align-items: center; min-height: 42px; height: auto; padding-block: 4px; line-height: 1.35; }
 .ci-component-option { min-width: 0; }
-.ci-component-option strong, .ci-component-option code, .ci-component-selected strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ci-component-option code { margin-top: 2px; font-size: 10px; color: var(--muted); }
+.ci-component-option strong, .ci-component-selected strong { display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.ci-component-option code { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
 .ci-component-selected, .ci-component-pages { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 11px; }
 .ci-component-selected { justify-content: flex-start; min-height: 24px; }
 .ci-component-selected > :is(span, button) { flex: none; }

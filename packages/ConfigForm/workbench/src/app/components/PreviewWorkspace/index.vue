@@ -93,6 +93,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
     >
       <div class="preview-body" :class="{ 'has-inspector': props.inspect && !props.draft }">
         <div ref="previewCanvas" class="preview-canvas">
+          <slot v-if="props.open" name="navigation" />
           <p v-if="props.annotating" class="preview-annotation-hint" role="status">
             {{ locale.locale === 'zh-CN' ? '点击元素或拖框选择多个组件。按 Esc 退出。' : 'Click an element or drag to annotate a group. Press Esc to exit.' }}
           </p>
@@ -122,6 +123,7 @@ function handleRuntimeReady(event: ExperienceRuntimeHostIdentityEvent): void {
               <strong>{{ locale.t('preview.unavailable', 'Preview unavailable') }}</strong>
               <p>{{ props.state.label }}</p>
             </div>
+            <slot v-if="props.open && runtimeAvailable" name="empty" />
           </div>
         </div>
         <StudioExperienceInspector v-if="props.inspect && !props.draft" :states="props.instanceStates ?? {}" :locale="locale.locale" />

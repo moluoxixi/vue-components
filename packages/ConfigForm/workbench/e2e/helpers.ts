@@ -195,7 +195,7 @@ const appearanceLabels: Record<WorkbenchPalette | WorkbenchThemeMode, string> = 
   cyber: 'Cyber Tech',
   dark: 'Dark',
   glass: 'Glassmorphism',
-  ink: 'Ink Wash',
+  ink: 'Ink Blue',
   light: 'Light',
   morandi: 'Morandi Cream',
   system: 'System',

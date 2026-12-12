@@ -1,5 +1,7 @@
 import type { ComponentContract, TypeDefInfo } from './core/types'
 
+export * from './documentation-feed'
+
 export type ApiContractSection = 'props' | 'emits' | 'expose' | 'slots'
 
 export interface ApiContractRow {

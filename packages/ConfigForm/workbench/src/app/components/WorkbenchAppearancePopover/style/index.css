@@ -3,7 +3,7 @@
   overflow: hidden;
   color: var(--wb-text);
   border: 1px solid var(--wb-separator);
-  border-radius: 6px;
+  border-radius: 14px;
   background: var(--wb-surface-raised);
   box-shadow: var(--wb-shadow-float);
 }

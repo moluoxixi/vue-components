@@ -124,9 +124,9 @@ const SelectStub = defineComponent({
 const RuntimeStub = defineComponent({
   name: 'DesignRuntimeHostFrameStub',
   inheritAttrs: false,
-  props: { adapter: String },
+  props: { adapter: String, breakpoint: String },
   setup(props) {
-    return () => h('div', { 'data-preview-adapter': props.adapter })
+    return () => h('div', { 'data-preview-adapter': props.adapter, 'data-breakpoint': props.breakpoint })
   },
 })
 
@@ -171,12 +171,13 @@ function previewFor(template: { manifest: { adapter: string, id: string } }) {
   }
 }
 
-function mountWorkspace(target: 'surface' | 'project' = 'project') {
+function mountWorkspace(target: 'surface' | 'project' = 'project', quickStart = false) {
   return mount(TemplateCreationWorkspace as Component, {
     attachTo: document.body,
     props: {
       canClose: true,
       target,
+      quickStart,
     },
     global: {
       stubs: {
@@ -367,6 +368,17 @@ describe('template creation workspace', () => {
 
     await document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('puts a filled starter and the catalog together on small laptops without creating a project', async () => {
+    stubMatchMedia(query => query === '(min-width: 641px) and (max-width: 1000px)')
+    const wrapper = mountWorkspace('project', true)
+    await flushPromises()
+    expect(wrapper.find('[data-template-catalog-open]').exists()).toBe(false)
+    expect(wrapper.get('[role="option"][aria-selected="true"]').attributes('data-template-id')).toBe('element-profile')
+    expect(wrapper.get('[data-preview-adapter]').attributes('data-breakpoint')).toBe('mobile')
+    expect(mocks.createProject).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

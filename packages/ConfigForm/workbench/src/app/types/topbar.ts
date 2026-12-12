@@ -1,5 +1,5 @@
 import type { DesignerLocaleOptions, DesignSurfaceToolbarScope } from '@moluoxixi/config-form-designer'
-import type { ProjectSurface, ReadonlyProjectDocument } from '@moluoxixi/config-form-model'
+import type { ReadonlyProjectDocument } from '@moluoxixi/config-form-model'
 import type { WorkbenchLocaleId } from '../../locale'
 import type { WorkspaceStorageMode } from '../../storage'
 import type { PreviewViewport } from '../../studio'
@@ -12,7 +12,7 @@ export interface WorkbenchTopbarProps {
   controls?: DesignSurfaceToolbarScope
   busy?: boolean
   configError?: string
-  currentSurface?: ProjectSurface
+  currentSurface?: Pick<ReadonlyProjectDocument['surfacesById'][string], 'name'>
   dirty?: boolean
   locale?: DesignerLocaleOptions
   localeId: WorkbenchLocaleId

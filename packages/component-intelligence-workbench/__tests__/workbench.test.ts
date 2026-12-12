@@ -1,23 +1,24 @@
 import type { ComponentManifest } from '@moluoxixi/ai-doc-assistant'
 import type * as Server from '../src/server'
-import type { AssetDetails, AssetPage, AssistantEvent, ComponentPage, ExampleDraft, GraphData, ImportPreview, ProjectList, ProjectOverview, TransferInput } from '../src/shared'
+import type { AssetDetails, AssetPage, AssistantEvent, ComponentDetail, ComponentPage, DiagnosticEntry, ExampleDraft, GraphData, ImportPreview, LocalBackup, Page, ProjectList, ProjectOverview, RecoveryPreview, TransferInput } from '../src/shared'
 import { Buffer } from 'node:buffer'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { setTimeout } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { documentationFeed, documentationFeedName } from '@moluoxixi/ai-doc-assistant/api-contract'
 import { strFromU8, zipSync } from 'fflate'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { safeUnzip } from '../src/assets'
-import { assetLibrary, documentationFeed, documentationFeedName } from '../src/shared'
+import { inspectExample, safeUnzip } from '../src/assets'
+import { assetLibrary } from '../src/shared'
 import { startScriptedModel } from './fixtures/scripted-model'
 
 const runtime = new URL('../dist/node/server/index.js', import.meta.url)
 const { startWorkbench } = await import(runtime.href) as typeof Server
 const root = fileURLToPath(new URL('../../../', import.meta.url))
-const data = mkdtempSync(join(tmpdir(), 'component-intelligence-test-'))
+let data: string
 const headers = { 'X-Component-Intelligence': '1', 'Content-Type': 'application/json' }
 const generated = '<script setup lang="ts">\nimport { CopyText } from \'@moluoxixi/components/CopyText\'\n</script>\n<template><CopyText text="真实示例" /></template>'
 const assets: ExampleDraft = {
@@ -59,7 +60,7 @@ async function scanned(path = endpoint, timeout = 30_000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
     const value = await response<ProjectOverview>(`${path}/overview`)
-    if (value.history[0]?.status !== 'running') {
+    if (value.history[0]?.status !== 'running' && value.history[0]?.status !== 'queued') {
       expect(value.history[0]?.error).toBeUndefined()
       expect(value.history[0]?.status).toBe('done')
       return value
@@ -72,8 +73,44 @@ async function start(withScan: boolean) {
   return startWorkbench({ root, port: 0, dataDirectory: data, documentationDirectory: data, initialProjects: ['packages/components'], scan: withScan, env })
 }
 
+it('serves the current entry after a rebuild without restarting the local project service', async () => {
+  const fixture = mkdtempSync(join(tmpdir(), 'workbench-entries-'))
+  const web = join(fixture, 'web')
+  const entry = join(web, 'index.html')
+  let instance: typeof service | undefined
+  try {
+    // Isolate the compiled server and its web root from other tests and running workbenches.
+    cpSync(fileURLToPath(new URL('../dist/node/', import.meta.url)), join(fixture, 'node'), { recursive: true })
+    symlinkSync(fileURLToPath(new URL('../node_modules/', import.meta.url)), join(fixture, 'node_modules'), 'junction')
+    writeFileSync(join(fixture, 'package.json'), '{"type":"module"}')
+    mkdirSync(join(web, 'assets'), { recursive: true })
+    const publish = (name: string) => {
+      writeFileSync(join(web, 'assets', name), 'export default 1')
+      writeFileSync(entry, `<script type="module" src="/assets/${name}"></script>`)
+    }
+    publish('old.js')
+    const runtimeCopy = pathToFileURL(join(fixture, 'node/server/index.js'))
+    const copy = await import(runtimeCopy.href) as typeof Server
+    instance = await copy.startWorkbench({ root: fixture, dataDirectory: join(fixture, 'data'), port: 0, env: {} })
+    expect(await (await fetch(instance.url)).text()).toContain('old.js')
+    rmSync(entry)
+    expect((await fetch(instance.url)).status).toBe(503)
+    publish('new.js')
+    const result = await fetch(`${instance.url}/p/sample/overview`)
+    expect(result.headers.get('cache-control')).toBe('no-cache')
+    expect(await result.text()).toContain('new.js')
+    expect((await fetch(`${instance.url}/assets/new.js`)).headers.get('cache-control')).toContain('immutable')
+    expect(await (await fetch(instance.url, { method: 'HEAD' })).text()).toBe('')
+  }
+  finally {
+    await instance?.close()
+    rmSync(fixture, { recursive: true, force: true })
+  }
+})
+
 describe('component Intelligence workbench against packages/components', () => {
   beforeAll(async () => {
+    data = mkdtempSync(join(tmpdir(), 'component-intelligence-test-'))
     model = await startScriptedModel(({ messages }) => {
       switch (messages.filter(item => item.role === 'tool').length) {
         case 0: return [['search_components', { query: 'CopyText' }]]
@@ -118,6 +155,22 @@ describe('component Intelligence workbench against packages/components', () => {
       await model?.close()
     }
     finally { rmSync(data, { recursive: true, force: true }) }
+  })
+
+  it('reports the exact public component and member when API documentation is missing', async () => {
+    const missing: string[] = []
+    for (const component of manifest.components.filter(item => item.visibility === 'public')) {
+      if (!component.description?.trim())
+        missing.push(component.name)
+      for (const group of ['props', 'events', 'slots', 'exposed'] as const) {
+        for (const member of component[group]) {
+          if (!member.description?.trim())
+            missing.push(`${component.name}.${group}.${member.name}`)
+        }
+      }
+    }
+    expect(missing).toEqual([])
+    expect((await response<ComponentPage>(`${endpoint}/components?visibility=public&undocumented=yes`)).total).toBe(0)
   })
 
   it('exposes real knowledge, paginates and checks source provenance and refresh', async () => {
@@ -273,6 +326,135 @@ describe('component Intelligence workbench against packages/components', () => {
     expect((await response<AssetPage>(`${endpoint}/assets`)).total).toBe(0)
   })
 
+  it('resolves only requested association IDs without taking the first component page', async () => {
+    const path = `${endpoint}/components/names`
+    const missing = Array.from({ length: 103 }, (_, index) => `missing-${index}`)
+    expect(await response(path, [...missing, componentId])).toEqual({ [componentId]: 'CopyText' })
+    expect(await response(path, [])).toEqual({})
+    expect((await fetchService(path, { method: 'POST', body: JSON.stringify([componentId, componentId]) })).status).toBe(400)
+  })
+
+  it('keeps imported source and original history when assigning multiple components', async () => {
+    const input: TransferInput = {
+      format: 'source',
+      filename: 'OrderDemo.vue',
+      files: [{ path: 'OrderDemo.vue', encoding: 'utf8', content: '<template><p>复制订单号</p></template>' }],
+    }
+    const preview = await response<ImportPreview>(`${endpoint}/assets/preview`, { input })
+    expect(preview.items[0].unidentified).toBe(true)
+    const ids = [componentId, manifest.components.find(item => item.name === 'HeadlessCopyText')!.id]
+    const commit = (componentIds: string[]) => response(`${endpoint}/assets/import`, {
+      input,
+      fingerprint: preview.fingerprint,
+      strategy: 'skip',
+      associations: { 0: componentIds },
+    })
+    await expect(commit([...ids, 'missing'])).rejects.toThrow('请选择当前索引存在的关联组件')
+    expect(await commit(ids)).toMatchObject({ added: 1 })
+    const result = await response<AssetPage>(`${endpoint}/assets?q=OrderDemo`)
+    const path = `${endpoint}/assets/${result.items[0].id}`
+    const { asset } = await response<AssetDetails>(path)
+    expect(asset.importedFrom?.confidence).toBe('unverified')
+    expect(asset.versions.map(version => version.draft.componentIds)).toEqual([[], ids])
+    for (const version of asset.versions)
+      expect(version.draft.files).toEqual(input.files)
+    await response(path, { expected: asset.versions[1].id }, 'DELETE')
+  })
+
+  it('asks for review of a dynamic slot name without flagging a declared slot', () => {
+    const table = manifest.components.find(item => item.name === 'ConfigTable')!
+    function validateSlot(name: string) {
+      const content = `<script setup lang="ts">import { ConfigTable } from '@moluoxixi/components/ConfigTable'</script>
+<template><ConfigTable><template #${name}>内容</template></ConfigTable></template>`
+      return inspectExample({ componentIds: [table.id], files: [{ path: 'Demo.vue', encoding: 'utf8', content }] }, manifest).validation
+    }
+    expect(table.extraction.missing).toContain('types')
+    const incomplete = { code: 'INCOMPLETE_COMPONENT_KNOWLEDGE', severity: 'warning' }
+    expect(validateSlot('empty')).toMatchObject({ state: 'issues', issues: [incomplete] })
+    expect(validateSlot('price')).toMatchObject({
+      state: 'issues',
+      issues: [incomplete, { code: 'DYNAMIC_SLOT', severity: 'warning' }],
+    })
+  })
+
+  it('indexes authored documentation and keeps saved examples separate from source evidence', async () => {
+    const query = (params: string) => response<ComponentPage>(`${endpoint}/components?${params}`)
+    const byDescription = await query('q=虚拟滚动&visibility=public')
+    const table = byDescription.items.find(item => item.name === 'ConfigTable')!
+    expect(table.undocumented).toBe(0)
+    expect(table.examples).toBeGreaterThan(0)
+    expect(table.savedExamples).toBe(0)
+    const id = encodeURIComponent(table.id)
+    const detail = () => response<ComponentDetail>(`${endpoint}/component/${id}`)
+    const { component, diagnostics } = await detail()
+    const limited = diagnostics.find(issue => issue.code === 'TYPE_STRUCTURE_LIMIT')
+    expect(limited?.message).toContain('props.tableProps')
+    expect(limited?.message).not.toContain('props.currentRowIndex')
+    expect(limited?.source?.path).toBe('src/ConfigTable/types/props.ts')
+    expect(limited?.declaration).toBe('props.tableProps')
+    const issues = await response<Page<DiagnosticEntry>>(`${endpoint}/diagnostics?q=类型展开`)
+    expect(issues.items.find(issue => issue.componentId === table.id)).toMatchObject({ componentName: table.name, declaration: 'props.tableProps' })
+    expect(issues.items.find(issue => issue.componentName === 'HeadlessTable')?.declaration).toBe('HeadlessTableRendererDefinition.renderDefault')
+    expect(component.props.find(member => member.name === 'columns')?.description).toContain('列配置')
+    const pageDescription = component.props.find(member => member.name === 'currentPage')?.description
+    expect(pageDescription?.match(/从第 1 页开始/g)).toHaveLength(1)
+    expect(component.events.find(member => member.name === 'cellClick')?.description).toContain('单击')
+    expect(component.slots.find(member => member.name === 'empty')?.description).toContain('没有数据')
+    const dynamic = component.slots.find(slot => slot.dynamic)
+    expect(dynamic?.description).toContain('自定义单元格')
+    expect(dynamic?.source[0].path).toBe('src/ConfigTable/types/slots.ts')
+    expect(dynamic?.parameters[0].type.references).toContainEqual(expect.objectContaining({ name: 'ConfigTableSlotScope', kind: 'project' }))
+    expect(component.exposed.find(member => member.name === 'setMode')?.description).toContain('渲染模式')
+    expect((await query(`undocumented=yes&id=${id}`)).total).toBe(0)
+    const empty = await response<AssetPage>(`${endpoint}/assets?component=${id}`)
+    expect(empty.componentNames[table.id]).toBe('ConfigTable')
+    expect((await query(`examples=yes&saved=no&id=${id}`)).total).toBe(1)
+    const first = await response<AssetDetails>(`${endpoint}/assets`, { draft: { ...assets, componentIds: [componentId, table.id] } })
+    expect((await query(`delivery=missing&id=${id}`)).total).toBe(1)
+    await response(`${endpoint}/delivery`, { kind: 'example', id: first.asset.id, version: first.asset.versions[0].id })
+    const saved = await query('saved=yes&sort=saved&limit=100')
+    expect(saved.items.map(item => item.id).sort()).toEqual([componentId, table.id].sort())
+    expect((await detail()).savedExamples).toBe(1)
+    const next = await response<AssetDetails>(`${endpoint}/assets`, { draft: assets, id: first.asset.id, expected: first.asset.versions[0].id })
+    expect((await detail()).savedExamples).toBe(0)
+    expect((await detail()).selectedVersions).toEqual([{ id: first.asset.id, version: first.asset.versions[0].id, name: assets.name, number: 1 }])
+    expect((await query(`delivery=ready&id=${id}`)).items[0]).toMatchObject({ documentationExamples: 1, savedExamples: 0 })
+    await response(`${endpoint}/delivery`, { kind: 'component', id: table.id, provided: false })
+    expect((await query(`delivery=off&id=${id}`)).items[0].documentationExamples).toBeNull()
+    expect((await query(`delivery=missing&id=${id}`)).total).toBe(0)
+    await response(`${endpoint}/delivery`, { kind: 'component', id: table.id, provided: true })
+    expect((await query('sort=saved&limit=1')).items[0]).toMatchObject({ id: componentId, savedExamples: 1 })
+    expect((await detail()).component.examples).toEqual(component.examples)
+    const exported = await response<ComponentManifest>(`${endpoint}/manifest`)
+    expect(exported.components.find(c => c.id === table.id)).not.toHaveProperty('savedExamples')
+    expect(exported.components.find(c => c.id === table.id)).not.toHaveProperty('documentationExamples')
+    await response(`${endpoint}/assets/${first.asset.id}`, { expected: next.asset.versions[1].id }, 'DELETE')
+    expect((await query('saved=yes')).total).toBe(0)
+    expect((await query(`delivery=ready&id=${id}`)).total).toBe(0)
+  })
+
+  it('restores a local backup only by its authorized id after checking the current library', async () => {
+    const saved = await response<AssetDetails>(`${endpoint}/assets`, { draft: assets })
+    const entry = await response<LocalBackup>('/storage/backup-local', {})
+    expect(entry.count).toBe(1)
+    expect(await response('/storage/backup-local')).toContainEqual(entry)
+    await expect(response('/storage/restore-local', { id: '../private' })).rejects.toThrow('400')
+    await expect(response('/storage/backup-local', { path: '../private' })).rejects.toThrow('400')
+    const preview = () => response<RecoveryPreview>('/storage/restore-local', { id: entry.id })
+    const commit = (fingerprint: string) => response<RecoveryPreview>('/storage/restore-local', { id: entry.id, fingerprint, commit: true })
+    const stale = await preview()
+    const remove = () => response(`${endpoint}/assets/${saved.asset.id}`, { expected: saved.asset.versions[0].id }, 'DELETE')
+    await remove()
+    await expect(commit(stale.fingerprint)).rejects.toThrow()
+    const plan = await preview()
+    expect(plan).toMatchObject({ incoming: 1, added: 1, total: 1 })
+    expect(await response<AssetPage>(`${endpoint}/assets`)).toMatchObject({ total: 0 })
+    expect(await commit(plan.fingerprint)).toMatchObject({ total: 1 })
+    const restored = await response<AssetDetails>(`${endpoint}/assets/${saved.asset.id}`)
+    expect(restored.asset).toEqual(saved.asset)
+    await remove()
+  })
+
   it('preserves asset code, relations and versions through ZIP, JSON, source and both stores', async () => {
     const save = await response<AssetDetails>(`${endpoint}/assets`, { draft: assets })
     const id = save.asset.id
@@ -409,6 +591,9 @@ describe('component Intelligence workbench against packages/components', () => {
       await response(`${path}/scan`, { force: true })
       const first = await scanned(path)
       expect(first.info?.stats.components).toBe(1)
+      const incomplete = await response<ComponentPage>(`${path}/components?undocumented=yes`)
+      expect(incomplete.items).toMatchObject([{ name: 'MutableCard', undocumented: 1 }])
+      expect((await response<ComponentPage>(`${path}/components?undocumented=no`)).total).toBe(0)
       const { components } = await response<ComponentManifest>(`${path}/manifest`)
       const component = components[0]
       const draft: ExampleDraft = { ...assets, componentIds: [component.id], files: [{ path: 'Example.vue', encoding: 'utf8', content: '<script setup lang="ts">\nimport { MutableCard } from "mutable-components"\n</script>\n<template><MutableCard label="text" /></template>' }] }

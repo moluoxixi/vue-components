@@ -6,6 +6,7 @@ import Vue from '@vitejs/plugin-vue'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import Components from 'unplugin-vue-components/vite'
 import { defineConfig } from 'vite'
+import { getWorkbenchChunkName } from '../../../scripts/vite-chunks'
 import { configFormSourceAliases } from './scripts/workspace-source-aliases'
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
@@ -15,6 +16,7 @@ export default defineConfig(({ command }) => ({
   base: process.env.CONFIG_FORM_WORKBENCH_BASE ?? '/',
   build: {
     rollupOptions: {
+      output: { manualChunks: getWorkbenchChunkName },
       input: {
         'index': resolve(currentDirectory, 'index.html'),
         'runtime-host': resolve(currentDirectory, 'runtime-host.html'),

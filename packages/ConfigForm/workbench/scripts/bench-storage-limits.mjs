@@ -62,7 +62,7 @@ async function buildRuntime(directory) {
     stdin: {
       contents: `
         export { startLocalWorkspace } from './packages/ConfigForm/local/src/services/server.ts';
-        export { sha256ContentHash, validateWorkspaceArchive, countWorkspaceArchive } from './packages/ConfigForm/model/index.ts';
+        export { sha256ContentHash, validateWorkspaceSnapshot, countWorkspaceArchive } from './packages/ConfigForm/model/index.ts';
         export { workspaceRequest, WORKSPACE_API_PATH } from './packages/ConfigForm/studio/src/client/index.ts';
       `,
       resolveDir: root,
@@ -145,7 +145,8 @@ async function runProbe(testCase, runtimeFile, timeoutMs) {
     const requestMs = performance.now() - measuredStart
     const verifyStart = performance.now()
     const after = await request('storage', { action: 'archive' })
-    await runtime.validateWorkspaceArchive(after)
+    // The target also holds the sentinel, so its snapshot can exceed a single import.
+    await runtime.validateWorkspaceSnapshot(after)
     const targetOnly = after.records.find(entry => entry.key === sentinelKey)
     const sentinelPreserved = targetOnly?.value === sentinelValue
     const targetUnchanged = after.checksum === before.checksum

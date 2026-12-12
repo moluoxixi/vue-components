@@ -98,13 +98,13 @@ function comparison(target, relations) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>
 <style>
-  *{box-sizing:border-box}body{margin:0;padding:12px;background:#edf3f2;color:#172924;font:14px/1.5 system-ui,sans-serif}
+  *{box-sizing:border-box}body{margin:0;padding:12px;background:#f4f6fa;color:#171e32;font:14px/1.5 system-ui,sans-serif}
   header,.caption{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-  h1{margin:0;font-size:19px}p{margin:3px 0 10px;color:#48615b}label{white-space:nowrap}
-  button{padding:3px 8px;border:1px solid #c9d8d4;border-radius:5px;background:#fff;color:inherit;font:inherit;cursor:pointer}
+  h1{margin:0;font-size:19px}p{margin:3px 0 10px;color:#4d5b73}label{white-space:nowrap}
+  button{padding:3px 8px;border:1px solid #ccd3e1;border-radius:5px;background:#fff;color:inherit;font:inherit;cursor:pointer}
   .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .caption{padding:6px 8px;border-bottom:1px solid #d9e3e0;font-size:12px}output{color:#48615b}
-  section{height:fit-content;min-width:0;background:#fff;border:1px solid #c9d8d4;border-radius:7px;overflow:hidden}
+  .caption{padding:6px 8px;border-bottom:1px solid #e3e7f0;font-size:12px}output{color:#4d5b73}
+  section{height:fit-content;min-width:0;background:#fff;border:1px solid #ccd3e1;border-radius:7px;overflow:hidden}
   iframe{display:block;border:0;width:100%;height:calc(100dvh - 115px);min-height:520px}
   body:has(#phone:checked) .pair{grid-template-columns:repeat(2,392px);overflow-x:auto;justify-content:safe center}
   body:has(#phone:checked) iframe{width:390px;height:844px}
@@ -119,18 +119,23 @@ function comparison(target, relations) {
   const frames = [...document.querySelectorAll('iframe')]
   const sections = ${JSON.stringify(anchors)}
   let scrollPane
+  function scrollRoot(win) {
+    return win.document.querySelector('.reading-page > main') || win.document.scrollingElement
+  }
   function anchorTop(win, selector) {
     const el = win.document.querySelector(selector)
     if (!el) return null
-    const offset = (parseFloat(win.getComputedStyle(win.document.documentElement).scrollPaddingTop) || 0) + (parseFloat(win.getComputedStyle(el).scrollMarginTop) || 0)
-    return Math.max(0, el.getBoundingClientRect().top + win.scrollY - offset)
+    const root = scrollRoot(win)
+    const start = root === win.document.scrollingElement ? 0 : root.getBoundingClientRect().top
+    const offset = (parseFloat(win.getComputedStyle(root).scrollPaddingTop) || 0) + (parseFloat(win.getComputedStyle(el).scrollMarginTop) || 0)
+    return Math.max(0, el.getBoundingClientRect().top - start + root.scrollTop - offset)
   }
   document.getElementById('align-target').addEventListener('click', () => {
     scrollPane = undefined
     frames.forEach(frame => {
       const win = frame.contentWindow
       const top = anchorTop(win, ${JSON.stringify(anchor)})
-      if (top !== null) win.scrollTo({ top, behavior: 'instant' })
+      if (top !== null) scrollRoot(win).scrollTo({ top, behavior: 'instant' })
     })
   })
   frames.forEach((frame, index) => {
@@ -140,9 +145,11 @@ function comparison(target, relations) {
       const source = frame.contentWindow
       for (const event of ['pointerdown', 'wheel', 'touchstart', 'keydown'])
         source.addEventListener(event, () => { scrollPane = index }, { passive: true })
-      source.addEventListener('scroll', () => {
+      source.addEventListener('scroll', event => {
         if (scrollPane !== index || !document.getElementById('sync').checked) return
-        const current = source.scrollY
+        const root = scrollRoot(source)
+        if (event.target !== root && event.target !== source.document) return
+        const current = root.scrollTop
         const other = 1 - index
         const positions = sections.map(section => frames.map(pane => anchorTop(pane.contentWindow, section))).filter(pair => pair.every(value => value !== null))
         if (positions.length < 2) return
@@ -151,8 +158,8 @@ function comparison(target, relations) {
         const next = positions[start + 1]
         const base = positions[start]
         const progress = next ? (current - base[index]) / (next[index] - base[index]) : 0
-        frames[other].contentWindow.scrollTo(0, base[other] + (next ? progress * (next[other] - base[other]) : 0))
-      }, { passive: true })
+        scrollRoot(frames[other].contentWindow).scrollTo(0, base[other] + (next ? progress * (next[other] - base[other]) : 0))
+      }, { capture: true, passive: true })
     })
   })
 </script>

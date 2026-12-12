@@ -324,8 +324,11 @@ test('Studio restores searches and keeps command and Inspector navigation usable
 test('Projects guide the first visit and let search recover without losing the project list', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/')
-  await expect(page.getByText('Create your first project', { exact: true })).toBeVisible()
-  await expect(page.locator('.project-manager__overview')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create a form', exact: true })).toBeVisible()
+  const starters = page.getByRole('region', { name: 'Try a template', exact: true })
+  await expect(starters.getByRole('link', { name: 'Preview Workspace onboarding', exact: true })).toBeVisible()
+  await expect(page.locator('[data-project-open]')).toHaveCount(0)
   await createProject(page, 'element')
   await page.goto('/#/projects')
   await expect(page.locator('[data-project-open]')).toHaveCount(1)

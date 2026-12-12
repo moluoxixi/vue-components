@@ -58,7 +58,56 @@ async function editText(page: Page, value: string): Promise<void> {
   await input.press('Tab')
 }
 
-test('finds components from the empty canvas, edits directly and keeps the artboard stable across desktop widths', async ({ page }) => {
+test('guides the first edit from a blank preview without adding content to the page', async ({ page }) => {
+  await newPage(page, 'preview')
+  const guide = page.locator('[data-preview-start]')
+  await expect(guide.getByRole('button', { name: 'Start from a template' })).toBeVisible()
+  await expect(page.frameLocator(experience).getByText('Add your first component')).toHaveCount(0)
+  await guide.getByRole('button', { name: 'Add your first component' }).click()
+  await expect(page.getByRole('textbox', { name: 'Search materials' })).toBeFocused()
+  await material(page, 'native.input').click()
+  await insertMaterial(page, 'native.button')
+  await page.getByRole('button', { name: 'Show preview', exact: true }).click()
+  await expect(page.frameLocator(experience).getByRole('textbox')).toHaveCount(1)
+  await expect(page.frameLocator(experience).getByRole('button')).toHaveCount(1)
+  await expect(guide).toHaveCount(0)
+})
+
+test('keeps Agent drafts from both tabs and ignores exits without edits', async ({ page, context }) => {
+  test.slow()
+  await newPage(page, 'preview')
+  const url = page.url()
+  const field = (tab: Page) => tab.getByRole('textbox', { name: 'Message Agent' })
+  const exit = async (tab: Page) => {
+    await tab.goto('/#/projects')
+    await expect(tab.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible()
+  }
+  const other = await context.newPage()
+  await field(page).fill('Original draft')
+  await exit(page)
+  await Promise.all([page.goto(url), other.goto(url)])
+  for (const tab of [page, other])
+    await expect(field(tab)).toHaveValue('Original draft')
+  await field(page).fill('Newer draft')
+  await exit(page)
+  await exit(other)
+  await Promise.all([page.goto(url), other.goto(url)])
+  for (const tab of [page, other])
+    await expect(field(tab)).toHaveValue('Newer draft')
+  await field(page).fill('First window')
+  await exit(page)
+  await field(other).fill('Second window')
+  await other.getByRole('button', { name: 'Reload conversations' }).click()
+  await expect(field(other)).toHaveValue('Second window')
+  await other.getByLabel('Chat history', { exact: true }).click()
+  const panel = other.getByRole('group', { name: 'Conversations', exact: true })
+  await expect(panel.getByRole('listitem')).toHaveCount(2)
+  await panel.getByRole('button', { name: 'First window', exact: true }).click()
+  await expect(field(other)).toHaveValue('First window')
+  await other.close()
+})
+
+test('edits directly, fits beside the inspector and preserves the chosen device across resizes', async ({ page }) => {
   await newPage(page)
   await page.getByRole('button', { name: 'Find a component', exact: true }).click()
   const search = page.getByRole('textbox', { name: 'Search materials' })
@@ -114,6 +163,17 @@ test('finds components from the empty canvas, edits directly and keeps the artbo
   await page.keyboard.press('Shift+1')
   await expect.poll(async () => Number(await camera.getAttribute('data-camera-scale'))).toBeCloseTo(previousScale, 1)
 
+  await page.setViewportSize({ width: 900, height: 760 })
+  await expect(sheet).toHaveAttribute('data-sheet-breakpoint', 'tablet')
+  await expect(sheet).toHaveAttribute('data-intrinsic-width', '768')
+  const inspector = page.locator('[data-workspace-panel="properties"]')
+  await expect(inspector).toBeVisible()
+  const canvasBox = (await camera.boundingBox())!
+  expect(canvasBox.x + canvasBox.width).toBeLessThanOrEqual((await inspector.boundingBox())!.x + 1)
+  await expect(sheet).toBeInViewport({ ratio: 0.99 })
+  await page.getByRole('button', { name: 'Properties inspector', exact: true }).click()
+  await expect(inspector).toBeHidden()
+  await setWorkbenchDevice(page, 'Desktop')
   for (const [width, height] of [[1920, 1080], [1440, 900], [1280, 800], [900, 760]] as const) {
     await page.setViewportSize({ width, height })
     await expect(sheet).toHaveAttribute('data-sheet-breakpoint', 'desktop')
@@ -320,6 +380,7 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   await page.getByText('CSS', { exact: true }).click()
   const downloadButton = page.getByRole('button', { name: 'Download project', exact: true })
   await expect(downloadButton).toBeEnabled()
+  await expect(page.locator('[data-export-data-boundary]')).toContainText('Success messages do not save entries')
   const downloaded = page.waitForEvent('download')
   await downloadButton.click()
   const archive = testInfo.outputPath('studio-vue.zip')
@@ -328,6 +389,13 @@ test('designs, reloads, previews and exports a page with optional libraries', as
   const entry = Object.keys(files).find(path => path.endsWith('src/views/home/index.vue'))
   expect(entry).toBeTruthy()
   const sourceCode = strFromU8(files[entry!]!)
+  const main = Object.keys(files).find(path => path.endsWith('src/main.ts'))
+  const entrySource = strFromU8(files[main!]!)
+  expect(entrySource).toContain('Input as AInput')
+  expect(entrySource).toContain('ElText')
+  expect(entrySource).not.toMatch(/\.use\((?:Antd|ElementPlus)\)/)
+  const readme = Object.keys(files).find(path => path.endsWith('README.md'))
+  expect(strFromU8(files[readme!]!)).toContain('不会保存访客填写的数据')
   expect(sourceCode).toContain('Request submitted')
   expect(sourceCode).toContain('Schedule a visit')
   expect(sourceCode).not.toContain('requireDemoValue')
@@ -655,6 +723,16 @@ test('starts in preview and reviews, applies and runs a multi-page Agent proposa
   await confirmation.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(confirmation).toBeHidden()
   await expect(context).toHaveText('Visit details')
+  const navigation = page.locator('[data-preview-location]')
+  await expect(navigation).toContainText('Visit details')
+  await expect(page.locator('.workbench-topbar')).toContainText('Visit details')
+  await navigation.getByRole('button', { name: 'Back to start' }).click()
+  await live.getByRole('button', { name: 'See details' }).click()
+  await live.getByRole('button', { name: 'Open confirmation' }).click()
+  await expect(page.locator('.workbench-topbar')).toContainText('Confirmation')
+  await navigation.getByRole('button', { name: 'Edit dialog' }).click()
+  await expect(page).toHaveURL(/\/pages\/visit-confirmation\/design$/)
+  await expect(page.frameLocator(canvas).getByText('Your visit is ready', { exact: true })).toBeVisible()
 })
 
 test('animates the Agent panel in place and preserves focus during rapid toggles', async ({ page }) => {
@@ -1111,7 +1189,7 @@ test('manages Agent conversations without visible scrollbars or clipped actions'
   const designUrl = page.url()
   const projectId = decodeURIComponent(new URL(designUrl).hash.split('/')[2]!)
   await page.goto('/#/projects')
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible()
   await page.evaluate(async ({ id, modulePath }) => {
     const { LocalStorageAdapter } = await import(modulePath) as typeof import('../src/storage')
     const storage = await LocalStorageAdapter.open()
@@ -1215,6 +1293,56 @@ test('manages Agent conversations without visible scrollbars or clipped actions'
   await expect(original).toHaveCount(0)
 })
 
+test('explains model setup and preserves the message and attachment across provider limits', async ({ page }) => {
+  await newPage(page, 'preview')
+  const agent = page.getByRole('complementary', { name: 'Agent', exact: true })
+  const field = agent.getByRole('textbox', { name: 'Message Agent' })
+  await page.evaluate(() => {
+    const url = new URL(location.href)
+    url.searchParams.set('workspace', location.origin)
+    history.replaceState(history.state, '', url)
+  })
+  let configured = false
+  await page.route('**/ai/status', route => route.fulfill({ json: { data: { configured } } }))
+  await field.fill('Check the attached note')
+  const reconnect = agent.getByRole('button', { name: 'Reconnect', exact: true })
+  const instructions = agent.getByRole('button', { name: 'Set up model' })
+  await expect(reconnect.or(instructions)).toBeVisible()
+  if (await reconnect.isVisible())
+    await reconnect.click()
+  await instructions.click()
+  const setup = page.getByRole('dialog', { name: 'Set up an AI model' })
+  await expect(setup).toContainText('CONFIG_FORM_AI_MODEL')
+  await setup.getByRole('button', { name: 'Check again' }).click()
+  await expect(setup.getByRole('alert')).toContainText('No model detected')
+  configured = true
+  await setup.getByRole('button', { name: 'Check again' }).click()
+  await expect(field).toHaveValue('Check the attached note')
+  await agent.locator('input[type=file]').first().setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('Review this field') })
+  await expect(agent.getByRole('list', { name: 'Attachments and references' })).toContainText('note.txt')
+  let attempts = 0
+  await page.route('**/ai/propose', async (route) => {
+    const { attachments, message, document } = route.request().postDataJSON()
+    expect(message).toBe('Check the attached note')
+    expect(attachments[0]).toMatchObject({ name: 'note.txt', data: 'Review this field' })
+    attempts++
+    if (attempts === 1)
+      return route.fulfill(agentStream({ type: 'error', code: 'AI_QUOTA', message: 'private provider details' }))
+    if (attempts < 4)
+      return route.fulfill({ status: 429, json: { error: { code: attempts === 2 ? 'AI_RATE_LIMIT' : undefined, message: 'private provider details' } } })
+    await route.fulfill(agentStream({ type: 'proposal', data: { document, operations: [], explanation: 'Review complete.', removed: [] } }))
+  })
+  await field.press('Enter')
+  for (const notice of ['Model quota exhausted', 'Too many requests', 'The provider did not specify']) {
+    await expect(agent.getByText(notice).last()).toBeVisible()
+    await expect(agent).not.toContainText('private provider details')
+    await expect(agent.getByRole('region', { name: 'Queued messages' })).toContainText('Check the attached note')
+    await agent.getByRole('button', { name: 'Retry message' }).last().click()
+  }
+  await expect(agent.getByText('Review complete.')).toBeVisible()
+  expect(attempts).toBe(4)
+})
+
 test('restores a virtualized conversation, retries once and reloads the saved conversation summary', async ({ page }) => {
   await newPage(page)
   await page.route('**/ai/status', route => route.fulfill({ json: { data: {
@@ -1227,7 +1355,7 @@ test('restores a virtualized conversation, retries once and reloads the saved co
   const designUrl = page.url()
   const projectId = decodeURIComponent(new URL(designUrl).hash.split('/')[2]!)
   await page.goto('/#/projects')
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible()
   await page.evaluate(async ({ id, modulePath }) => {
     const { LocalStorageAdapter } = await import(modulePath) as typeof import('../src/storage')
     const storage = await LocalStorageAdapter.open()
@@ -1385,6 +1513,13 @@ test('switches between bottom and full-page Agent without losing the draft', asy
 
   await runWorkspaceAction(page, 'Handoff')
   await expect(page.locator('.source-pane')).toBeVisible()
+  const launcher = agent.getByRole('button', { name: 'Expand Agent', exact: true })
+  await expect(launcher).toBeVisible()
+  const sourceStatus = page.locator('.source-workspace__statusbar')
+  await expect(sourceStatus).toBeVisible()
+  expect((await launcher.boundingBox())!.y).toBeGreaterThanOrEqual((await sourceStatus.boundingBox())!.y)
+  await launcher.click()
+  await expect(composer).toHaveValue('Keep this draft while changing the layout.')
   await agent.getByRole('button', { name: 'Annotate canvas', exact: true }).click()
   await expect(editor).toBeVisible()
   await expect(agent.getByRole('button', { name: 'Exit annotation mode', exact: true })).toBeVisible()

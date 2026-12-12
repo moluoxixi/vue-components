@@ -19,12 +19,12 @@
 
 .template-catalog-filters {
   display: grid;
-  @apply p-2 gap-2;
+  @apply px-3 pt-2 pb-2 gap-2;
   border-bottom: 1px solid var(--wb-separator);
   background: var(--wb-elevated);
 }
 
-.template-catalog-filters > div {
+.template-catalog-selects {
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -35,6 +35,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  scrollbar-width: thin;
 }
 
 .template-catalog-count {
@@ -49,7 +50,7 @@
   display: grid;
   width: 100%;
   min-height: 72px;
-  @apply pt-2 pr-2 pb-2 pl-3;
+  @apply py-3 px-2;
   grid-template-columns: 3px minmax(0, 1fr) auto;
   align-items: start;
   @apply gap-2;
@@ -110,15 +111,14 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--wb-muted);
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 12px;
+  line-height: 1.45;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
 }
 
 .template-catalog-copy small {
   color: var(--wb-small-text);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
   line-height: 1.25;
 }

@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import type * as Server from '../src/server'
 import type { AssetDetails, ComponentPage } from '../src/shared'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -5,15 +6,29 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { documentationFeedName } from '@moluoxixi/ai-doc-assistant/api-contract'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import { startScriptedModel } from '../__tests__/fixtures/scripted-model'
-import { documentationFeedName } from '../src/shared/services/documentation-feed'
 
 const runtime = new URL('../dist/node/server/index.js', import.meta.url)
 const { startWorkbench } = await import(runtime.href) as typeof Server
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const coldScanTimeout = 60_000
+const textDescription = '要写入剪贴板的纯文本。'
+
+async function expectHeaderGap(page: Page, selector: string) {
+  const header = page.locator('main > .page-head')
+  const content = page.locator(selector)
+  const [title, first] = await Promise.all([header.boundingBox(), content.boundingBox()])
+  expect(first!.y - title!.y - title!.height).toBeGreaterThanOrEqual(16)
+}
+
+async function captureReview(page: Page, name: string) {
+  const directory = process.env.CI_WORKBENCH_SCREENSHOTS
+  if (directory)
+    await page.screenshot({ path: join(directory, `${name}.jpg`), quality: 90, animations: 'disabled', caret: 'hide' })
+}
 
 function browserData() {
   const directory = mkdtempSync(join(tmpdir(), 'ci-workbench-browser-'))
@@ -47,6 +62,8 @@ test('finds components beyond the first hundred and keeps the asset filter acros
       await expect(page.getByRole('heading', { name: 'InventoryWidget105', exact: true })).toBeVisible()
       const usageExamples = page.getByRole('region', { name: '使用示例', exact: true })
       await expect(usageExamples).toHaveCount(0)
+      const savedExamples = page.getByRole('link', { name: '查看已保存示例' })
+      await expect(savedExamples).toHaveCount(0)
       const endpoint = `${server.url}/api/projects/${project}`
       const headers = { 'X-Component-Intelligence': '1' }
       const response = await page.request.get(`${endpoint}/components?offset=100`, { headers })
@@ -69,6 +86,19 @@ test('finds components beyond the first hundred and keeps the asset filter acros
       await page.reload()
       await expect(page.getByRole('heading', { name: 'Props', exact: true })).toBeVisible()
       await expect(usageExamples).toHaveCount(0)
+      await expect(savedExamples).toHaveText('已保存示例 1')
+      await savedExamples.click()
+      await expect(page.getByRole('link', { name: '后段组件示例', exact: true })).toBeVisible()
+      await expect(page.getByRole('link', { name: '未关联示例', exact: true })).toHaveCount(0)
+      const nav = page.getByRole('navigation', { name: '主导航' })
+      await nav.getByRole('link', { name: '组件', exact: true }).click()
+      await page.getByRole('combobox', { name: '已保存示例' }).press('Enter')
+      await page.getByRole('option', { name: '有已保存示例', exact: true }).click()
+      await expect(page).toHaveURL(/saved=yes/)
+      await expect(page.locator('.catalog-card')).toHaveCount(1)
+      await expect(page.getByRole('link', { name: '查看 InventoryWidget105 的 1 条已保存示例' })).toBeVisible()
+      await page.getByRole('link', { name: component.name, exact: true }).click()
+      await expect(savedExamples).toBeVisible()
 
       const requests: string[] = []
       page.on('request', (request) => {
@@ -114,9 +144,14 @@ test('finds components beyond the first hundred and keeps the asset filter acros
 
       await page.reload()
       await expect(openPicker).toContainText(component.name)
+      const additionalFilters = page.getByRole('button', { name: /更多筛选/ })
+      await expect(additionalFilters).toHaveAttribute('aria-expanded', 'false')
+      await additionalFilters.click()
       await page.getByRole('combobox', { name: '标签' }).press('Enter')
       await page.getByRole('option', { name: '目录演示', exact: true }).click()
       await expect(page).toHaveURL(/tag=/)
+      await additionalFilters.click()
+      await expect(additionalFilters).toContainText('1')
       await expect(page.getByRole('link', { name: '后段组件示例', exact: true })).toBeVisible()
       await openPicker.click()
       await menu.getByRole('button', { name: '清除组件筛选' }).click()
@@ -194,10 +229,12 @@ test('filters projects, reads component API and explains when no AI model is con
 
       await more.click()
       const unavailableAssistant = page.getByRole('menuitem', { name: 'AI 助手', exact: true })
+      await expect(page.getByRole('menu')).toBeFocused()
       await expect(unavailableAssistant).toBeDisabled()
       await expect(unavailableAssistant).toHaveAttribute('title', /完成首次扫描/)
       await page.keyboard.press('Escape')
       await expect(unavailableAssistant).toBeHidden()
+      await expect(more).toBeFocused()
 
       await more.press('Enter')
       await page.getByRole('menuitem', { name: '切换项目' }).press('Enter')
@@ -240,6 +277,24 @@ test('filters projects, reads component API and explains when no AI model is con
       await expect(prompt).not.toBeFocused()
       await expect(dock.locator('.assistant-context')).toContainText('ConfigTable')
       await expect(page.getByText(/基于 Element Plus ElTableV2 的高性能/)).toBeVisible()
+      await expect(page.getByRole('link', { name: '查看已保存示例' })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: /源码用例/ })).toHaveAttribute('href', /kind=usage/)
+      const apiSearch = page.getByRole('searchbox', { name: '搜索 API 名称或说明' })
+      await page.setViewportSize({ width: 1360, height: 920 })
+      await captureReview(page, 'component-api')
+      await apiSearch.fill('current-row-index')
+      await expect(page.locator('.api-table tbody tr')).toHaveCount(1)
+      await expect(page.locator('#props')).toContainText('高亮行的索引，从 0 开始')
+      const toc = page.getByRole('navigation', { name: '本页目录' })
+      await expect(toc.getByRole('link', { name: /^Events/ })).toHaveCount(0)
+      await apiSearch.fill('单击单元格')
+      await expect(page.locator('#events')).toContainText('cellClick')
+      await expect(toc.getByRole('link', { name: /^Events/ })).toBeVisible()
+      await apiSearch.fill('no-matching-api-entry')
+      await page.getByRole('button', { name: '清除筛选' }).click()
+      await expect(apiSearch).toBeFocused()
+      await expect(apiSearch).toHaveValue('')
+      await page.setViewportSize({ width: 869, height: 1035 })
       await expect(page.getByRole('link', { name: '关系图谱', exact: true })).toBeVisible()
       await page.getByRole('button', { name: '本页目录', exact: true }).click()
       await page.getByRole('menuitem', { name: /^Props/ }).click()
@@ -256,6 +311,10 @@ test('filters projects, reads component API and explains when no AI model is con
       await expect(page).toHaveURL(/#diagnostics$/)
       await expect(page.getByRole('heading', { name: '分析诊断', exact: true })).toBeInViewport()
       await expect(page.locator('#diagnostics')).toContainText('TYPE_STRUCTURE_LIMIT')
+      await expect(page.locator('#diagnostics')).toContainText('类型定义未能完整解析')
+      await expect(page.getByText('复杂类型展开受限', { exact: true })).toBeVisible()
+      await page.getByText('查看原始诊断', { exact: true }).click()
+      await expect(page.getByText(/Affected declarations: props.tableProps/)).toBeVisible()
       await page.getByRole('button', { name: '导出', exact: true }).click()
       const exportDialog = page.getByRole('dialog', { name: '导出组件知识' })
       await exportDialog.getByRole('radio', { name: '选定组件 ZIP' }).check()
@@ -270,6 +329,11 @@ test('filters projects, reads component API and explains when no AI model is con
       expect(JSON.parse(strFromU8(files['index.json'])).components.map((item: { name: string }) => item.name)).toEqual(['ConfigTable', 'CopyText'])
 
       await page.setViewportSize({ width: 390, height: 844 })
+      await page.getByRole('link', { name: /源码用例/ }).click()
+      const usage = page.locator('.knowledge-sources details[open]').filter({ hasText: '源码用例' })
+      await expect(usage.locator('summary')).toBeInViewport({ ratio: 1 })
+      await expect(usage.getByRole('link').first()).toBeInViewport()
+      await page.getByRole('link', { name: '返回 ConfigTable', exact: true }).click()
       await page.getByRole('link', { name: '关系图谱', exact: true }).click()
       await expect(page.getByRole('button', { name: '组件 PopoverTableSelectBase', exact: true })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
@@ -294,10 +358,21 @@ test('filters projects, reads component API and explains when no AI model is con
       expect(dockBox.x).toBeGreaterThan(0)
       expect(dockBox.x + dockBox.width).toBeLessThanOrEqual(390)
       await expect.poll(() => dockPanel.evaluate(el => el.getBoundingClientRect().bottom)).toBeCloseTo(832, 0)
+      await apiSearch.fill('current-row-index')
+      await expect(page.locator('.api-table tbody tr')).toHaveCount(1)
+      const mobileList = page.locator('#props .api-panel')
+      expect(await mobileList.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+      await expect(mobileList.getByText(/高亮行的索引/)).toBeInViewport()
+      await captureReview(page, 'component-search-mobile')
+      await apiSearch.fill('')
       await dock.getByRole('button', { name: '收起 组件 AI 助手' }).click()
       await page.getByRole('button', { name: '本页目录', exact: true }).click()
       await page.getByRole('menuitem', { name: /^Props/ }).click()
       await expect(page).toHaveURL(/#props$/)
+      await expect(prompt).toBeHidden()
+      await navigation.getByRole('link', { name: '组件', exact: true }).click()
+      await page.getByRole('link', { name: 'HeadlessCopyText', exact: true }).click()
+      await expect(dock.getByRole('button', { name: '展开 组件 AI 助手' })).toBeVisible()
       await expect(prompt).toBeHidden()
       await navigation.getByRole('link', { name: '示例', exact: true }).click()
       const generateButton = page.getByRole('button', { name: 'AI 生成示例', exact: true })
@@ -309,6 +384,22 @@ test('filters projects, reads component API and explains when no AI model is con
       await expect(prompt).toBeVisible()
       await expect(prompt).toHaveValue('')
       await expect(dock.locator('.assistant-context')).toContainText('CopyText')
+
+      // A user can prepare a question even before connecting a model.
+      const unsentQuestion = 'CopyText 复制成功后会触发哪个事件？'
+      await prompt.fill(unsentQuestion)
+      await dock.getByRole('button', { name: '收起 组件 AI 助手' }).click()
+      await expect(prompt).toBeHidden()
+      await dock.getByRole('button', { name: '展开 组件 AI 助手' }).press('Enter')
+      await expect(prompt).toHaveValue(unsentQuestion)
+      await page.reload()
+      await expect(dock.locator('.assistant-context')).toContainText('CopyText')
+      await expect(prompt).toHaveValue(unsentQuestion)
+      await expect(send).toBeDisabled()
+      await prompt.clear()
+      await page.reload()
+      await expect(prompt).toHaveValue('')
+
       await page.goto(`${server.url}${path}/assets/new`)
       await expect(page).toHaveURL(/\/assets$/)
       await expect(generateButton).toBeVisible()
@@ -354,6 +445,8 @@ test('reads a component, generates with the dock and synchronizes the selected e
     await expect(page.getByRole('link', { name: 'CopyText', exact: true })).toBeVisible({ timeout: coldScanTimeout })
     await expect(page.getByRole('heading', { name: '@moluoxixi/components', exact: true })).toBeVisible()
     await expect(page.locator('.catalog-card').first().getByText('公开', { exact: true })).toBeVisible()
+    await expectHeaderGap(page, '.catalog-toolbar')
+    await captureReview(page, 'overview')
     const topbar = page.getByRole('banner')
     const more = topbar.getByRole('button', { name: '更多操作' })
     await expect(topbar.getByRole('button', { name: 'AI 助手', exact: true })).toHaveCount(0)
@@ -388,7 +481,7 @@ test('reads a component, generates with the dock and synchronizes the selected e
     await expect(propsTable.getByRole('columnheader')).toHaveText(['名称', '类型', '默认值', '必填', '说明'])
     await expect(propsTable.getByRole('button', { name: /^询问/ })).toHaveCount(0)
     await expect(propsTable.locator('.evidence, .raw-type, .type-chip')).toHaveCount(0)
-    const prop = propsTable.getByRole('row').filter({ hasText: /Plain text written to the clipboard/ })
+    const prop = propsTable.getByRole('row').filter({ hasText: textDescription })
     await expect(prop.getByText('string', { exact: true })).toBeVisible()
     await expect(prop.getByRole('cell', { name: '是', exact: true })).toBeVisible()
     const graphLink = page.getByRole('link', { name: '关系图谱', exact: true })
@@ -466,7 +559,7 @@ test('reads a component, generates with the dock and synchronizes the selected e
     await expect(inspector.getByRole('heading', { name: 'HeadlessCopyText', exact: true })).toBeVisible()
     await graphCanvas.getByRole('button', { name: '组件 CopyText', exact: true }).press('Enter')
     await inspector.getByText('Props', { exact: true }).click()
-    await expect(inspector.getByText('Plain text written to the clipboard.', { exact: true })).toBeVisible()
+    await expect(inspector.getByText(textDescription, { exact: true })).toBeVisible()
     await inspector.locator('.knowledge-sources > details > summary').filter({ hasText: /^源码用例/ }).click({ timeout: 5000 })
     await inspector.getByRole('link', { name: /CopyText\.test\.ts/ }).first().click()
     await expect(page.getByRole('heading', { name: '实际使用代码' })).toBeVisible()
@@ -493,6 +586,33 @@ test('reads a component, generates with the dock and synchronizes the selected e
     await expect(refresh.getByText(/^(无变化|完成)$/)).toBeVisible({ timeout: coldScanTimeout })
     await page.getByRole('button', { name: /诊断问题/ }).click()
     await expect(page.getByText('EXPORT_SOURCE_NOT_FOUND', { exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: /部分解析/ })).toHaveAttribute('href', /status=partial/)
+    await page.getByRole('searchbox', { name: '搜索诊断' }).fill('类型展开')
+    await expect(page.getByText('EXPORT_SOURCE_NOT_FOUND', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('复杂类型展开受限', { exact: true }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: 'ConfigTable', exact: true })).toHaveAttribute('href', /#diagnostics$/)
+    await expect(page.getByText('props.tableProps', { exact: true })).toBeVisible()
+    await page.getByRole('searchbox', { name: '搜索诊断' }).blur()
+    await expectHeaderGap(page, '.scan-totals')
+    await captureReview(page, 'scan-diagnostics')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expectHeaderGap(page, '.scan-totals')
+    const diagnosticsTable = page.locator('.issue-table')
+    expect(await diagnosticsTable.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await captureReview(page, 'scan-diagnostics-mobile')
+    const issueSearch = page.getByRole('searchbox', { name: '搜索诊断' })
+    await issueSearch.evaluate(input => input.scrollIntoView({ block: 'start' }))
+    const beforeSearch = await page.evaluate(() => window.scrollY)
+    expect(beforeSearch).toBeGreaterThan(0)
+    await issueSearch.fill('TYPE_STRUCTURE_LIMIT')
+    await expect(page).toHaveURL(/q=TYPE_STRUCTURE_LIMIT/)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(beforeSearch, 0)
+    const diagnosticLink = page.getByRole('link', { name: 'HeadlessTable', exact: true })
+    await diagnosticLink.scrollIntoViewIfNeeded()
+    await expect(diagnosticLink).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => (await topbar.boundingBox())?.y).toBe(0)
+    expect((await diagnosticLink.boundingBox())!.y).toBeGreaterThan((await topbar.boundingBox())!.height)
+    await page.setViewportSize({ width: 1360, height: 920 })
     await more.click()
     await page.getByRole('menuitem', { name: '项目配置', exact: true }).click()
     await expect(page.getByRole('heading', { name: '索引与 TypeScript' })).toBeVisible()
@@ -524,7 +644,7 @@ test('reads a component, generates with the dock and synchronizes the selected e
     expect(generation.postDataJSON().context.component).toBe(copyText)
     await expect(dock.getByText('静态检查通过', { exact: true })).toBeVisible()
     await expect(dock.locator('pre').filter({ hasText: 'text="browser"' })).toBeVisible()
-    expect(modelFixture.requests.some(request => request.messages.some(message => message.role === 'tool' && message.content.includes('Plain text written to the clipboard')))).toBe(true)
+    expect(modelFixture.requests.some(request => request.messages.some(message => message.role === 'tool' && message.content.includes(textDescription)))).toBe(true)
     await dock.getByRole('button', { name: '在编辑器中调整' }).click()
     await expect(page.getByRole('heading', { name: '保存 AI 示例', exact: true })).toBeVisible()
     await expect(page.getByRole('complementary').getByRole('link', { name: 'CopyText', exact: true })).toBeVisible()
@@ -558,6 +678,7 @@ test('reads a component, generates with the dock and synchronizes the selected e
     await exportDialog.getByRole('radio', { name: '同步到文档' }).check()
     await exportDialog.getByRole('searchbox', { name: '筛选待导出组件' }).fill('CopyText')
     await exportDialog.getByRole('checkbox', { name: 'CopyText', exact: true }).check()
+    await expect(exportDialog.getByText('含 1 条指定示例', { exact: true })).toBeVisible()
     await exportDialog.getByRole('button', { name: '同步到组件库文档' }).click()
     await expect(exportDialog.getByText(/已同步 1 个组件、1 条示例/)).toBeVisible()
     expect(JSON.parse(readFileSync(join(data, documentationFeedName), 'utf8')).components).toMatchObject([{
@@ -571,13 +692,22 @@ test('reads a component, generates with the dock and synchronizes the selected e
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await navigation.getByRole('link', { name: '组件', exact: true }).click()
     await expect(page.getByRole('heading', { name: '@moluoxixi/components', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /更多筛选/ }).click()
+    await page.getByRole('combobox', { name: '文档交付' }).press('Enter')
+    await page.getByRole('option', { name: '已选文档示例' }).click()
+    await expect(page.locator('.catalog-card')).toHaveCount(1)
+    await expect(page.locator('.catalog-card')).toContainText('文档 1')
     await page.getByRole('link', { name: 'CopyText', exact: true }).click()
     await expect(usageExamples).toHaveCount(0)
+    const pinnedExample = page.getByRole('link', { name: '浏览器验收示例 · v1' })
+    await expect(pinnedExample).toHaveAttribute('href', new RegExp(`version=${persisted.asset.versions[0].id}`))
     const toc = outline.getByRole('button', { name: '本页目录', exact: true })
     await toc.click()
     await page.getByRole('menuitem', { name: /^Props/ }).click()
     await expect(page.getByRole('heading', { name: 'Props', exact: true })).toBeInViewport()
     const mobileTable = page.locator('#props .api-panel')
+    await page.getByRole('button', { name: '切换为表格', exact: true }).click()
+    await expect(page.getByRole('button', { name: '切换为列表', exact: true })).toBeVisible()
     const firstColumn = mobileTable.getByRole('columnheader', { name: '名称' })
     const nameX = (await firstColumn.boundingBox())!.x
     await mobileTable.evaluate((el) => {
@@ -603,6 +733,37 @@ test('reads a component, generates with the dock and synchronizes the selected e
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect(modelHeading).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+    const backup = page.getByRole('region', { name: '备份与恢复' })
+    const headers = { 'X-Component-Intelligence': '1' }
+    const assetApi = storedAsset.replace('/p/', '/api/projects/')
+    const before: AssetDetails = await (await page.request.get(assetApi, { headers })).json()
+    expect(before.asset.versions).toHaveLength(3)
+    await backup.getByRole('button', { name: '备份到本机' }).click()
+    const review = backup.getByRole('button', { name: '预检恢复' })
+    await review.click()
+    await backup.getByRole('button', { name: '无需恢复，关闭' }).click()
+    const removed = await page.request.delete(assetApi, { headers, data: { expected: before.asset.versions.at(-1)!.id } })
+    expect(removed.ok()).toBe(true)
+    await page.reload()
+    await review.click()
+    await expect(backup).toContainText('将新增 1 条')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await backup.getByRole('button', { name: '确认恢复' }).click()
+    await expect(page.getByText('恢复完成，库中共有 1 条示例。')).toBeVisible()
+    const restored: AssetDetails = await (await page.request.get(assetApi, { headers })).json()
+    expect(restored.asset).toEqual(before.asset)
+
+    await navigation.getByRole('link', { name: '示例', exact: true }).click()
+    await expect(page.getByRole('link', { name: '浏览器验收示例', exact: true })).toBeVisible()
+    await expectHeaderGap(page, '.asset-filters')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await expect(page.getByText('恢复完成，库中共有 1 条示例。')).toBeHidden()
+    await captureReview(page, 'assets-mobile')
+    await page.setViewportSize({ width: 1360, height: 920 })
+    await page.getByRole('button', { name: '切换浅色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await captureReview(page, 'assets-desktop')
     expect(errors).toEqual([])
   }
   finally {

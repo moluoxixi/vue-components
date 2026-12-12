@@ -167,17 +167,25 @@ function createWorkbenchRuntimeBindings(
   }
 }
 
+// Each preview frame has its own document, so materials and their CSS must load together.
+async function loadAntdMaterials() {
+  const [adapter] = await Promise.all([
+    import('@moluoxixi/config-form-designer-antd-vue'),
+    import('ant-design-vue/dist/reset.css'),
+    import('@moluoxixi/config-form-antd-vue/styles'),
+    import('@moluoxixi/config-form-designer-antd-vue/styles'),
+  ])
+  return adapter
+}
+
 async function createStudioAdapter(design: boolean): Promise<WorkbenchAdapter> {
   const [element, antd] = await Promise.all([
     import('@moluoxixi/config-form-designer-element-plus'),
-    import('@moluoxixi/config-form-designer-antd-vue'),
+    loadAntdMaterials(),
     design ? import('./element-plus-inspector') : undefined,
     import('./element-plus-runtime'),
-    import('ant-design-vue/dist/reset.css'),
     import('@moluoxixi/config-form-element/styles'),
-    import('@moluoxixi/config-form-antd-vue/styles'),
     import('@moluoxixi/config-form-designer-element-plus/styles'),
-    import('@moluoxixi/config-form-designer-antd-vue/styles'),
   ])
   const registries = [builtInMaterials, element.ELEMENT_PLUS_DESIGNER_MATERIAL_REGISTRY, antd.ANTD_VUE_DESIGNER_MATERIAL_REGISTRY]
   const entries = registries.flatMap(registry => registry.capabilities)
@@ -203,11 +211,8 @@ async function createWorkbenchAdapter(id: WorkbenchAdapterId): Promise<Workbench
     return createStudioAdapter(true)
   if (id === 'antd-vue') {
     const [adapter, inspector] = await Promise.all([
-      import('@moluoxixi/config-form-designer-antd-vue'),
+      loadAntdMaterials(),
       import('@moluoxixi/config-form-designer-element-plus'),
-      import('ant-design-vue/dist/reset.css'),
-      import('@moluoxixi/config-form-designer-antd-vue/styles'),
-      import('@moluoxixi/config-form-antd-vue/styles'),
       import('./element-plus-inspector'),
     ])
     const designerRegistry = adapter.createAntdVueDesignerRegistry({
@@ -250,11 +255,7 @@ async function createWorkbenchRuntimeAdapter(id: WorkbenchAdapterId): Promise<Wo
   if (id === 'studio')
     return createStudioAdapter(false)
   if (id === 'antd-vue') {
-    const [adapter] = await Promise.all([
-      import('@moluoxixi/config-form-designer-antd-vue'),
-      import('ant-design-vue/dist/reset.css'),
-      import('@moluoxixi/config-form-antd-vue/styles'),
-    ])
+    const adapter = await loadAntdMaterials()
     return {
       runtimeResolver: createWorkbenchRuntimeBindings(
         id,

@@ -4,6 +4,7 @@ import { createElementPlusDocsSfcCompiler } from '../index'
 
 const { loadModule } = vi.hoisted(() => ({ loadModule: vi.fn() }))
 
+vi.mock('vue3-sfc-loader/dist/vue3-sfc-loader.esm.js?url', () => ({ default: 'vue3-sfc-loader' }))
 vi.mock('vue3-sfc-loader', () => ({ loadModule }))
 
 interface LoaderOptions {

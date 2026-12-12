@@ -58,6 +58,11 @@ function reset() {
       layout[node.id] = { x: side ? width.value - x : x, y: height.value / 2 + (index % limit - (count - 1) / 2) * 54 }
     }))
   }
+  // A component with only callers or only dependencies still belongs in the middle of the canvas.
+  const axis = compact.value ? 'y' : 'x'
+  const offsets = Object.values(layout).map(point => point[axis])
+  const extent = compact.value ? height.value : width.value
+  viewport.value[axis] = (extent - Math.min(...offsets) - Math.max(...offsets)) / 2
   positions.value = layout
 }
 

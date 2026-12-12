@@ -311,7 +311,7 @@ export function createWorkbenchController(
         tertiaryActionLabel: workbenchLocale.value.t('recovery.discardAndReload', 'Discard and reload'),
         message: workbenchLocale.value.t(
           'recovery.revisionConflict',
-          'This project changed in another session. Your local work is preserved as a recovery draft. Reload the latest revision or save the draft as another project.',
+          'Another window updated this project. Save your edits as a new project to keep them. Discard and reload removes local changes.',
         ),
         tone: 'error',
       }
@@ -393,7 +393,6 @@ export function createWorkbenchController(
     configError,
     currentSurfaceId,
     currentProject,
-    disposeProjectPersistence: projectBinding.disposeProjectPersistence,
     getPersistenceSession: projectBinding.getPersistenceSession,
     openRecoveryDraftStore: projectBinding.openRecoveryDraftStore,
     openProject: projectBinding.openProject,

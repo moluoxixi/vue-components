@@ -116,6 +116,94 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('workbench version feedback and recovery', () => {
+  it('shows the right transient notice after saving, naming and restoring a version', async () => {
+    const repository = durableRepository()
+    const { controller, ui } = await setup(repository)
+    expect(await controller.createProjectFromTemplate(await elementTemplate(), 'Original')).toBe(true)
+    await controller.saveProject()
+    const revision = controller.repositoryRevision.value
+    expect(ui.notice.value?.tone).toBe('success')
+    expect(ui.message.value).toBe('')
+    await controller.createNamedCheckpoint('Visitor form')
+    expect(ui.notice.value?.message).toContain('Visitor form')
+    expect(ui.message.value).toBe('')
+
+    const id = controller.currentProject.value!.id
+    expect(await controller.renameProject(id, 'Changed')).toBe(true)
+    await controller.restoreProjectVersion(revision)
+    expect(controller.currentProject.value?.name).toBe('Original')
+    expect(controller.repositoryRevision.value).toBeGreaterThan(revision)
+    expect(ui.notice.value?.message).toContain(`v${revision}`)
+    expect(ui.notice.value?.message).toContain(`v${controller.repositoryRevision.value}`)
+    expect(ui.notice.value?.message).not.toContain('Visitor form')
+    expect(ui.message.value).toBe('')
+    ui.clearNotice()
+  })
+
+  it('continues saving edits if the restore commit is rejected', async () => {
+    const repository = durableRepository()
+    const { controller, ui } = await setup(repository)
+    expect(await controller.createProjectFromTemplate(await elementTemplate(), 'Visitor form')).toBe(true)
+    const id = controller.currentProject.value!.id
+    vi.spyOn(repository, 'commit').mockRejectedValueOnce(new Error('Restore unavailable'))
+    await controller.restoreProjectVersion(controller.repositoryRevision.value)
+    expect(ui.message.value).toBe('Restore unavailable')
+    expect(controller.busy.value).toBe(false)
+    expect(await controller.renameProject(id, 'Still editable')).toBe(true)
+    expect((await repository.get(id))?.document.name).toBe('Still editable')
+    expect(controller.dirty.value).toBe(false)
+  })
+
+  it('unlocks the editor after the recovery draft store fails to open', async () => {
+    const repository = durableRepository()
+    const { controller, ui } = await setup(repository)
+    expect(await controller.createProjectFromTemplate(await elementTemplate(), 'Visitor form')).toBe(true)
+    mocks.createDraftStore.mockReturnValueOnce(durableDraftStore(new Error('Recovery unavailable')))
+    await controller.restoreRecoveryDraft('draft')
+    expect(ui.message.value).toBe('Recovery unavailable')
+    expect(controller.busy.value).toBe(false)
+    expect(await controller.saveProject({ announce: false })).toBe(true)
+  })
+
+  it('preserves a pending image in a conflict copy without changing the other tab’s project', async () => {
+    const repository = durableRepository()
+    const { controller, ui } = await setup(repository)
+    expect(await controller.createProjectFromTemplate(await elementTemplate(), 'Original')).toBe(true)
+    const id = controller.currentProject.value!.id
+    const original = (await repository.get(id))!
+    await repository.commit({
+      commandId: 'other-tab',
+      document: { ...original.document, name: 'Remote' },
+      expectedRepositoryRevision: original.repositoryRevision,
+      id,
+      metadata: { source: 'manual' },
+    })
+    const bytes = new Uint8Array([2, 4, 6, 8])
+    const resourceId = await controller.createEmbeddedResource({
+      name: 'Logo',
+      fileName: 'logo.png',
+      mediaType: 'image/png',
+      bytes,
+    })
+    expect(resourceId).toBeTruthy()
+    expect(await controller.saveProject()).toBe(false)
+    expect(controller.workspaceRecoveryNotice.value?.secondaryAction).toBe('fork')
+    await controller.saveCurrentDraftAsProject()
+    const copy = controller.currentProject.value!
+    expect(copy.id).not.toBe(id)
+    const resource = copy.resources[resourceId!]
+    if (resource?.kind !== 'embedded')
+      throw new Error('Missing embedded image')
+    expect(await repository.readEmbedded({ projectId: copy.id, resourceId: resource.id, contentHash: resource.contentHash })).toEqual(bytes)
+    const other = (await repository.get(id))!
+    expect(other.document.name).toBe('Remote')
+    expect(other.document.resources[resourceId!]).toBeUndefined()
+    expect(ui.message.value).toBe('')
+    ui.clearNotice()
+  })
+})
+
 describe('workbench template project creation transaction', () => {
   it('creates and saves a dialog before the project has any pages', async () => {
     const repository = durableRepository()

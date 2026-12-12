@@ -69,6 +69,7 @@ const {
 const { widths, minimums, maximum, panelStyle, resizing, startResize, resizeWithKeyboard, resetWidth }
   = useDesignPanelSizes(Boolean(props.compactPanels), () => workspaceWidth.value, Boolean(props.panelLayout), () => Boolean(props.panelLayout?.reversed))
 const frameWidth = computed(() => props.frameWidths?.[activeBreakpoint.value])
+const paletteDocked = computed(() => props.panelLayout?.overlay && props.panelLayout.dockPalette && workspaceMode.value !== 'narrow')
 const canvas = useTemplateRef<InstanceType<typeof DesignerCanvas>>('canvas')
 const companionToggle = computed(() => {
   const name = props.panelLayout?.companionLabel
@@ -129,6 +130,9 @@ const designSession = createDesignerDesignSession(controller, {
       return
     }
     controller.select(candidate.node.id)
+    // A docked palette must not resize the canvas between pickup and placement.
+    if (paletteDocked.value)
+      return
     if (props.panelLayout)
       closeResourceDrawer()
     else if (workspaceMode.value === 'narrow')
@@ -373,6 +377,7 @@ defineExpose<DesignSurfaceExpose>({
     :style="panelStyle"
     :data-active-view="activeWorkspaceView"
     :data-palette-open="isSidePanelOpen('palette')"
+    :data-palette-docked="paletteDocked"
     :data-properties-open="isSidePanelOpen('properties')"
     :data-workspace-navigation="props.workspaceNavigation"
     :data-workspace-mode="workspaceMode"

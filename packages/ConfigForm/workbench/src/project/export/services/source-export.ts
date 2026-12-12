@@ -36,7 +36,7 @@ export async function downloadGeneratedSourceArchive(
   const generated = await generateVueSource(input.source)
   if (!generated.success)
     throw new TypeError(generated.diagnostics[0]?.message ?? 'Vue source generation failed.')
-  const { sourceSurfaceDirectory } = await import('./structured-projection')
+  const { sourceSurfaceDirectory } = await import('../projection')
   const surface = input.surfaceId
     ? input.document.surfacesById[input.surfaceId]
     : undefined

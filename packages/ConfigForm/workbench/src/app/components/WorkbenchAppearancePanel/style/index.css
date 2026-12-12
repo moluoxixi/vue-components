@@ -6,7 +6,7 @@
 }
 
 .appearance-panel__header {
-  min-height: 42px;
+  min-height: 45px;
   @apply pt-3 pr-3 pb-2 pl-3;
   border-bottom: 1px solid var(--wb-separator);
 }
@@ -14,7 +14,7 @@
 .appearance-panel__header h2 {
   @apply m-0;
   color: var(--wb-text-strong);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0;
 }
@@ -22,7 +22,7 @@
 .appearance-field {
   display: grid;
   min-width: 0;
-  @apply py-3 px-3 gap-2;
+  @apply pt-4 pb-3 px-3 gap-2;
 }
 
 .appearance-field + .appearance-field {
@@ -31,13 +31,18 @@
 
 .appearance-field__label {
   color: var(--wb-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0;
 }
 
 .appearance-mode-control {
   width: 100%;
+  --el-segmented-item-selected-bg-color: var(--wb-surface);
+  --el-segmented-item-selected-color: var(--wb-accent-text);
+  --el-segmented-bg-color: var(--wb-control-bg);
+  border-radius: 10px;
+  min-height: 36px;
 }
 
 .appearance-mode-control .el-segmented__item {
@@ -60,18 +65,17 @@
   width: 100%;
   height: auto;
   min-width: 0;
-  min-height: 52px;
+  min-height: 48px;
   @apply m-0 py-2 px-2;
-  border-bottom: 1px solid var(--wb-separator);
+  border-radius: 10px;
 }
 
-.appearance-palette-option.el-radio:last-child {
-  border-bottom: 0;
-}
-
-.appearance-palette-option.el-radio:hover,
-.appearance-palette-option.el-radio.is-checked {
+.appearance-palette-option.el-radio:hover {
   background: var(--wb-hover);
+}
+
+.appearance-palette-option.el-radio.is-checked {
+  background: var(--wb-accent-soft);
 }
 
 .appearance-palette-option .el-radio__input {
@@ -100,7 +104,7 @@
 .appearance-palette-option__name {
   overflow: hidden;
   color: var(--wb-text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -108,7 +112,7 @@
 
 .appearance-palette-option.is-checked .appearance-palette-option__name,
 .appearance-palette-option__check {
-  color: var(--wb-text-strong);
+  color: var(--wb-accent-text);
 }
 
 .appearance-palette-option__preview {

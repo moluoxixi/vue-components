@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { WorkspaceArchive } from '@moluoxixi/config-form-model'
-import { decodeWorkspaceBytes, encodeWorkspaceBytes, sha256ContentHash, validateWorkspaceArchive } from '@moluoxixi/config-form-model'
+import { decodeWorkspaceBytes, encodeWorkspaceBytes, sha256ContentHash, validateWorkspaceArchive, validateWorkspaceSnapshot } from '@moluoxixi/config-form-model'
 import { mapRepositoryArguments, mapRepositoryResult } from '@moluoxixi/config-form-studio/client'
 import { describe, expect, it } from 'vitest'
 
@@ -55,7 +55,7 @@ describe.skipIf(process.env.CONFIG_FORM_STORAGE_BOUNDARIES !== '1')('full archiv
     expect(await validateWorkspaceArchive(archive)).toBe(archive)
   }, 120_000)
 
-  it('rejects the first record above 150,000 before import', async () => {
+  it('allows 150,001 records in a live workspace but rejects a single import of that size', async () => {
     const records = Array.from({ length: 150_001 }, (_, index) => ({
       key: `workspace-record:preferences:boundary-${String(index).padStart(6, '0')}`,
       value: index,
@@ -66,6 +66,7 @@ describe.skipIf(process.env.CONFIG_FORM_STORAGE_BOUNDARIES !== '1')('full archiv
       records,
       checksum: await sha256ContentHash(new TextEncoder().encode(JSON.stringify(records))),
     }
-    await expect(validateWorkspaceArchive(archive)).rejects.toMatchObject({ code: 'STORAGE_INVALID' })
+    await expect(validateWorkspaceSnapshot(archive)).resolves.toBe(archive)
+    await expect(validateWorkspaceArchive(archive)).rejects.toMatchObject({ code: 'STORAGE_TOO_LARGE' })
   }, 120_000)
 })

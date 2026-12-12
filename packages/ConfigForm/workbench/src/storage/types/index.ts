@@ -9,6 +9,7 @@ export interface StorageAdapter {
   readonly records: WorkspaceRecords
   readonly name: string
   readonly endpoint?: string
+  readonly workspaceId?: string
   check: () => Promise<void>
   close: () => void
   drafts: () => ProjectRecoveryDraftStore
@@ -19,11 +20,13 @@ export interface StorageAdapter {
 export interface StorageConfiguration {
   mode: WorkspaceStorageMode
   endpoint?: string
+  workspaceId?: string
 }
 
 export interface WorkspaceTransferPlan {
   source: WorkspaceArchive
   target: WorkspaceArchive
+  expected: WorkspaceArchiveResult
   counts: WorkspaceArchiveCounts
   conflicts: number
 }

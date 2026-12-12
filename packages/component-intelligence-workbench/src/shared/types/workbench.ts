@@ -10,7 +10,7 @@ export type ScanResult = ReturnType<ComponentKnowledge['scanProject']>
 export interface ScanJob {
   id: string
   mode: 'full' | 'incremental'
-  status: 'running' | 'done' | 'failed'
+  status: 'queued' | 'running' | 'done' | 'failed'
   startedAt: string
   finishedAt?: string
   duration?: number
@@ -18,8 +18,19 @@ export interface ScanJob {
   result?: ScanResult
   error?: string
 }
+export interface ScanPreflight {
+  root: string
+  directory: string
+  vue: 'found' | 'outside' | 'missing' | 'unknown'
+  typescript: ScanPreflight['vue']
+  workspace: { kind: 'pnpm' | 'workspaces' | 'packages', path: string } | null
+  configurations: string[]
+  unresolvedVue: number
+  automaticExcludes: string[]
+}
 export interface ProjectOverview {
   registration: RegisteredProject
+  preflight?: ScanPreflight
   info: KnowledgeInfo | null
   indexError?: string
   history: ScanJob[]
@@ -40,8 +51,23 @@ export interface ComponentSummary extends Pick<ComponentRecord, 'id' | 'name' | 
   props: number
   events: number
   slots: number
+  exposed: number
+  undocumented: number
   examples: number
+  savedExamples: number
+  /** null if the component is internal, unconfirmed or excluded from publication. */
+  documentationExamples: number | null
   status: ComponentRecord['extraction']['status']
+}
+export interface DiagnosticEntry extends Diagnostic {
+  componentName?: string
+  /** One named declaration at the exact source range, when unambiguous. */
+  declaration?: string
+}
+export type ComponentDetail = Omit<ReturnType<ComponentKnowledge['getComponent']>, 'diagnostics'> & {
+  diagnostics: DiagnosticEntry[]
+  savedExamples: number
+  selectedVersions: { id: string, name: string, number: number, version: string }[]
 }
 export interface ComponentPage extends Page<ComponentSummary> { directories: string[] }
 export type TypeSummary = Pick<ComponentManifest['types'][number], 'id' | 'name' | 'kind' | 'description' | 'source'>
@@ -90,7 +116,9 @@ export interface ImportPreview {
   duplicates: number
   conflicts: number
   unknown: string[]
-  items: { name: string, status: 'new' | 'duplicate' | 'conflict', missing: string[], componentIds: string[], unidentified: boolean }[]
+  items: { name: string, status: 'new' | 'duplicate' | 'conflict', missing: string[], componentIds: string[], unidentified: boolean, ambiguity?: 'multiple-targets' | 'shared-target' }[]
 }
+export interface LocalBackup { id: string, path: string, createdAt: string, count: number }
+export interface RecoveryPreview { fingerprint: string, incoming: number, added: number, total: number }
 export interface StorageInfo { mode: 'sqlite' | 'files', fileDirectory: string, sqlitePath: string, count: number }
 export interface ProjectList { root: string, projects: (RegisteredProject & { indexed: boolean })[], excludedDirectories: string[] }

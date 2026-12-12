@@ -89,10 +89,15 @@ describe('shared conversation workflow', () => {
     await firstRead.promise
     expect(chat.current.value.draft.text).toBe('stored draft')
     await chat.save()
+    expect(write).not.toHaveBeenCalled()
+    chat.current.value.draft.text = 'edited draft'
+    await chat.save()
     await expect(chat.flush()).rejects.toThrow('storage offline')
     expect(onStorageError).toHaveBeenCalledOnce()
     await chat.save()
     await expect(chat.flush()).resolves.toBeUndefined()
+    await chat.save()
+    expect(write).toHaveBeenCalledTimes(2)
     expect(write.mock.calls.every(([key]) => key === 'second')).toBe(true)
   })
 
@@ -178,6 +183,12 @@ describe('server model adapters', () => {
     const file = { id: 'image', name: 'sample.png', mediaType: 'image/png', data: 'data:image/png;base64,AAAA' }
     expect(chatModelContent('Read it', [file], true)).toMatchObject([{ type: 'text', text: 'Read it' }, { type: 'image', image: file.data }])
     expect(() => chatModelContent('Read it', [{ ...file, data: 'https://example.org/image.png' }], true)).toThrow('ATTACHMENT_TYPE')
-    expect(publicChatError({ lastError: { statusCode: 429, message: 'private request details' } })).toBe('rate-limit')
+    expect(publicChatError({ lastError: { statusCode: 429, message: 'private request details' } })).toBe('limit-unknown')
+    expect(publicChatError({ lastError: { statusCode: 429, data: { error: { code: 'insufficient_quota' } } } })).toBe('quota')
+    expect(publicChatError({ status: 429, responseBody: '{"error":{"type":"rate_limit_exceeded"}}' })).toBe('rate-limit')
+    expect(publicChatError({ statusCode: 429, responseBody: '<html>insufficient_quota</html>' })).toBe('limit-unknown')
+    const cycle: { lastError?: unknown } = {}
+    cycle.lastError = cycle
+    expect(publicChatError(cycle)).toBe('provider')
   })
 })

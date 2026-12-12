@@ -31,8 +31,8 @@ export const WORKBENCH_PALETTE_SWATCHES: Readonly<Record<
   { dark: readonly string[], light: readonly string[] }
 >> = {
   ink: {
-    light: ['#ffffff', '#f5f6f7', '#27665b', '#27665b'],
-    dark: ['#191b1f', '#22252a', '#93c6ad', '#91c5ad'],
+    light: ['#ffffff', '#edf1ff', '#365ce5', '#181c27'],
+    dark: ['#16181e', '#252934', '#a6bcff', '#9cb4ff'],
   },
   morandi: {
     light: ['#ffffff', '#f5f6f7', '#716b5c', '#b37f72'],

@@ -81,7 +81,7 @@ export function assertWorkspaceRecordValue(bucket: WorkspaceBucket, key: string,
   }
   if (bucket === 'conversations') {
     const entry = recordObject(value)
-    if (!Array.isArray(entry.sessions) || typeof entry.activeId !== 'string')
+    if (!Array.isArray(entry.sessions) || typeof entry.activeId !== 'string' || (entry.revision !== undefined && typeof entry.revision !== 'string'))
       invalid('Invalid Agent history.')
     const ids = entry.sessions.map((session: unknown) => {
       const item = recordObject(session)
@@ -132,6 +132,14 @@ export function createWorkspaceRecords(store: WorkspaceRecordStore): WorkspaceRe
         await store.updateItems([...keys, ...projects], (stored) => {
           if (projects.some(key => stored.get(key) == null))
             throw new WorkspaceStorageError('STORAGE_CONFLICT', 'The project for this Agent conversation is no longer available.')
+          for (const [index, { expectedRevision }] of records.entries()) {
+            if (expectedRevision === undefined)
+              continue
+            const current = stored.get(keys[index]!)
+            const revision = current == null ? null : recordObject(current).revision ?? null
+            if (revision !== expectedRevision)
+              throw new WorkspaceStorageError('STORAGE_CONFLICT', 'The record was changed in another window.')
+          }
           return writes
         })
       }

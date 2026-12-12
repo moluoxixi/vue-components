@@ -24,7 +24,9 @@ import {
   resolveRepositoryComponentMeta,
   resolveRepositoryContributors,
 } from '@moluoxixi/vitepress-theme-element-plus'
+import * as ElementPlusRuntime from 'element-plus'
 import { useData } from 'vitepress'
+import * as VueRuntime from 'vue'
 import { getLocalizedComponentGroups } from '../../catalog/i18n'
 import { docsProject, getDocumentedComponent } from '../../catalog/manifests'
 import {
@@ -69,11 +71,7 @@ export const supportedLocalSfcModules = Object.freeze([
 
 const compileLocalSfc = createElementPlusDocsSfcCompiler({
   async createModuleCache() {
-    const [VueRuntime, ElementPlusRuntime, ...packageModules] = await Promise.all([
-      import('vue'),
-      import('element-plus'),
-      ...componentPackages.map(profile => profile.load()),
-    ])
+    const packageModules = await Promise.all(componentPackages.map(profile => profile.load()))
     return {
       'vue': VueRuntime,
       'element-plus': ElementPlusRuntime,

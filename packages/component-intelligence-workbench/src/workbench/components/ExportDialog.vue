@@ -36,7 +36,7 @@ const blocked = computed(() => {
 watch([keyword, format], () => {
   offset.value = 0
 }, { flush: 'sync' })
-watch(format, () => {
+watch([format, () => selected.size], () => {
   error.value = ''
   result.value = ''
 })
@@ -78,7 +78,7 @@ async function performExport() {
 </script>
 
 <template>
-  <ElDialog v-model="opened" class="ci-project-dialog" title="导出组件知识" width="min(620px, calc(100vw - 28px))" append-to-body>
+  <ElDialog v-model="opened" class="ci-project-dialog ci-transfer-dialog" title="导出组件知识" width="min(620px, calc(100vw - 28px))" append-to-body>
     <fieldset class="export-modes">
       <legend>选择交付方式</legend>
       <label class="check-control"><input v-model="format" type="radio" value="json"> 整库 JSON</label>
@@ -105,31 +105,29 @@ async function performExport() {
       <ul v-else class="line-list export-results">
         <li v-for="item in list.value.value.items" :key="item.id">
           <label class="check-control control-wrap" :title="selected.size >= 100 && !selected.has(item.id) ? '每次最多选 100 个组件。' : undefined">
-            <input type="checkbox" :checked="selected.has(item.id)" :disabled="selected.size >= 100 && !selected.has(item.id)" @change="toggle(item)">
+            <input type="checkbox" :aria-label="item.name" :checked="selected.has(item.id)" :disabled="selected.size >= 100 && !selected.has(item.id)" @change="toggle(item)">
             <strong>{{ item.name }}</strong>
+            <small v-if="format === 'docs'" :class="{ 'pending-hide': item.documentationExamples === null }">
+              {{ item.documentationExamples === null ? '同步后隐藏组件' : item.documentationExamples ? `含 ${item.documentationExamples} 条指定示例` : '仅组件说明和 API' }}
+            </small>
+            <small v-else :title="item.importPaths[0] ?? item.source.path">{{ item.importPaths[0] ?? item.source.path }}</small>
           </label>
-          <small :title="item.importPaths[0] ?? item.source.path">{{ item.importPaths[0] ?? item.source.path }}</small>
         </li>
       </ul>
       <PageFooter v-if="list.value.value && list.value.value.total > limit && !list.loading.value" :total="list.value.value.total" :offset="list.value.value.offset" :limit="limit" @page="offset = ($event - 1) * limit" />
-      <div v-if="selected.size" class="export-selection">
-        <p class="muted" role="status">
-          已选 {{ selected.size }} 个组件
-        </p>
-        <div class="chips">
-          <button v-for="item in selected.values()" :key="item.id" type="button" class="chip" :aria-label="`取消选择 ${item.name}`" @click="selected.delete(item.id)">
-            {{ item.name }} <X :size="12" aria-hidden="true" />
-          </button>
-        </div>
+      <div v-if="selected.size" class="export-selection chips">
+        <button v-for="item in selected.values()" :key="item.id" type="button" class="chip" :aria-label="`取消选择 ${item.name}`" @click="selected.delete(item.id)">
+          {{ item.name }} <X :size="12" aria-hidden="true" />
+        </button>
       </div>
     </template>
-    <p v-if="error" class="inline-error" role="alert">
-      {{ error }}
-    </p>
-    <p v-if="result" class="export-result" role="status">
-      {{ result }}
-    </p>
     <template #footer>
+      <p v-if="error" class="inline-error" role="alert">
+        {{ error }}
+      </p>
+      <p v-else-if="format !== 'json'" class="export-status" :class="{ 'export-result': result }" role="status">
+        {{ result || `已选 ${selected.size} 个组件` }}
+      </p>
       <span class="control-wrap" :title="blocked || undefined">
         <button class="button primary" type="button" :disabled="Boolean(blocked)" @click="performExport">
           {{ format === 'docs' ? '同步到组件库文档' : format === 'zip' ? '下载 ZIP' : '下载 JSON' }}
@@ -143,10 +141,22 @@ async function performExport() {
 .export-modes { margin: 0 0 12px; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .export-modes legend { padding: 0 0 5px; font-weight: 630; }
 .export-search { margin: 12px 0 6px; }
-.export-results li { padding-inline: 0; gap: 10px; }
+.export-results li { padding: 0; }
+.export-results label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(48%);
+  gap: 2px 8px;
+  padding-block: 13px;
+}
+.export-results strong { overflow-wrap: anywhere; }
 .export-results small { min-width: 0; }
+.export-results .pending-hide { color: var(--amber); }
 .export-selection { border-top: 1px solid var(--line); padding-top: 8px; }
-.export-selection .chips { margin-top: 6px; max-height: 110px; overflow: auto; }
 .export-selection .chip { display: inline-flex; align-items: center; gap: 4px; }
-.export-result { margin-top: 10px; color: var(--accent-strong); }
+.export-status { text-align: left; color: var(--muted); margin-right: auto; }
+.export-result { color: var(--accent-strong); }
+@media (max-width: 540px) {
+  .export-results label { grid-template-columns: auto minmax(0, 1fr); padding-block: 8px; }
+  .export-results small { grid-column: 2; }
+}
 </style>

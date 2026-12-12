@@ -3,6 +3,7 @@ import {
   defineElementPlusDocs,
 } from '@moluoxixi/vitepress-theme-element-plus'
 import { elementPlusDocsProjectMarkdownPlugin } from '@moluoxixi/vitepress-theme-element-plus/markdown'
+import { createStableChunksPlugin } from '../../../../../scripts/vite-chunks'
 import project from '../element-plus-docs.config'
 
 export default defineElementPlusDocs({
@@ -22,6 +23,7 @@ export default defineElementPlusDocs({
       },
     },
     vite: {
+      plugins: [createStableChunksPlugin({ configForm: false, richText: false })],
       resolve: {
         conditions: ['module', 'browser', 'development|production'],
       },

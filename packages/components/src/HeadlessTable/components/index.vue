@@ -1,14 +1,12 @@
 <script setup lang="ts" generic="TRow extends HeadlessTableRow = HeadlessTableRow">
+import type { VNodeChild } from 'vue'
 import type {
-  HeadlessTableCellComponent,
   HeadlessTableCellRender,
   HeadlessTableCellScope,
   HeadlessTableColumn,
   HeadlessTableDefaultScope,
   HeadlessTableEmits,
-  HeadlessTableEmptyComponent,
   HeadlessTableEmptyScope,
-  HeadlessTableHeaderComponent,
   HeadlessTableHeaderRender,
   HeadlessTableHeaderScope,
   HeadlessTableProps,
@@ -16,7 +14,7 @@ import type {
   HeadlessTableRowKey,
   HeadlessTableSlots,
 } from '../types'
-import { computed, defineComponent, inject, markRaw, onBeforeUpdate, shallowRef } from 'vue'
+import { computed, inject, onBeforeUpdate, shallowRef } from 'vue'
 import { useHeadlessTableMode } from '../composables'
 import {
   headlessTableRenderer,
@@ -28,7 +26,9 @@ import {
   getHeadlessTableColumnLabel,
   getHeadlessTableRawValue,
 } from '../utils'
+import { createSlotComponents } from './slot-components'
 
+/** 提供无渲染表格的列、行、单元格渲染与编辑模式，可通过插槽接入不同的表格界面。 */
 defineOptions({ name: 'HeadlessTable' })
 
 const props = withDefaults(defineProps<HeadlessTableProps<TRow>>(), {
@@ -189,7 +189,7 @@ function createCellScope(
   return scope
 }
 
-function renderHeader(column: HeadlessTableColumn<TRow>, columnIndex: number): any {
+function renderHeader(column: HeadlessTableColumn<TRow>, columnIndex: number): VNodeChild {
   void slotsVersion.value
   const scope = createHeaderScope(column, columnIndex)
   const configuredSlot = column.slots?.header
@@ -226,7 +226,7 @@ function renderCell(
   column: HeadlessTableColumn<TRow>,
   rowIndex: number,
   columnIndex: number,
-): any {
+): VNodeChild {
   void slotsVersion.value
   const scope = createCellScope(row, column, rowIndex, columnIndex)
   const configuredEditSlot = scope.mode === 'edit' ? column.slots?.edit : undefined
@@ -271,64 +271,26 @@ function renderCell(
   return column.formatter ? column.formatter(scope) : scope.value
 }
 
-const Header = markRaw(defineComponent({
-  name: 'HeadlessTableHeader',
-  props: {
-    column: { type: Object, required: true },
-    columnIndex: { type: Number, required: true },
-  },
-  setup(componentProps) {
-    return () => renderHeader(
-      componentProps.column as HeadlessTableColumn<TRow>,
-      componentProps.columnIndex,
-    )
-  },
-}))
+function renderEmpty(): VNodeChild {
+  void slotsVersion.value
+  const scope: HeadlessTableEmptyScope<TRow> = {
+    allColumns: props.columns,
+    columns: visibleColumns.value,
+    data: props.data,
+    mode: modeApi.mode.value,
+  }
 
-const Cell = markRaw(defineComponent({
-  name: 'HeadlessTableCell',
-  props: {
-    row: { type: Object, required: true },
-    column: { type: Object, required: true },
-    rowIndex: { type: Number, required: true },
-    columnIndex: { type: Number, required: true },
-  },
-  setup(componentProps) {
-    return () => renderCell(
-      componentProps.row as TRow,
-      componentProps.column as HeadlessTableColumn<TRow>,
-      componentProps.rowIndex,
-      componentProps.columnIndex,
-    )
-  },
-}))
+  if (props.slots.empty)
+    return props.slots.empty(scope)
 
-const Empty = markRaw(defineComponent({
-  name: 'HeadlessTableEmpty',
-  setup() {
-    return () => {
-      void slotsVersion.value
-      const scope: HeadlessTableEmptyScope<TRow> = {
-        allColumns: props.columns,
-        columns: visibleColumns.value,
-        data: props.data,
-        mode: modeApi.mode.value,
-      }
+  return slots.empty?.(scope) ?? props.emptyText
+}
 
-      if (props.slots.empty)
-        return props.slots.empty(scope)
-
-      return slots.empty?.(scope) ?? props.emptyText
-    }
-  },
-})) as HeadlessTableEmptyComponent
-
-const TypedHeader = Header as HeadlessTableHeaderComponent<TRow>
-const TypedCell = Cell as HeadlessTableCellComponent<TRow>
+const { Header, Cell, Empty } = createSlotComponents<TRow>(renderHeader, renderCell, renderEmpty)
 
 const tableScope = computed<HeadlessTableDefaultScope<TRow>>(() => ({
   allColumns: props.columns,
-  Cell: TypedCell,
+  Cell,
   columns: visibleColumns.value,
   data: props.data,
   Empty,
@@ -336,7 +298,7 @@ const tableScope = computed<HeadlessTableDefaultScope<TRow>>(() => ({
   getColumnId,
   getColumnLabel,
   getRawCellValue,
-  Header: TypedHeader,
+  Header,
   mode: modeApi.mode.value,
   clearAllCellModes: modeApi.clearAllCellModes,
   clearAllModes: modeApi.clearAllModes,
@@ -352,10 +314,15 @@ const tableScope = computed<HeadlessTableDefaultScope<TRow>>(() => ({
 }))
 
 defineExpose({
+  /** 当前参与渲染的可见列列表。 */
   columns: visibleColumns,
+  /** 读取单元格处理后的显示值。 */
   getCellValue,
+  /** 根据列配置和位置取得列标识。 */
   getColumnId,
+  /** 读取表头显示的列标题。 */
   getColumnLabel,
+  /** 读取格式化前的单元格原始值。 */
   getRawCellValue,
   ...modeApi,
 })

@@ -15,7 +15,7 @@ const query = ref('')
 const columnName = ref('')
 const addingColumn = ref(false)
 const columnError = ref('')
-const columnInput = useTemplateRef<{ focus: () => void }>('column-input')
+const columnForm = useTemplateRef<HTMLFormElement>('column-form')
 let columnTrigger: HTMLElement | undefined
 const wrap = ref(false)
 const page = ref(1)
@@ -229,11 +229,16 @@ function flushDrafts(): boolean {
 }
 defineExpose({ flushDrafts })
 
+function focusColumnInput(): void {
+  const input = columnForm.value?.querySelector('input')
+  input?.focus()
+  input?.scrollIntoView({ block: 'center', inline: 'nearest' })
+}
 async function openColumnForm(event: MouseEvent): Promise<void> {
   columnTrigger = event.currentTarget as HTMLElement
   addingColumn.value = true
   await nextTick()
-  columnInput.value?.focus()
+  focusColumnInput()
 }
 async function closeColumnForm(): Promise<void> {
   addingColumn.value = false
@@ -280,7 +285,7 @@ function addColumn(): void {
       : columns.value.some(column => column.key === key)
         ? (chinese.value ? '此列已存在，请使用其他名称' : 'This column already exists; choose another name')
         : (chinese.value ? '此名称为保留字段，请使用其他名称' : 'This name is reserved; choose another name')
-    columnInput.value?.focus()
+    focusColumnInput()
     return
   }
   const next = applyDrafts()
@@ -443,10 +448,10 @@ function handleCellKeydown(event: KeyboardEvent, index: number, key: string): vo
             </ElButton>
           </ElTooltip>
         </div>
-        <form v-if="addingColumn" class="dataset-column-form" :inert="selected && overlayDetail ? true : undefined" @submit.prevent="addColumn" @keydown.esc.stop.prevent="closeColumnForm">
+        <form v-if="addingColumn" ref="column-form" class="dataset-column-form" :inert="selected && overlayDetail ? true : undefined" @submit.prevent="addColumn" @keydown.esc.stop.prevent="closeColumnForm">
           <label class="dataset-column-field">
             <span>{{ chinese ? '新列名' : 'New column name' }}</span>
-            <ElInput ref="column-input" v-model="columnName" :aria-label="chinese ? '新列名' : 'New column name'" :aria-invalid="!!columnError" :aria-describedby="columnError ? `${cellId}-column-error` : undefined" :placeholder="chinese ? '例如 name、value' : 'e.g. name, value'" @input="columnError = ''" />
+            <ElInput v-model="columnName" :aria-label="chinese ? '新列名' : 'New column name'" :aria-invalid="!!columnError" :aria-describedby="columnError ? `${cellId}-column-error` : undefined" :placeholder="chinese ? '例如 name、value' : 'e.g. name, value'" @input="columnError = ''" />
           </label>
           <WorkbenchCommandHint :label="chinese ? '确认添加' : 'Confirm column'" shortcut="Enter">
             <ElButton class="dataset-column-confirm" type="primary" native-type="submit" :aria-label="chinese ? '确认添加' : 'Confirm column'">

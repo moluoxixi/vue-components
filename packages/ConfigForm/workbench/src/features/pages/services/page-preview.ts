@@ -1,6 +1,6 @@
 import type { DeepReadonly, ProjectSurface, SlotItem, SurfaceNode } from '@moluoxixi/config-form-model'
 
-const previewFont = 'Segoe UI,Microsoft YaHei,Arial,sans-serif'
+const previewFont = 'Inter,Segoe UI,PingFang SC,Microsoft YaHei,Arial,sans-serif'
 const previewAccent = '#409eff'
 
 interface PreviewFrame {
@@ -52,14 +52,17 @@ function orderedNodeIds(surface: DeepReadonly<ProjectSurface>): string[] {
 
 function previewText(value: string, x: number, y: number, width: number, size = 14, color = '#344054', weight = 400, anchor: 'start' | 'middle' = 'start'): string {
   let clipped = ''
+  let ellipsisAt = 0
   let used = 0
   for (const character of value) {
     used += size * (character.codePointAt(0)! > 0x7F ? 1 : 0.56)
-    if (used > width - size) {
-      clipped += '\u2026'
+    if (used > width) {
+      clipped = `${clipped.slice(0, ellipsisAt)}\u2026`
       break
     }
     clipped += character
+    if (used + size <= width)
+      ellipsisAt = clipped.length
   }
   return `<text x="${x}" y="${y}" fill="${color}" font-family="${previewFont}" font-size="${size}" font-weight="${weight}"${anchor === 'middle' ? ' text-anchor="middle"' : ''}><title>${escapeXml(value)}</title>${escapeXml(clipped)}</text>`
 }
@@ -73,7 +76,8 @@ function previewFrame(surface: DeepReadonly<ProjectSurface>): PreviewFrame {
       return { x: 24, y: placement === 'top' ? 0 : 104, width: 672, height: 296 }
     return { x: placement === 'left' ? 0 : 224, y: 0, width: 496, height: 400 }
   }
-  return { x: 24, y: 24, width: 672, height: 352 }
+  // A closer crop keeps real form fields legible inside a project card.
+  return { x: 0, y: 0, width: 468, height: 260 }
 }
 
 function fieldValue(node: DeepReadonly<SurfaceNode>): string {
@@ -130,12 +134,14 @@ function previewControl(node: DeepReadonly<SurfaceNode>, x: number, y: number, w
   return `<rect x="${x}" y="${y}" width="${width}" height="30" rx="4" fill="#fff" stroke="#d9dfe8"/>${previewText(display, x + 10, y + 20, width - (isSelect ? 32 : 20), 13, value ? '#344054' : '#8b95a5')}${isSelect ? `<path d="M${x + width - 19} ${y + 12}l4 4 4-4" fill="none" stroke="#8b95a5" stroke-width="1.5"/>` : ''}`
 }
 
-function previewNodes(surface: DeepReadonly<ProjectSurface>, frame: PreviewFrame): string {
+function previewNodes(surface: DeepReadonly<ProjectSurface>, frame: PreviewFrame, headerHeight: number): string {
   const ids = orderedNodeIds(surface)
+  const labelsAbove = surface.graph.form.labelPosition === 'top'
+  const fieldStep = labelsAbove ? 58 : 52
   const contentX = frame.x + 28
-  const contentY = frame.y + 94
+  const contentY = frame.y + headerHeight + (labelsAbove ? 12 : 20)
   const contentWidth = frame.width - 56
-  const bottom = frame.y + frame.height - 26
+  const bottom = frame.y + frame.height - (labelsAbove ? 8 : 20)
   const columns = surface.graph.form.columns ?? 24
   const fieldSpan = surface.graph.form.fieldSpan ?? columns
   const placements = new Map(surface.graph.root.map(item => [item.nodeId, typeof item.placement.span === 'number' ? item.placement.span : fieldSpan]))
@@ -148,20 +154,22 @@ function previewNodes(surface: DeepReadonly<ProjectSurface>, frame: PreviewFrame
       continue
     const halfWidth = node.kind === 'field' && (placements.get(id) ?? columns) <= columns / 2
     if (!halfWidth && column) {
-      y += 52
+      y += fieldStep
       column = 0
     }
-    if (y + 32 > bottom)
+    const stacked = labelsAbove && node.kind === 'field'
+    if (y + (stacked ? 48 : 32) > bottom)
       break
     const x = contentX + (column ? contentWidth / 2 + 10 : 0)
     const width = halfWidth ? contentWidth / 2 - 10 : contentWidth
     if (node.kind === 'field') {
-      const labelWidth = Math.min(90, width * 0.32)
+      const inset = stacked ? 0 : Math.min(90, width * 0.32)
+      const labelY = y + (stacked ? 12 : 20)
       const label = node.label?.trim() || node.field
-      rows.push(previewText(label, x, y + 20, labelWidth, 14))
+      rows.push(previewText(label, x, labelY, stacked ? width : inset - 6, 14))
       if (node.required)
-        rows.push(previewText('*', x - 9, y + 20, 16, 14, '#e85d64'))
-      rows.push(previewControl(node, x + labelWidth, y, width - labelWidth))
+        rows.push(previewText('*', x - 9, labelY, 16, 14, '#e85d64'))
+      rows.push(previewControl(node, x + inset, y + (stacked ? 18 : 0), width - inset))
     }
     else if (node.component.endsWith('.button')) {
       const text = fieldValue(node) || 'Button'
@@ -178,7 +186,7 @@ function previewNodes(surface: DeepReadonly<ProjectSurface>, frame: PreviewFrame
       column = 1
     }
     else {
-      y += 52
+      y += node.kind === 'field' ? fieldStep : 52
       column = 0
     }
   }
@@ -190,13 +198,29 @@ export function createPagePreviewDataUrl(surface: DeepReadonly<ProjectSurface>, 
   const frame = previewFrame(surface)
   const title = labels.title ?? (surface.kind === 'page' ? surface.name : surface.presentation.title || surface.name)
   const subtitle = labels.subtitle ?? (surface.kind === 'page' ? surface.route : surface.name)
-  const backdrop = surface.kind === 'page' ? '#ffffff' : '#f3f4f5'
-  const close = surface.kind === 'page' ? '' : `<path d="M${frame.x + frame.width - 35} ${frame.y + 27}l10 10m0-10l-10 10" fill="none" stroke="#8993a3" stroke-width="1.5"/>`
+  const page = surface.kind === 'page'
+  const viewBox = page ? `0 0 ${frame.width} ${frame.height}` : '0 0 720 400'
+  const headerHeight = subtitle ? 76 : 58
+  const background = page
+    ? '<rect width="100%" height="100%" fill="#fff"/>'
+    : `<rect width="720" height="400" fill="#edf0f5"/><rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" rx="${surface.kind === 'drawer' ? 0 : 10}" fill="#fff" stroke="#dde3eb"/>`
+  const close = page ? '' : `<path d="M${frame.x + frame.width - 35} ${frame.y + 27}l10 10m0-10l-10 10" fill="none" stroke="#8993a3" stroke-width="1.5"/>`
   const centerX = frame.x + frame.width / 2
   const centerY = frame.y + frame.height / 2 + 28
   const empty = labels.emptyLabel && !surface.graph.root.length
     ? `<rect x="${centerX - 28}" y="${centerY - 46}" width="56" height="56" rx="14" fill="#f5f6f7"/><path d="M${centerX - 10} ${centerY - 18}h20m-10-10v20" fill="none" stroke="#838c97" stroke-width="2"/>${previewText(labels.emptyLabel, centerX, centerY + 45, frame.width - 56, 18, '#606b78', 400, 'middle')}`
     : ''
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="400" viewBox="0 0 720 400"><title>${escapeXml(title)}</title><rect width="720" height="400" fill="${backdrop}"/><rect x="${frame.x}" y="${frame.y}" width="${frame.width}" height="${frame.height}" rx="${surface.kind === 'drawer' ? 0 : 6}" fill="#fff" stroke="#dde3eb"/>${previewText(title, frame.x + 28, frame.y + 37, frame.width - 100, 21, '#182230', 600)}${previewText(subtitle, frame.x + 28, frame.y + 60, frame.width - 70, 12, '#8490a1')}<path d="M${frame.x} ${frame.y + 76}h${frame.width}" stroke="#e9edf2"/>${close}${empty}${previewNodes(surface, frame)}</svg>`
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="400" viewBox="${viewBox}">`,
+    `<title>${escapeXml(title)}</title>`,
+    background,
+    previewText(title, frame.x + 28, frame.y + 37, frame.width - (page ? 56 : 100), 21, '#182230', 600),
+    subtitle ? previewText(subtitle, frame.x + 28, frame.y + 60, frame.width - 70, 12, '#68758b') : '',
+    `<path d="M${frame.x} ${frame.y + headerHeight}h${frame.width}" stroke="#e4e8f1"/>`,
+    close,
+    empty,
+    previewNodes(surface, frame, headerHeight),
+    '</svg>',
+  ].join('')
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`
 }

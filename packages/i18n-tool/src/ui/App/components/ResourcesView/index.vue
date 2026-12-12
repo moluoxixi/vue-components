@@ -2,6 +2,7 @@
 import type { SanitizedConfigResponse, ScanResponse } from '../../../../shared/protocol'
 import type { RequestStatus } from '../../state'
 import { FolderSearch, Languages, Rows3 } from '@lucide/vue'
+import { ElSkeleton } from 'element-plus'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -31,7 +32,7 @@ const totalKeys = computed(() => props.scan?.resources.reduce((total, resource) 
     </header>
 
     <div v-if="props.status === 'loading'" class="view-state" role="status">
-      <el-skeleton :rows="5" animated />
+      <ElSkeleton :rows="5" animated />
     </div>
 
     <div v-else-if="props.status === 'error'" class="view-state is-error" role="alert">

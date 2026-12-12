@@ -5,6 +5,7 @@ import type {
   PropertyMetaSchema,
 } from 'vue-component-meta'
 import type { EmitDef, ExposeDef, PropDef, SlotDef, TypeDefInfo, TypeFieldDef } from '../../types'
+import type { readVueMacros } from './vue-macros'
 import { createChecker } from 'vue-component-meta'
 
 /**
@@ -212,14 +213,14 @@ export function mapMetaProps(
  * event.type 形如 `[value: SomeType]`；event.schema 是位置参数的 schema 数组，
  * 与 prop 同样深度展开进 collected，使 emit payload 里的自定义类型不再退化为孤立字符串。
  */
-export function mapMetaEvents(meta: ComponentMeta, collected: Map<string, TypeDefInfo>): EmitDef[] {
+export function mapMetaEvents(meta: ComponentMeta, collected: Map<string, TypeDefInfo>, events: ReturnType<typeof readVueMacros>['events']): EmitDef[] {
   return meta.events.map((e) => {
     for (const child of e.schema)
       collectTypeDefsFromSchema(child, collected)
     return {
       name: e.name,
       payloadType: decodeUnicodeEscapes(e.type),
-      description: e.description ?? '',
+      description: e.description || events.get(e.name)?.description || '',
       typeRefs: extractTypeRefs(e.type),
     }
   })
@@ -245,8 +246,8 @@ export function mapMetaSlots(meta: ComponentMeta, collected: Map<string, TypeDef
  * 把 meta.exposed 映射为 ExposeDef，并收集成员类型里引用的自有类型。
  * defineExpose 暴露的方法/属性类型常含自有类型（如 `() => TableRow[]`），与 prop 同口径展开。
  */
-export function mapMetaExposed(meta: ComponentMeta, collected: Map<string, TypeDefInfo>): ExposeDef[] {
-  return meta.exposed.map((e) => {
+export function mapMetaExposed(meta: ComponentMeta, collected: Map<string, TypeDefInfo>, names: ReadonlySet<string>): ExposeDef[] {
+  return meta.exposed.filter(member => names.has(member.name)).map((e) => {
     collectTypeDefsFromSchema(e.schema, collected)
     return {
       name: e.name,

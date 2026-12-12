@@ -1,5 +1,6 @@
 export { default as WorkbenchCommandHint } from '../../components/WorkbenchCommandHint/index.vue'
 export { default as DesignRuntimeHostFrame } from './DesignRuntimeHostFrame/index.vue'
+export { default as ModelSetupDialog } from './ModelSetupDialog.vue'
 export { default as PreviewRuntimeHostFrame } from './PreviewRuntimeHostFrame/index.vue'
 export { default as PreviewWorkspace } from './PreviewWorkspace/index.vue'
 export { default as ProjectCreationWorkspace } from './ProjectCreationWorkspace.vue'

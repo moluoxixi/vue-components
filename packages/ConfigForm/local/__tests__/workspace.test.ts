@@ -6,9 +6,9 @@ import process from 'node:process'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { createStudioProject } from '@moluoxixi/config-form-studio'
-import { openHttpProjectRepository, WORKSPACE_API_PATH, workspaceRequest } from '@moluoxixi/config-form-studio/client'
+import { openHttpProjectRepository, WORKSPACE_API_PATH, workspaceRequest, workspaceRequestHeaders } from '@moluoxixi/config-form-studio/client'
 import { unzipSync } from 'fflate'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { startLocalWorkspace } from '../src/services/server'
 import { cleanup, temporaryWorkspace } from './helpers'
 
@@ -65,6 +65,83 @@ describe('shared workspace HTTP and MCP', () => {
     const noHeader = await fetch(`${service.url}${WORKSPACE_API_PATH}/health`, { method: 'POST', body: '{}' })
     expect(noHeader.status).toBe(403)
   })
+  it('checks the database when notifications fail and resubscribes only to closed streams', async () => {
+    const streams: Notifications[] = []
+    class Notifications {
+      static readonly OPEN = 1
+      static readonly CLOSED = 2
+      readyState = 0
+      onerror?: () => Promise<void>
+      onopen?: () => void
+      constructor(readonly url: string) { streams.push(this) }
+      close() { this.readyState = Notifications.CLOSED }
+    }
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', Notifications)
+    try {
+      let offline = false
+      let workspaceId = 'original'
+      const client = await openHttpProjectRepository({
+        url: 'http://localhost',
+        fetch: async () => {
+          if (offline)
+            throw new TypeError('Offline')
+          return Response.json({ data: { protocol: 1, workspaceName: 'Test', workspaceId } })
+        },
+      })
+      const status: boolean[] = []
+      client.subscribeConnection(value => status.push(value))
+      const first = streams[0]!
+      expect(new URL(first.url).searchParams.get('workspaceId')).toBe('original')
+      await first.onerror!()
+      expect(status).toEqual([true])
+      offline = true
+      await first.onerror!()
+      expect(status).toEqual([true, false])
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(streams).toHaveLength(1)
+      offline = false
+      workspaceId = 'other'
+      first.close()
+      await first.onerror!()
+      expect(status).toEqual([true, false])
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(streams).toHaveLength(2)
+      expect(streams[1]!.url).toBe(first.url)
+      first.onopen!()
+      expect(status).toEqual([true, false])
+      streams[1]!.onopen!()
+      expect(status).toEqual([true, false, true])
+      streams[1]!.close()
+      await streams[1]!.onerror!()
+      client.close()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(streams).toHaveLength(2)
+    }
+    finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  it('rejects stale subscriptions, preview sessions and Agent calls before accessing a different workspace', async () => {
+    const service = await startLocalWorkspace({ directory: await temporaryWorkspace(), port: 0 })
+    cleanup(() => service.close())
+    const response = await fetch(`${service.url}${WORKSPACE_API_PATH}/events?workspaceId=other`, { signal: AbortSignal.timeout(3000) })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: { code: 'STORAGE_CONFLICT' } })
+    await expect(workspaceRequest(`${service.url}${WORKSPACE_API_PATH}/preview-session/create`, { name: 'Wrong workspace' }, fetch, 'other')).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+    for (const path of ['/ai/chat', '/ai/propose']) {
+      const stream = await fetch(`${service.url}${WORKSPACE_API_PATH}${path}`, {
+        method: 'POST',
+        headers: workspaceRequestHeaders('other'),
+        body: '{}',
+      })
+      expect(stream.status).toBe(409)
+      expect(await stream.json()).toMatchObject({ error: { code: 'STORAGE_CONFLICT' } })
+    }
+  })
+
   it('supports the actual stdio MCP handshake, authoring, validation, revision preview and immutable source exports', async () => {
     const directory = await temporaryWorkspace()
     const service = await startLocalWorkspace({ directory, port: 0 })

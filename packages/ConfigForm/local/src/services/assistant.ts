@@ -7,6 +7,7 @@ import { configuredChatProviders, createChatModelRegistry } from '@moluoxixi/ai-
 import { createStudioNode, getStudioCatalog, isStudioPresetId } from '@moluoxixi/config-form-studio'
 import { isStepCount, streamText, tool } from 'ai'
 import { z } from 'zod'
+import { assistantRequestError } from './assistant-error'
 import { PreviewSessionError } from './preview-sessions'
 
 export function assistantModelsFromEnvironment(env: Record<string, string | undefined>): ReturnType<typeof createChatModelRegistry> {
@@ -97,9 +98,9 @@ export function createWorkspaceAssistant(sessions: PreviewSessions, options: Wor
       }
       send({ type: abort.signal.aborted ? 'stopped' : 'done' })
     }
-    catch {
+    catch (error) {
       // Provider exception bodies can contain credentials or URLs. Keep them server-side.
-      send({ type: abort.signal.aborted ? 'stopped' : 'error', message: abort.signal.aborted ? '已停止生成，已完成的预览修改已保留，可以撤销。' : 'AI 请求失败。请检查服务端模型配置或重试；已完成的预览修改已保留。' })
+      send({ type: abort.signal.aborted ? 'stopped' : 'error', message: abort.signal.aborted ? '已停止生成，已完成的预览修改已保留，可以撤销。' : assistantRequestError(error).message })
     }
     finally {
       if (!answer.text)

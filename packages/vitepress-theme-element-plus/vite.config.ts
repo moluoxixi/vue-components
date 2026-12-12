@@ -95,6 +95,8 @@ export default defineConfig({
         /^@vue\/repl\//,
         '@vue/compiler-sfc',
         '@moluoxixi/ai-doc-assistant/documentation',
+        // Resolve at the site build, where the final base URL is known.
+        'vue3-sfc-loader/dist/vue3-sfc-loader.esm.js?url',
         'nprogress',
         'markdown-it-container',
         'eslint',

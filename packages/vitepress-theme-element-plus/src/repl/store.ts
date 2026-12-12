@@ -166,6 +166,7 @@ export function createElementPlusDocsReplStore(
     vueVersion: versions.vue,
   })) as Partial<StoreState>
   const store = useVueReplStore(state) as ElementPlusDocsReplStore
+  const bundledCompiler = store.compiler
 
   store.componentPackage = options.componentPackage
   store.versions = versions
@@ -187,9 +188,9 @@ export function createElementPlusDocsReplStore(
   }
   store.setVersion = async (key, version) => {
     if (key === 'vue') {
-      store.compiler = await import(
-        /* @vite-ignore */ createElementPlusDocsCompilerUrl(cdn, version),
-      )
+      store.compiler = version === bundledCompiler.version
+        ? bundledCompiler
+        : await import(/* @vite-ignore */ createElementPlusDocsCompilerUrl(cdn, version))
       store.vueVersion = version
       versions.vue = version
       return

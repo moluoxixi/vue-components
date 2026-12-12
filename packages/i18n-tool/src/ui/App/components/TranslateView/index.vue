@@ -3,6 +3,7 @@ import type { I18nDiagnostic, TranslationUnit } from '../../../../core'
 import type { SanitizedConfigResponse, ScanResponse, ScanUnitGapWire } from '../../../../shared/protocol'
 import type { CandidateState, RequestStatus } from '../../state'
 import { Eye, RotateCcw, Sparkles, Square } from '@lucide/vue'
+import { ElButton, ElInput, ElOption, ElSelect, ElTooltip } from 'element-plus'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -62,6 +63,25 @@ const canPreview = computed(() => acceptedCandidates.value.length > 0 && accepte
   return gap?.status !== 'existing' || candidate.overwriteApproved
 }))
 const retryable = computed(() => props.diagnostics.some(item => item.severity === 'error') || props.candidates.some(candidate => !candidate.valid))
+const retryHint = computed(() => {
+  if (props.status === 'loading')
+    return 'Wait for translation to finish before retrying.'
+  return retryable.value ? 'Retry failed messages' : 'Retry is available when a message fails.'
+})
+const translateHint = computed(() => {
+  if (props.status === 'loading')
+    return 'Wait for this translation to finish or stop it first.'
+  if (props.config?.ai.status !== 'configured')
+    return 'Configure the AI provider before translating.'
+  return props.selectedUnitIds.length ? '' : 'Select at least one source message to translate.'
+})
+const previewHint = computed(() => {
+  if (props.status === 'loading')
+    return 'Wait for the translation to finish before previewing changes.'
+  if (!acceptedCandidates.value.length)
+    return 'Accept a valid translation to preview changes.'
+  return canPreview.value ? '' : 'Allow overwriting existing translations or uncheck Accept for those messages.'
+})
 
 function toggleSelection(unitId: string, checked: boolean): void {
   const next = new Set(props.selectedUnitIds)
@@ -88,29 +108,29 @@ function toggleSelection(unitId: string, checked: boolean): void {
         </h2>
         <p>Review source messages and generate candidates for one target locale.</p>
       </div>
-      <el-select
+      <ElSelect
         v-if="props.config"
         :model-value="props.targetLocale"
         aria-label="Target locale"
         class="locale-select"
         @update:model-value="emit('targetChange', String($event))"
       >
-        <el-option v-for="locale in props.config.resources.targetLocales" :key="locale" :label="locale" :value="locale" />
-      </el-select>
+        <ElOption v-for="locale in props.config.resources.targetLocales" :key="locale" :label="locale" :value="locale" />
+      </ElSelect>
     </header>
 
     <div class="command-bar" aria-label="Translation commands">
-      <el-button
-        type="primary"
-        :disabled="props.selectedUnitIds.length === 0 || props.status === 'loading' || props.config?.ai.status !== 'configured'"
-        @click="emit('translate')"
-      >
-        <Sparkles :size="17" aria-hidden="true" />
-        Translate {{ props.selectedUnitIds.length }}
-      </el-button>
-      <el-tooltip content="Stop active translation">
+      <ElTooltip :content="translateHint" :disabled="!translateHint">
         <span class="tooltip-trigger">
-          <el-button
+          <ElButton type="primary" :disabled="!!translateHint" @click="emit('translate')">
+            <Sparkles :size="17" aria-hidden="true" />
+            Translate {{ props.selectedUnitIds.length }}
+          </ElButton>
+        </span>
+      </ElTooltip>
+      <ElTooltip :content="props.status === 'loading' ? 'Stop active translation' : 'Start a translation before stopping it.'">
+        <span class="tooltip-trigger">
+          <ElButton
             class="icon-button"
             circle
             :disabled="props.status !== 'loading'"
@@ -118,12 +138,12 @@ function toggleSelection(unitId: string, checked: boolean): void {
             @click="emit('stop')"
           >
             <Square :size="16" aria-hidden="true" />
-          </el-button>
+          </ElButton>
         </span>
-      </el-tooltip>
-      <el-tooltip content="Retry failed messages">
+      </ElTooltip>
+      <ElTooltip :content="retryHint">
         <span class="tooltip-trigger">
-          <el-button
+          <ElButton
             class="icon-button"
             circle
             :disabled="!retryable || props.status === 'loading'"
@@ -131,13 +151,17 @@ function toggleSelection(unitId: string, checked: boolean): void {
             @click="emit('retry')"
           >
             <RotateCcw :size="16" aria-hidden="true" />
-          </el-button>
+          </ElButton>
         </span>
-      </el-tooltip>
-      <el-button :disabled="!canPreview || props.status === 'loading'" @click="emit('preview')">
-        <Eye :size="17" aria-hidden="true" />
-        Preview changes
-      </el-button>
+      </ElTooltip>
+      <ElTooltip :content="previewHint" :disabled="!previewHint">
+        <span class="tooltip-trigger">
+          <ElButton :disabled="!!previewHint" @click="emit('preview')">
+            <Eye :size="17" aria-hidden="true" />
+            Preview changes
+          </ElButton>
+        </span>
+      </ElTooltip>
       <span v-if="props.status === 'loading'" class="progress-label" role="status">
         {{ props.progress.completed }} / {{ props.progress.total }} translated
       </span>
@@ -176,7 +200,7 @@ function toggleSelection(unitId: string, checked: boolean): void {
           <small v-if="row.target">Current: {{ row.target.value }}</small>
         </div>
         <div class="candidate-cell" role="cell" data-label="Candidate">
-          <el-input
+          <ElInput
             v-if="row.candidate"
             :aria-label="`Candidate translation for ${row.unit.path.join('.')}`"
             :model-value="row.candidate.value"
@@ -188,7 +212,11 @@ function toggleSelection(unitId: string, checked: boolean): void {
           <span v-else class="muted">Not generated</span>
         </div>
         <div class="review-cell" role="cell" data-label="Review">
-          <label v-if="row.candidate" class="check-label">
+          <label
+            v-if="row.candidate"
+            class="check-label"
+            :title="row.candidate.valid ? undefined : 'Match the source placeholders before accepting this translation.'"
+          >
             <input
               type="checkbox"
               :checked="row.candidate.accepted"

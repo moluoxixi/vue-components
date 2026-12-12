@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
-import type { EnterNextContainerEmits, EnterNextContainerProps } from '../types'
+import type { EnterNextContainerEmits, EnterNextContainerProps, EnterNextContainerSlots } from '../types'
 import { nextTick, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
 
+/** 使用回车或方向键在表单输入控件间切换焦点，适合连续录入。 */
 defineOptions({
   name: 'EnterNextContainer',
 })
@@ -15,6 +16,7 @@ const props = withDefaults(defineProps<EnterNextContainerProps>(), {
 })
 
 const emit = defineEmits<EnterNextContainerEmits>()
+defineSlots<EnterNextContainerSlots>()
 
 const containerRef = useTemplateRef<HTMLElement>('container')
 const inputElements = shallowRef<HTMLElement[]>([])

@@ -26,6 +26,8 @@ node packages/component-intelligence-workbench/dist/node/server/services/cli.js 
 
 默认数据目录为扫描根目录的 `.component-intelligence/`。应用仅监听 IPv4 回环地址。CLI、JSON 和 MCP 沿用已有的 [组件分析引擎](../ai-doc-assistant/README.md)。
 
+多包仓库中请将 `--root` 设为包含共享依赖的可信仓库根目录，`--project` 指向要读的子包。在「项目配置」或「扫描与诊断」的「扫描范围检查」里核对 Vue、TypeScript 和配置文件。依赖链接超出授权范围时，请从合适的根目录重新启动，再执行全量扫描。一次最多运行两个扫描任务，其他项目排队等候。工作台会排除自己的缓存和已登记的示例文件库，避免将保存的示例算作项目源码。
+
 ## 浏览和维护
 
 | 页面     | 使用方式                                                                                                   |
@@ -37,7 +39,19 @@ node packages/component-intelligence-workbench/dist/node/server/services/cli.js 
 
 调用链是 Vue 工作台 → 本地同源 HTTP → `ComponentKnowledge`。工作台直接使用核心 API 和已校验的 Manifest。分析引擎独立运行，现有 MCP 仍服务于外部客户端。浏览请求按需分页，扫描运行在独立 Node 工作线程，原有索引可在刷新期间继续查询。工作台额外提供经索引校验的源码片段读取，文件变化后应先刷新索引。
 
-已保存的示例在页头的「示例」中查看，可按关联组件筛选。组件详情的「关系图谱」展示组件之间的关联，可筛选导入、渲染、属性转发和组件组合。选中图中的组件，可展开 Props、Events、Slots 和引用的类型定义及说明。图下展开「关联依据」后可查看连线对应的源码。
+从组件目录可以直接区分三件事。
+
+- 「API 说明」统计已识别的 Props、Events、Slots 和 Expose 中有非空说明的成员。可以筛出缺少说明的组件。说明齐全时，复杂类型仍可能只展开一部分。
+- 「源码用例」来自项目代码，点击数量可查看关系图谱中的使用证据。「已保存示例」来自示例库最新版本的关联，可单独筛选、排序和跳转。
+- 「文档交付」按选定的历史版本计算。选择后还需要执行同步才能更新文档交付文件。
+
+打开组件后，可以用右侧目录切换章节。窄屏时点「本页目录」，默认按条目阅读，也能切换为可横向滚动的表格。
+
+- **查用法**。在 ConfigTable 中输入 `current-row-index`，会直接找到 `currentRowIndex`。输入「单击单元格」能找到事件。类型前有箭头时，点开可查看结构。
+- **找源码**。点「源码用例」会在图谱中定位使用记录。遇到「部分解析」，点「查看诊断」核对原因。如果索引没有确认导入方式，页面只展示已知的路径信息。
+- **问助手**。底部输入框自动带上当前组件与章节。打开整页对话后，新会话里的建议问题只填入草稿。收起助手后，在同一项目内切换组件会保持收起，点对话图标可重新打开。工作台通过 `ChatWorkspace` 的 `lazyHistory` 按需加载历史消息的 Markdown 渲染资源。
+
+在页头的「示例」中搜索已保存的示例。可按关联组件、验证状态和收藏筛选，在「更多筛选」中选择分类、标签和来源。列表、示例编辑和导入预检共用可搜索、可翻页的组件选择器。切换关键词或翻页时保留已选组件。展开导入条目可添加、移除关联，或选择「沿用原关联」。指定新关联会保留导入时的源码和历史。组件详情的「关系图谱」展示组件之间的关联，可筛选导入、渲染、属性转发和组件组合。选中图中的组件，可展开 Props、Events、Slots 和引用的类型定义及说明。图下展开「关联依据」后可查看连线对应的源码。
 
 ## 在编辑器中打开源码
 
@@ -54,7 +68,7 @@ node packages/component-intelligence-workbench/dist/node/server/services/cli.js 
 3. 从「导出 → 同步到文档」勾选组件并同步。同步只替换本次选择的组件记录，保留其他已交付条目。
 4. 构建 VitePress 文档。对应的文档页会显示「已保存的使用示例」，提供多文件源码、图片和文件下载。将组件设为隐藏并同步后，下一次构建会从目录、导航和生成路由中移除它。
 
-本仓库启动时自动识别 `docs/vitepress`。独立部署可通过 `--docs-directory` 授权文档目录。工作台写入该目录的 `component-intelligence.delivery.json`，文档构建通过包名和组件名匹配已有文档页。交付文件包含选中版本的示例文件，适合随文档一起审核。
+本仓库启动时自动识别 `docs/vitepress`。独立部署可通过 `--docs-directory` 授权文档目录。工作台写入该目录的 `component-intelligence.delivery.json`，文档构建通过包名和组件名匹配已有文档页。交付文件包含选中版本的示例文件，适合随文档一起审核。工作台与文档构建共用 `@moluoxixi/ai-doc-assistant/api-contract` 中的 `documentationFeed` 校验格式。
 
 ## AI 助手
 
@@ -86,7 +100,8 @@ node packages/component-intelligence-workbench/dist/node/server/services/cli.js 
 - SQLite 默认写入 `examples.sqlite`。写入使用事务，保留所有源码和版本。
 - 文件库使用 `library.json` 和按资产、版本分组的 `objects/`。每个源码或资源以普通文件保存，适合纳入 Git。修改示例使用编辑器或导入，以便文件索引、版本和摘要一起更新。
 - 在项目配置中切换 SQLite 或文件存储。切换计算所有资产、版本、源码和元数据的摘要，复读校验后才启用目标存储。对独立修改导致的同 ID 冲突会停止并保留两边的数据。
-- 整库备份导出 JSON。原工作区恢复时通过项目 ID 合并。迁移到新安装时可复制停机后的数据目录，或恢复配套的 `projects.json` 后再使用整库备份。也可在新项目中使用示例导入重新建立关联。直接导出 SQLite 文件时应先关闭工作台，或使用 SQLite 备份工具。
+- 在「项目配置 → 备份与恢复」选择「备份到本机」。服务将所有项目的示例及历史版本写入授权导出目录（默认 `<data>/exports`）的 `.component-intelligence-backups/<备份 ID>/`。请整目录保留 `backup.json`、`library.json` 和 `objects/`。本机备份不通过浏览器传输，适用于单条示例的历史已超过 32 MiB 的情况。
+- 点击「预检恢复」，核对将新增的记录，再确认恢复。预检后数据有变化时需重新预检。也可以下载小型整库 JSON，通过「从文件恢复」导入。恢复按项目 ID 合并，备份不含项目配置。迁移到新安装时可复制停机后的数据目录，或恢复配套的 `projects.json` 后再使用整库备份。也可在新项目中使用示例导入重新建立关联。直接导出 SQLite 文件时应先关闭工作台，或使用 SQLite 备份工具。
 
 ## 导入导出
 
@@ -97,7 +112,7 @@ node packages/component-intelligence-workbench/dist/node/server/services/cli.js 
 | 源码       | 下载一个原始文件，或导出含当前版本多个源文件和资源的源码包           |
 | 源码导入   | 文件、文件夹或普通 ZIP，静态识别已索引组件，也能手动关联             |
 
-导入先预检文件数、示例数、新增、重复、冲突及未知来源和缺失组件。选择跳过、按新版本导入、另存为新示例或确认覆盖。导入记录保留原来源，外来示例始终作为资产管理。完整 JSON 和 ZIP 示例包保存历史版本，源码包携带当前源码和资源。服务检查 ZIP 目录、条目大小、路径、校验和及数据范围。单次传输限制 32 MiB，单个源文件限制 2 MiB。较大的资产库可分批导出和恢复。
+导入先预检文件数、示例数、新增、重复、冲突及未知来源和缺失组件。选择跳过、按新版本导入、另存为新示例或确认覆盖。先按唯一 ID 识别目标，再检查名称。同名目标不唯一或多条记录指向同一目标时，须跳过或另存，不能批量覆盖或追加版本。导入记录保留原来源，外来示例始终作为资产管理。完整 JSON 和 ZIP 示例包保存历史版本，源码包携带当前源码和资源。服务检查 ZIP 目录、条目大小、路径、校验和及数据范围。单次传输限制 32 MiB，单个源文件限制 2 MiB。较大的资产库可分批导出和恢复。
 
 导出默认下载。资产页也可明确选择服务预先授权的导出目录中的子目录。检测到同名文件时保留现有文件并提示更换目录。
 
@@ -107,14 +122,15 @@ node packages/component-intelligence-workbench/dist/node/server/services/cli.js 
 
 - 项目与扫描使用 `GET /api/projects`、`POST /api/projects`、`GET .../overview`、`POST .../settings` 和 `POST .../scan`。
 - 知识读取使用 `.../components`、`.../component/:component`、`.../types`、`.../type/:type`、`.../examples`、`.../example/:component/:example`、`.../relations/:component`、`.../graph`、`.../diagnostics`、`.../evidence` 和 `.../manifest`。编码路径中的组件和类型 ID。
+- 组件列表可组合 `examples=yes|no`、`saved=yes|no`、`undocumented=yes|no` 和 `delivery=ready|missing|off`。`sort=saved` 按已保存示例数降序排列，先过滤排序再分页。
+- `POST .../components/names` 接收最多 120 个不同组件 ID 的 JSON 数组，返回当前索引中的 ID 到组件名称的映射。未找到的 ID 不会出现在映射中。
 - 资产查询和保存使用 `.../assets` 与 `.../assets/:id`。校验、恢复、导入预检、导入和导出均有独立子路径。
-- 存储、备份和恢复使用 `/api/storage`、`/api/storage/backup`、`/api/storage/restore`。AI 使用 `/api/models` 和 `POST .../chat`。
+- 存储、备份和恢复使用 `/api/storage`、`/api/storage/backup`、`/api/storage/restore`。本机备份用 `GET` / `POST /api/storage/backup-local` 列出或创建。`POST /api/storage/restore-local` 先传 `id` 预检，再携带预检返回的 `fingerprint` 和 `commit: true` 确认。AI 使用 `/api/models` 和 `POST .../chat`。
 
 ```sh
 pnpm exec turbo run build --filter=@component-intelligence/workbench
 pnpm --filter @component-intelligence/workbench typecheck
 pnpm --filter @component-intelligence/workbench test
-pnpm --filter @component-intelligence/workbench test:e2e
 pnpm test:mcp:component-intelligence
 ```
 

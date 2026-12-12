@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+/** Versioned handoff between authoring tools and documentation renderers. */
 export const documentationFeedName = 'component-intelligence.delivery.json'
 export const documentationFeedLimit = 32 * 1024 * 1024
 

@@ -232,7 +232,7 @@ const ElDialogStub = defineComponent({
 
 const ElTooltipStub = defineComponent({
   name: 'ElTooltip',
-  props: { content: String, placement: String },
+  props: { content: String, placement: String, trigger: Array, triggerKeys: Array },
   setup(_, { slots }) {
     return () => slots.default?.()
   },
@@ -1035,11 +1035,22 @@ describe('config table', () => {
     await wrapper.get('.mx-config-table-column-settings__trigger').trigger('click')
     const confirm = wrapper.findAll('button').find(button => button.text() === '确定')
     expect(confirm?.attributes('disabled')).toBeDefined()
+    const confirmation = wrapper.get('.confirm-target')
+    expect(confirmation.attributes('tabindex')).toBe('0')
+    const hints = wrapper.findAllComponents(ElTooltipStub)
+    expect(hints.some(tooltip => tooltip.props('content')?.includes('至少勾选一列'))).toBe(true)
+    for (const hint of hints) {
+      expect(hint.props('trigger')).toEqual(['hover', 'focus'])
+      expect(hint.props('triggerKeys')).toEqual([])
+    }
 
     await confirm!.trigger('click')
     expect(wrapper.emitted('columnSettingChange')).toBeUndefined()
 
     await wrapper.get('[data-column-id="name"] input').setValue(true)
+    expect(confirmation.attributes('tabindex')).toBeUndefined()
+    expect(wrapper.get('[data-column-id="name"] input').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-column-id="name"] .control-target').attributes('tabindex')).toBe('0')
     expect(confirm?.attributes('disabled')).toBeUndefined()
     await confirm!.trigger('click')
 

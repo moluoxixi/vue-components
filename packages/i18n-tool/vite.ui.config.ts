@@ -17,13 +17,5 @@ export default defineConfig({
   build: {
     emptyOutDir: true,
     outDir: resolve(__dirname, 'dist/ui'),
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'vendor-element': ['element-plus'],
-          'vendor-vue': ['vue'],
-        },
-      },
-    },
   },
 })

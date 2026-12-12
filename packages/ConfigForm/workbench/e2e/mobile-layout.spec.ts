@@ -95,7 +95,12 @@ test('phone layouts retain readable controls, rem spacing and reachable data act
     await expect(column).toBeFocused()
     await expect(column).toHaveCSS('font-size', '16px')
     await fits(column)
+    await fits(page.getByRole('button', { name: 'Confirm column', exact: true }))
+    await fits(page.getByRole('button', { name: 'Cancel column', exact: true }))
     await fits(page.getByRole('button', { name: 'Save data', exact: true }))
+    const footer = page.locator('.dataset-table-footer')
+    const inputBox = (await column.boundingBox())!
+    expect(inputBox.y + inputBox.height).toBeLessThanOrEqual((await footer.boundingBox())!.y)
     await page.getByRole('button', { name: 'Cancel column', exact: true }).click()
     await noOverflow(page)
   }
@@ -205,7 +210,8 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     const backup = storage.getByRole('button', { name: locale === 'zh-CN' ? '备份' : 'Back up', exact: true })
     await fits(status)
     await status.tap()
-    await expect(storage).toContainText(locale === 'zh-CN' ? '本地模式使用 IndexedDB' : 'Local mode uses IndexedDB')
+    await expect(storage.locator('.storage-settings__current strong')).toHaveText(locale === 'zh-CN' ? '本地 · IndexedDB' : 'Local · IndexedDB')
+    await expect(storage.locator('.storage-settings__hint')).toContainText(locale === 'zh-CN' ? '数据保存在浏览器' : 'Local mode uses IndexedDB')
     await expect(storage).toHaveCSS('transform', 'none')
     await fits(storage)
     await fits(backup)

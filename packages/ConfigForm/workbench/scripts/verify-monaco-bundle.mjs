@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import process from 'node:process'
@@ -56,13 +57,19 @@ while (pending.length) {
   }
 }
 
+// Count the full static graph so splitting a large entry cannot mask a regression.
+const initialBudget = 1_300_000
+let initialBytes = 0
 for (const file of initialJavaScript) {
   const source = readFileSync(resolve(outputRoot, file), 'utf8')
+  initialBytes += Buffer.byteLength(source)
   for (const marker of monacoMarkers) {
     if (source.includes(marker))
       throw new Error(`Workbench initial module graph contains Monaco marker ${marker} in ${file}`)
   }
 }
+if (initialBytes > initialBudget)
+  throw new Error(`Workbench initial JavaScript is ${initialBytes} bytes, over the ${initialBudget} byte budget.`)
 
 const asyncJavaScript = readdirSync(assetsRoot)
   .filter(file => file.endsWith('.js') && !initialJavaScript.has(`assets/${file}`))

@@ -1,6 +1,7 @@
 import type { ElementPlusDocsReplStore } from '../src/repl/types'
 import { File } from '@vue/repl/core'
 import { describe, expect, it, vi } from 'vitest'
+import { version } from 'vue'
 import {
   createElementPlusDocsReplImportMap,
 } from '../src/repl/dependency'
@@ -24,6 +25,25 @@ vi.mock('../src/repl/dependency', async (importOriginal) => {
 })
 
 describe('self-hosted Vue REPL', () => {
+  it('reuses the bundled compiler when opening and returning to the installed Vue version', async () => {
+    const initialized = vi.fn()
+    const store = createElementPlusDocsReplStore({
+      componentPackage: { name: '@example/components', moduleUrl: '/components.js' },
+      starterSource: '<template />',
+      vueVersion: version,
+      initialized,
+    })
+    await vi.waitFor(() => expect(initialized).toHaveBeenCalledOnce())
+    const bundled = store.compiler
+    expect(bundled.version).toBe(version)
+    expect(bundled.parse('<template />').errors).toEqual([])
+
+    await store.setVersion('vue', '3.4.0')
+    expect(store.compiler).not.toBe(bundled)
+    await store.setVersion('vue', version)
+    expect(store.compiler).toBe(bundled)
+  })
+
   it('round-trips the official file-state protocol with Unicode source', () => {
     const state = {
       'App.vue': '<template>你好，Playground</template>',

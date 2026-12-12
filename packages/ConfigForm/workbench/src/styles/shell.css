@@ -9,14 +9,20 @@
 }
 
 .workbench-app--design {
-  --wb-rail-width: 52px;
-  --wb-toolbar-height: 52px;
+  --wb-rail-width: 66px;
+  --wb-toolbar-height: 56px;
   grid-template: 'rail toolbar' var(--wb-toolbar-height) 'rail workspace' minmax(0, 1fr) / var(--wb-rail-width) minmax(0, 1fr);
+}
+
+/* Keep the designer's 768px medium layout reachable on an 820px tablet. */
+@media (width < 834px) {
+  .workbench-app--design {
+    --wb-rail-width: 48px;
+  }
 }
 
 @media (width < 768px) {
   .workbench-app--design {
-    --wb-rail-width: 48px;
     --wb-toolbar-height: 48px;
   }
 }

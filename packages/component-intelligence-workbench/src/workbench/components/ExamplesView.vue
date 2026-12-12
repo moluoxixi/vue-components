@@ -49,7 +49,7 @@ watchEffect(() => {
         <span>绑定组件</span><RouterLink :to="{ name: 'components', params: { project, component } }">
           <code>{{ item.binding }}</code>
         </RouterLink>
-      </div><div><span>公开入口</span><code>{{ item.importPath ?? '—' }}</code></div>
+      </div><div><span>示例导入路径</span><code>{{ item.importPath ?? '—' }}</code></div>
     </div>
     <div class="detail-grid">
       <section class="panel section">

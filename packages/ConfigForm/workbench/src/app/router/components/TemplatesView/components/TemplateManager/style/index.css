@@ -1,13 +1,10 @@
 @reference "../../../../../../../styles/tailwind.css";
 
 .template-manager__heading :deep(.workbench-command-hint-anchor) { flex-shrink: 0; }
-.template-manager__heading .el-button {
-  flex-shrink: 0;
-  height: 32px;
-  @apply py-0 px-3;
-}
+.template-manager__heading .el-button { flex-shrink: 0; }
 .template-manager__heading .template-manager__storage {
-  @apply w-8 px-0;
+  width: 38px;
+  @apply px-0;
 }
 .template-manager__storage-copy {
   @apply m-0 text-xs leading-5;
@@ -17,21 +14,16 @@
 }
 .template-manager__controls {
   position: sticky;
-  top: 0;
+  top: -8px;
   z-index: 2;
-  @apply mb-4 py-2;
-  background: var(--wb-bg);
+  @apply pt-2 pb-4;
+  background: var(--wb-workspace-bg);
 }
 .template-manager__filters {
   display: grid;
   grid-template-columns: minmax(160px, 360px) 180px 160px;
   @apply gap-3;
   align-items: center;
-}
-.template-manager__filters :deep(.el-input__wrapper),
-.template-manager__filters :deep(.el-select__wrapper) {
-  min-height: 32px;
-  border-radius: 6px;
 }
 .template-manager__filters > .el-input {
   --el-input-placeholder-color: var(--wb-muted);
@@ -47,16 +39,10 @@
   justify-content: space-between;
   @apply gap-3 mt-2;
 }
-.template-manager__browse .el-segmented {
-  --el-segmented-bg-color: transparent;
-  --el-segmented-item-selected-bg-color: var(--wb-accent-soft);
-  --el-segmented-item-selected-color: var(--wb-accent-text);
-  --el-segmented-item-hover-bg-color: var(--wb-hover);
-  --el-segmented-padding: 0.25rem;
-}
+
 .template-manager__browse :deep(.el-segmented__item) {
   flex: 0 0 auto;
-  min-width: 58px;
+  min-width: 52px;
   min-height: 28px;
   @apply py-0 px-2;
 }
@@ -65,8 +51,13 @@
   align-items: center;
   @apply gap-3;
 }
+.template-manager__title { @apply flex items-center gap-2; }
 .template-manager__count {
-  @apply m-0;
+  @apply m-0 inline-flex items-center justify-center px-2;
+  border-radius: 12px;
+  background: var(--wb-field-border);
+  min-width: 24px;
+  height: 22px;
   color: var(--wb-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -97,13 +88,11 @@
 
 .template-card :deep(.template-card__preview-hint) { @apply block w-full min-w-0; }
 .template-card__preview {
-  @apply relative block w-full overflow-hidden p-0;
-  border-width: 0 0 1px;
+  @apply relative w-full overflow-hidden p-0;
+  border: 0;
   cursor: pointer;
 }
-.template-card__preview img {
-  @apply block size-full object-contain;
-}
+.template-card__preview img { height: auto; }
 .template-card__preview-action {
   @apply absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs leading-4;
   color: var(--wb-accent-text);
@@ -119,10 +108,10 @@
   outline-offset: -0.25rem;
 }
 .template-card__body {
-  @apply grid min-w-0 gap-1 px-3 pt-3 pb-2;
+  @apply grid min-w-0 gap-2 px-4 pt-3 pb-2;
 }
 .template-card h2 {
-  @apply m-0 truncate text-sm leading-5 font-semibold;
+  @apply m-0 truncate text-base leading-6 font-semibold;
   color: var(--wb-text-strong);
 }
 .template-card__tags {
@@ -136,15 +125,17 @@
 }
 .template-card__source[data-source='personal'] { color: var(--wb-accent-text); }
 .template-card__body p {
-  @apply m-0 line-clamp-2 text-xs leading-5;
+  @apply m-0 line-clamp-2 leading-5;
+  font-size: 13px;
   color: var(--wb-muted);
 }
 .template-card footer {
-  @apply flex items-center gap-1 mt-auto px-1 pb-1;
+  @apply flex items-center gap-1 mt-auto px-2 pb-2;
 }
 .template-card :deep(:is(.template-card__use-hint, .template-card__edit-hint)) { @apply mr-auto; }
 .template-card .template-card__edit {
-  @apply h-8 border-0 rounded-md m-0 px-2 py-0 text-xs font-semibold;
+  @apply h-8 border-0 rounded-md m-0 px-2 py-0 font-semibold;
+  font-size: 13px;
   color: var(--wb-accent-text);
   background: transparent;
 }
@@ -191,7 +182,8 @@
   border-top: 1px solid var(--wb-separator);
 }
 .template-manager__grid[data-view='list'] .template-card {
-  @apply grid items-center gap-4 px-0 py-3 rounded-none border-0;
+  @apply grid items-center gap-4 px-3 py-3 rounded-none border-0;
+  box-shadow: none;
   grid-template-columns: 7rem minmax(0, 1fr) auto;
   border-bottom: 1px solid var(--wb-separator);
 }
@@ -214,12 +206,15 @@
   .template-manager__grid[data-view='list'] .template-card__edit-arrow { @apply hidden; }
   .template-manager__grid[data-view='list'] footer { @apply p-0; }
 }
+@media (max-width: 768px) {
+  .template-manager__controls { position: static; }
+}
 @media (max-width: 640px) {
   .template-manager__heading {
     @apply gap-3;
   }
   .template-manager__heading h1 {
-    font-size: 18px;
+    font-size: 21px;
     white-space: nowrap;
   }
   .template-manager__heading .el-button {
@@ -235,20 +230,22 @@
     grid-column: 1 / -1;
   }
   .template-manager__browse {
-    align-items: flex-start;
-    flex-direction: column;
+    flex-wrap: wrap;
     @apply gap-2 mt-2;
   }
   .template-manager__browse :deep(.el-segmented__item) {
     min-width: 0;
-    @apply py-0 px-3;
+    @apply py-0 px-2;
   }
-  .template-manager__results {
-    width: 100%;
-    justify-content: space-between;
+  .template-manager__results { @apply gap-1; }
+  .template-manager__reset-label { @apply sr-only; }
+  .template-manager__results > .el-button { @apply size-9 p-0; }
+  .template-manager__grid[data-view='list'] .template-card__tags > span + span {
+    @apply pl-0;
+    border: 0;
   }
-  .template-manager__results > .el-button {
-    order: 1;
+  .template-manager__grid[data-view='list'] .template-card__source {
+    flex-basis: 100%;
   }
   .template-manager__grid {
     grid-template-columns: minmax(0, 1fr);
@@ -262,12 +259,16 @@
     flex-wrap: nowrap;
     @apply gap-2;
   }
-  .template-manager__heading h1 { font-size: 18px; }
+  .template-manager__heading h1 { font-size: 21px; }
   .template-manager__actions { @apply gap-1; }
   .template-manager__actions .el-button {
     @apply size-8 m-0 p-0;
   }
   .template-manager__action-label { @apply sr-only; }
+}
+@media (max-width: 370px) {
+  .template-manager__heading h1 { font-size: 18px; }
+  .template-manager__count { @apply sr-only; }
 }
 @media (pointer: coarse) {
   .template-manager__filters :deep(.el-input__wrapper),

@@ -33,6 +33,10 @@ describe('component intelligence', () => {
       expect.objectContaining({ name: 'default', importPath: '@fixture/inventory/widgets/InventoryCard' }),
     ]))
     expect(card.exports.find(record => record.name === 'InventoryCard')!.evidence.some(item => item.path === 'src/barrel.ts')).toBe(true)
+    for (const entry of card.exports) {
+      const ranges = entry.evidence.map(source => [source.path, source.start.offset, source.end.offset].join(':'))
+      expect(new Set(ranges).size).toBe(ranges.length)
+    }
     expect(knowledge.searchComponents('inventory mode', fixture).items[0].id).toBe(card.id)
   })
 

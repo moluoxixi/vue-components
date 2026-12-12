@@ -18,9 +18,9 @@ describe('documented Request component examples', () => {
   }, 60_000)
 
   it.each([
-    { name: 'RequestCascader', description: '封装 Element Plus ElCascader 的远程数据级联选择器，自动处理请求和加载状态。' },
-    { name: 'RequestSelectV2', description: '封装 Element Plus ElSelectV2 的远程数据选择器，自动处理请求、加载状态与错误上报。' },
-    { name: 'RequestTreeSelect', description: '封装 Element Plus ElTreeSelect 的远程数据树形选择器，自动处理请求和加载状态。' },
+    { name: 'RequestCascader', description: '基于 ElCascader 的远程级联选择器，自动加载选项并反馈请求状态。' },
+    { name: 'RequestSelectV2', description: '基于 ElSelectV2 的远程下拉选择器，支持虚拟列表、加载状态和错误反馈。' },
+    { name: 'RequestTreeSelect', description: '基于 ElTreeSelect 的远程树形选择器，自动加载树节点并反馈请求状态。' },
   ])('indexes the complete $name Markdown demo and reports its external attrs honestly', ({ name, description }) => {
     const path = `src/${name}/docs/index.md`
     const markdown = readFileSync(join(root, project, path), 'utf8')

@@ -2,8 +2,7 @@
 import type { ElementPlusDocsReplProps, ElementPlusDocsReplVersionKey } from './types'
 import { Check, Copy, GitBranch, Moon, RefreshCw, RotateCcw, Sun } from '@lucide/vue'
 import { Repl as VueRepl } from '@vue/repl'
-import Monaco from '@vue/repl/monaco-editor'
-import { computed, onMounted, ref, watchEffect } from 'vue'
+import { computed, onMounted, ref, shallowRef, watchEffect } from 'vue'
 import { fetchElementPlusDocsPackageVersions } from './dependency'
 import { createElementPlusDocsReplStore } from './store'
 
@@ -15,6 +14,8 @@ const props = withDefaults(defineProps<ElementPlusDocsReplProps>(), {
   vueVersion: '3.5.33',
 })
 
+const Monaco = shallowRef<typeof import('@vue/repl/monaco-editor').default>()
+const editorLoadFailed = ref(false)
 const loading = ref(true)
 const dark = ref(new URLSearchParams(location.search).get('theme') === 'dark')
 const copied = ref(false)
@@ -68,11 +69,23 @@ function toggleTheme(): void {
   document.documentElement.classList.toggle('dark', dark.value)
 }
 
+async function loadEditor(): Promise<void> {
+  editorLoadFailed.value = false
+  try {
+    // The REPL mounts the sandbox and editor together and expects a ready editor.
+    Monaco.value = (await import('@vue/repl/monaco-editor')).default
+  }
+  catch {
+    editorLoadFailed.value = true
+  }
+}
+
 watchEffect(() => {
   const hash = store.serialize()
   history.replaceState({}, '', `${location.pathname}${location.search}#${hash}`)
 })
 
+onMounted(loadEditor)
 onMounted(async () => {
   document.documentElement.classList.toggle('dark', dark.value)
   const [vue, elementPlus] = await Promise.allSettled([
@@ -133,7 +146,15 @@ onMounted(async () => {
       </nav>
     </header>
 
-    <div v-if="loading" class="mx-repl__loading" role="status">
+    <div v-if="editorLoadFailed" class="mx-repl__loading" role="alert">
+      <div>
+        Could not load the code editor.
+        <button type="button" @click="loadEditor">
+          Retry
+        </button>
+      </div>
+    </div>
+    <div v-else-if="loading || !Monaco" class="mx-repl__loading" role="status">
       Loading playground…
     </div>
     <VueRepl

@@ -1,5 +1,5 @@
 import type { SourceFile } from '@moluoxixi/config-form-source/generator'
-import type { StructuredSourceArchiveInput } from '../types'
+import type { StructuredSourceArchiveInput } from '../../types'
 import { resolveSourceSurfaceDirectories } from '@moluoxixi/config-form-source/generator'
 import { rewriteStructuredSourceText } from './source-rewrite'
 

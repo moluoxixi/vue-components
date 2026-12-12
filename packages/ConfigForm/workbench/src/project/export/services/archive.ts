@@ -7,7 +7,7 @@ import { sourceFileBytes } from './file-content'
 export async function createStructuredSourceArchive(
   input: StructuredSourceArchiveInput,
 ): Promise<Uint8Array> {
-  const { projectStructuredSourceFiles } = await import('./structured-projection')
+  const { projectStructuredSourceFiles } = await import('../projection')
   const root = safeProjectSlug(input.name)
   const projected = projectStructuredSourceFiles(input)
   const entries: Record<string, Uint8Array> = Object.fromEntries(

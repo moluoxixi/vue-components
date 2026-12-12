@@ -58,6 +58,13 @@ async function openEditor() {
 .source-evidence { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; min-width: 0; }
 .source-editor { grid-column: 2; grid-row: 1; margin-top: 4px; }
 .source-editor button { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
-.source-evidence:has(.evidence[open]) .evidence { grid-column: 1 / -1; grid-row: 1; }
-.source-evidence:has(.evidence[open]) summary { margin-inline-end: 100px; }
+@media (min-width: 561px) {
+  .source-evidence:has(.evidence[open]) .evidence { grid-column: 1 / -1; grid-row: 1; }
+  .source-evidence:has(.evidence[open]) summary { margin-inline-end: 100px; }
+}
+@media (max-width: 560px) {
+  .source-evidence { grid-template-columns: minmax(0, 1fr); }
+  .source-editor { grid-column: 1; grid-row: 2; justify-self: start; margin-top: 0; }
+  .source-editor button { min-height: 32px; }
+}
 </style>

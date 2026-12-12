@@ -142,13 +142,14 @@ defineExpose({ focusName })
       </div>
 
       <div class="project-creation-field">
-        <span id="project-create-adapter-label">{{ locale.locale === 'zh-CN' ? '起始物料' : 'Starting materials' }}</span>
+        <span id="project-create-adapter-label">{{ locale.t('projectCreate.adapterTitle', 'Component library') }}</span>
         <ControlHint :reason="pendingReason">
           <ElRadioGroup
             v-model="selectedAdapter"
             class="project-creation-adapters"
             :disabled="pending"
             aria-labelledby="project-create-adapter-label"
+            aria-describedby="project-create-adapter-help"
           >
             <ElRadio v-for="option in adapterOptions" :key="option.id" class="project-creation-adapter" border :value="option.id">
               <component :is="option.icon" :size="18" aria-hidden="true" />
@@ -156,6 +157,9 @@ defineExpose({ focusName })
             </ElRadio>
           </ElRadioGroup>
         </ControlHint>
+        <p id="project-create-adapter-help" class="project-creation-help">
+          {{ locale.t('projectCreate.adapterHelp', 'Choose built-in components to get started, or match your existing project’s library.') }}
+        </p>
       </div>
 
       <ElAlert v-if="ui.message.value" :title="ui.message.value" type="error" show-icon closable @close="ui.clearMessage" />

@@ -4,8 +4,8 @@ import { computed } from 'vue'
 import { useWorkbench } from '../composables/workbench'
 
 const props = defineProps<{ compact?: boolean }>()
-const { activeScan, indexed, scanPending, scan, scanError } = useWorkbench()
-const block = computed(() => scanPending.value || activeScan.value?.status === 'running' ? '扫描完成后可以再次执行。' : '')
+const { activeScan, scanBusy, indexed, scanPending, scan, scanError } = useWorkbench()
+const block = computed(() => activeScan.value?.status === 'queued' ? '此项目已排队，扫描完成后可以再次执行。' : scanPending.value || scanBusy.value ? '正在扫描，完成后可以再次执行。' : '')
 </script>
 
 <template>

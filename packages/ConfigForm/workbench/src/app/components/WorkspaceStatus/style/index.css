@@ -7,6 +7,16 @@
   font-family: inherit;
   cursor: pointer;
 }
+.workspace-status__label { display: none; }
+@media (width >= 768px) {
+  .management-topbar .workspace-status {
+    @apply w-auto gap-2 px-3 mr-1 rounded-lg;
+    background: var(--wb-control-bg);
+    font-size: 13px;
+  }
+  .management-topbar .workspace-status:hover { color: var(--wb-accent-text); background: var(--wb-accent-soft); }
+  .management-topbar .workspace-status__label { display: block; }
+}
 .workspace-status > svg { @apply shrink-0; }
 .workspace-status:hover { background: var(--wb-hover); }
 .workspace-status:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: -2px; }

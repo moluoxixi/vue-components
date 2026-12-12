@@ -362,7 +362,7 @@
   box-shadow: 0 -8px 24px rgb(15 23 42 / 16%);
 }
 
-.mx-config-form-designer[data-dragging-material='true']:is([data-workspace-mode='dock'], [data-workspace-mode='medium'], [data-workspace-mode='narrow'][data-studio-panels='true']) .mx-config-form-designer__workspace-panel.is-palette {
+.mx-config-form-designer[data-dragging-material='true']:not([data-palette-docked='true']):is([data-workspace-mode='dock'], [data-workspace-mode='medium'], [data-workspace-mode='narrow'][data-studio-panels='true']) .mx-config-form-designer__workspace-panel.is-palette {
   opacity: 0;
   pointer-events: none;
 }
@@ -442,6 +442,11 @@
   width: min(var(--designer-palette-width, 304px), calc(100% - 16px));
   grid-template-rows: minmax(0, 1fr);
   border-inline-end: 1px solid var(--mx-designer-separator);
+}
+
+.mx-config-form-designer[data-palette-docked='true'][data-palette-open='true'] .mx-config-form-designer__workspace-panel.is-canvas {
+  width: calc(100% - var(--designer-palette-width, 304px));
+  justify-self: end;
 }
 
 .mx-config-form-designer[data-overlay-panels='true'][data-workspace-mode] .mx-config-form-designer__workspace-panel.is-properties:not([hidden]) {

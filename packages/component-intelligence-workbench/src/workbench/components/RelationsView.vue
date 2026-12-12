@@ -127,7 +127,7 @@ async function select(id: string) {
         </div>
       </header>
       <StatusPane v-if="details.error.value" title="无法读取组件 API" :message="details.error.value" error />
-      <ComponentKnowledgeDetails v-else-if="knowledge" :key="knowledge.component.id" :knowledge="knowledge" :reveal="reveal" />
+      <ComponentKnowledgeDetails v-else-if="knowledge" :key="knowledge.component.id" :knowledge="knowledge" :reveal="active.id === root ? reveal : undefined" />
       <StatusPane v-else title="正在读取组件 API" busy />
     </aside>
   </div>

@@ -91,6 +91,8 @@ node packages/ConfigForm/local/dist/cli.js serve --workspace ./ui-workspace --po
 
 `open_live_preview` 返回 `sessionId` 和 `previewUrl`。AI 打开该链接后，后续修改同一个 session，无需重新打开页面。使用 `expectedSessionRevision` 防止覆盖其他修改；保存已有项目还会核对初始 `expectedRepositoryRevision`。MCP 客户端需要具备打开浏览器的能力；普通浏览器链接也可手动打开，不依赖客户端支持内嵌 MCP Apps。
 
+打开已有项目的「AI 修改」时，先预览已保存的项目。首次发送消息或点击「创建预览链接」才会建立临时会话。可以从地址栏复制链接，在同一服务运行期间找回未保存的修改。服务重启前请先保存需要保留的内容。
+
 MCP 实时预览的临时执行会话保留在服务内存中。最多同时打开 32 个会话，每会话可提交 1000 批修改并撤销最近 50 批。保存会提交到工作区数据库。界面「结束会话」释放预览会话，未保存时会提示。设计工作台的 Agent 会话和恢复草稿使用统一持久化。
 
 `.configform/workspace.sqlite` 保存项目、历史、提交回执、个人模板、Agent 会话和偏好。二进制资源独立保存在 `.configform/resources/`。服务首次打开当前文件工作区时，会在事务中导入保留的 `workspace.json`。启动方式、浏览器双模式和备份流程见[工作区存储](../docs/storage.md)。

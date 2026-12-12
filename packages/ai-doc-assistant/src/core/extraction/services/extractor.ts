@@ -1,3 +1,4 @@
+import type ts from 'typescript'
 import type { ComponentContract, EmitDef, ModelDef, PropDef, SlotDef, TypeDefInfo, TypeFieldDef } from '../../types'
 import type { MetaChecker } from './meta-extractor'
 import type { TypeSourceResolutionContext } from './type-source'
@@ -16,32 +17,38 @@ import {
   collectLocalTypeDefs,
   createTypeSourceResolutionContext,
   extractDefineAttrsTypeName,
-  extractDefineExposeNames,
+  extractSlotScopeType,
   resolveWorkspaceRoot,
 } from './type-source'
+import { readVueMacros } from './vue-macros'
 
 export { createMetaChecker } from './meta-extractor'
 
-const typeSourceContextByChecker = new WeakMap<MetaChecker, Map<string, TypeSourceResolutionContext>>()
+function componentMetadata(checker: MetaChecker, filePath: string) {
+  const meta = checker.getComponentMeta(filePath)
+  const program = checker.getProgram()
+  if (!program)
+    throw new Error(`meta checker program unavailable after extracting ${filePath}`)
+  return { meta, program, macros: readVueMacros(program, filePath) }
+}
+
+const typeSourceContexts = new WeakMap<ts.Program, Map<string, TypeSourceResolutionContext>>()
 
 function getTypeSourceResolutionContext(
-  checker: MetaChecker,
+  program: ts.Program,
   filePath: string,
   workspaceRoot?: string,
 ): TypeSourceResolutionContext {
   const root = resolvePath(workspaceRoot ?? resolveWorkspaceRoot(filePath))
   const cacheKey = process.platform === 'win32' ? root.toLowerCase() : root
-  let contexts = typeSourceContextByChecker.get(checker)
+  let contexts = typeSourceContexts.get(program)
   if (!contexts) {
     contexts = new Map()
-    typeSourceContextByChecker.set(checker, contexts)
+    typeSourceContexts.set(program, contexts)
   }
 
   let context = contexts.get(cacheKey)
   if (!context) {
-    const program = checker.getProgram()
-    if (!program)
-      throw new Error(`meta checker program unavailable after extracting ${filePath}`)
     context = createTypeSourceResolutionContext(program.getCompilerOptions(), root)
     contexts.set(cacheKey, context)
   }
@@ -55,7 +62,7 @@ function getTypeSourceResolutionContext(
  * 后处理（meta 能力盲区）：
  * - 动态插槽：meta 丢弃索引签名/模板字面量键插槽，从 `<Comp>Slots` 契约接口补 `[dynamic]` 说明。
  * - defineAttrs：meta 完全不体现，从 SFC 抽 `defineAttrs<T>()` 泛型名再解析 T 字段，单独成 attrs 段。
- * - defineExpose：meta.exposed 还包含 props/listeners/$slots，按宏的静态成员名收窄为真实公开成员。
+ * - defineExpose：meta.exposed 还包含 props/listeners/$slots，按宏的类型收窄为真实公开成员。
  * - $attrs 定向转发：meta 不跟 `v-bind="$attrs"`，对接收 $attrs 的子组件单独跑 meta 合并 props/emits，
  *   合并项打 forwardedFrom 角标。
  */
@@ -105,76 +112,7 @@ function deriveModels(emits: EmitDef[]): ModelDef[] {
     }))
 }
 
-/**
- * 从插槽契约接口（约定名 `<Comp>Slots`）派生动态插槽说明。
- *
- * meta 已给出具名插槽（含作用域类型），但会丢弃 `[name: string]` 索引签名 / 模板字面量键表达的
- * 动态插槽。组件真实契约写在 `src/types/slots.ts` 的 `<Comp>Slots` interface 里。这里只补 meta
- * 未覆盖的部分：具名键中 meta 没给出的、以及索引签名 → 一个 `[dynamic]` 动态插槽说明。
- * @param componentName 组件名，用于拼出契约接口名 `<Comp>Slots`。
- * @param localDefs 组件目录收集到的全部本地类型定义（含 SFC 内联）。
- * @param metaSlots meta 已解析出的具名插槽（用于去重，避免重复声明）。
- */
-/** 从插槽函数类型中提取首个作用域参数类型，如 `(params: Foo) => any` → `Foo`。 */
-function extractSlotScopeType(slotFnType: string): string | null {
-  const arrowIndex = slotFnType.indexOf('=>')
-  if (arrowIndex === -1)
-    return null
-
-  let closeIndex = arrowIndex - 1
-  while (closeIndex >= 0 && /\s/.test(slotFnType[closeIndex])) closeIndex--
-  if (slotFnType[closeIndex] !== ')')
-    return null
-
-  let parenDepth = 0
-  let openIndex = -1
-  for (let i = closeIndex; i >= 0; i--) {
-    const char = slotFnType[i]
-    if (char === ')') {
-      parenDepth++
-      continue
-    }
-    if (char === '(') {
-      parenDepth--
-      if (parenDepth === 0) {
-        openIndex = i
-        break
-      }
-    }
-  }
-  if (openIndex === -1)
-    return null
-
-  const paramsText = slotFnType.slice(openIndex + 1, closeIndex)
-  let angleDepth = 0
-  let braceDepth = 0
-  let bracketDepth = 0
-  let nestedParenDepth = 0
-  for (let i = 0; i < paramsText.length; i++) {
-    const char = paramsText[i]
-    if (char === '<')
-      angleDepth++
-    else if (char === '>' && angleDepth > 0)
-      angleDepth--
-    else if (char === '{')
-      braceDepth++
-    else if (char === '}' && braceDepth > 0)
-      braceDepth--
-    else if (char === '[')
-      bracketDepth++
-    else if (char === ']' && bracketDepth > 0)
-      bracketDepth--
-    else if (char === '(')
-      nestedParenDepth++
-    else if (char === ')' && nestedParenDepth > 0)
-      nestedParenDepth--
-    else if (char === ':' && angleDepth === 0 && braceDepth === 0 && bracketDepth === 0 && nestedParenDepth === 0)
-      return paramsText.slice(i + 1).trim() || null
-  }
-
-  return null
-}
-
+/** 兼容仅在本地 Slots 接口中声明、未传给 defineSlots 的插槽。 */
 function deriveDynamicSlots(
   componentName: string,
   localDefs: TypeDefInfo[],
@@ -184,29 +122,21 @@ function deriveDynamicSlots(
   if (!def)
     return []
   const existing = new Set(metaSlots.map(s => s.name))
-  const localTypeNames = new Set(localDefs.map(d => d.name))
   const extra: SlotDef[] = []
-  let hasIndexSignature = false
-  let dynamicScopeType = 'Record<string, any>'
-  for (const f of def.fields) {
-    // 索引签名字段在解析时其 name 形如 `[name: string]`，用方括号识别
-    if (f.name.startsWith('[')) {
-      hasIndexSignature = true
-      dynamicScopeType = extractSlotScopeType(f.type) ?? dynamicScopeType
+  for (const field of def.fields) {
+    const dynamic = field.name.startsWith('[')
+    const name = dynamic ? '[dynamic]' : field.name
+    if (existing.has(name))
       continue
-    }
-    // meta 已给出的具名插槽不重复补
-    if (existing.has(f.name))
-      continue
-    extra.push({ name: f.name, scopeType: f.type, description: f.description, typeRefs: extractTypeRefs(f.type) })
-  }
-  if (hasIndexSignature && !existing.has('[dynamic]')) {
+    const scopeType = extractSlotScopeType(field.type) ?? field.type
+    const refs = extractTypeRefs(scopeType)
     extra.push({
-      name: '[dynamic]',
-      scopeType: dynamicScopeType,
-      description: '按列配置 slots.default / slots.header 动态声明的单元格或表头插槽，作用域参数为该列的行/列/值上下文。',
-      typeRefs: extractTypeRefs(dynamicScopeType).filter(name => localTypeNames.has(name)),
+      name,
+      scopeType,
+      description: field.description,
+      typeRefs: dynamic ? refs.filter(ref => localDefs.some(d => d.name === ref)) : refs,
     })
+    existing.add(name)
   }
   return extra
 }
@@ -348,23 +278,23 @@ function mergeForwardedSubComponent(
   const existingProp = new Set(parentProps.map(p => p.name))
   const existingEmit = new Set(parentEmits.map(e => e.name))
   for (const subPath of Array.from(subPaths)) {
-    let subMeta
+    let child
     try {
-      subMeta = checker.getComponentMeta(subPath)
+      child = componentMetadata(checker, subPath)
     }
     catch (err) {
       // 转发型子组件承载核心 props（如 columns），解析失败不能静默丢弃。
       throw new Error(`解析 $attrs 转发子组件失败：${subPath}（父组件 ${parentSfcPath}）`, { cause: err })
     }
-    const subName = resolveComponentName(subPath, subMeta.name)
-    const subProps = mapMetaProps(subMeta.props, collected)
+    const subName = resolveComponentName(subPath, child.meta.name)
+    const subProps = mapMetaProps(child.meta.props, collected)
     for (const p of subProps) {
       if (existingProp.has(p.name))
         continue
       existingProp.add(p.name)
       parentProps.push({ ...p, forwardedFrom: subName })
     }
-    for (const e of mapMetaEvents(subMeta, collected)) {
+    for (const e of mapMetaEvents(child.meta, collected, child.macros.events)) {
       if (existingEmit.has(e.name))
         continue
       existingEmit.add(e.name)
@@ -388,22 +318,17 @@ export function extractContractWithChecker(
   exportName?: string,
   workspaceRoot?: string,
 ): ComponentContract {
-  const meta = checker.getComponentMeta(filePath)
-
+  const { meta, program, macros } = componentMetadata(checker, filePath)
   const collected = new Map<string, TypeDefInfo>()
   const props = mapMetaProps(meta.props, collected)
-  const emits = mapMetaEvents(meta, collected)
+  const emits = mapMetaEvents(meta, collected, macros.events)
   const metaSlots = mapMetaSlots(meta, collected)
-  const metaExposed = mapMetaExposed(meta, collected)
-  const defineExposeNames = extractDefineExposeNames(filePath)
-  const exposed = defineExposeNames === null
-    ? metaExposed
-    : metaExposed.filter(member => defineExposeNames.includes(member.name))
+  const exposed = macros.exposed ? mapMetaExposed(meta, collected, macros.exposed) : []
 
   // 后处理需要本地类型源（动态插槽契约 / defineAttrs T）
   const localDefs = collectLocalTypeDefs(
     filePath,
-    getTypeSourceResolutionContext(checker, filePath, workspaceRoot),
+    getTypeSourceResolutionContext(program, filePath, workspaceRoot),
   )
 
   // 转发合并与 defineAttrs 都需要 SFC 源码。该文件在上方 getComponentMeta 已被成功读取，

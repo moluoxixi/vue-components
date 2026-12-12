@@ -377,6 +377,30 @@ describe('conversation and live preview', () => {
     expect(await app.call('/ai/status')).toEqual({ configured: false })
   })
 
+  it.each([
+    ['insufficient_quota', 'AI_QUOTA', '额度不足'],
+    ['rate_limit_exceeded', 'AI_RATE_LIMIT', '过于频繁'],
+    ['gateway_other', 'AI_LIMIT_UNKNOWN', '未说明具体原因'],
+  ])('reports %s without exposing upstream data in either chat', async (code, expected, hint) => {
+    const model = new MockLanguageModelV3({ doStream: async () => {
+      throw Object.assign(new Error('private-key-value'), { statusCode: 429, data: { error: { code, message: 'private-key-value' } } })
+    } })
+    const app = await workspace(model)
+    const document = createStudioProject({ id: 'limits', name: 'Limits', preset: 'studio' })
+    const events = await proposalEvents(app.url, { document, surfaceId: 'home', selectedIds: [], message: 'Review' })
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: expected, message: expect.stringContaining(hint) })
+    expect(JSON.stringify(events)).not.toContain('private-key-value')
+    const session = await app.call('/preview-session/create', {})
+    const response = await fetch(`${app.url}${WORKSPACE_API_PATH}/ai/chat`, {
+      method: 'POST',
+      headers: { [WORKSPACE_REQUEST_HEADER]: '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, message: 'Review', expectedSessionRevision: 0 }),
+    })
+    const text = await response.text()
+    expect(text).toContain(hint)
+    expect(text).not.toContain('private-key-value')
+  })
+
   it('never exposes upstream credentials in stream failures', async () => {
     const model = new MockLanguageModelV3({ doStream: async () => {
       throw new Error('secret-test-key https://private-gateway.invalid?key=secret-test-key')

@@ -222,6 +222,8 @@ async function pointerDrop(
   await source.scrollIntoViewIfNeeded()
   const sourceBox = await visibleBox(source)
   const targetBox = await attachedBox(target)
+  const canvasPanel = page.locator('[data-workspace-panel="canvas"]')
+  const initialBounds = await visibleBox(canvasPanel)
 
   await page.mouse.move(
     sourceBox.x + Math.min(24, sourceBox.width / 2),
@@ -235,6 +237,7 @@ async function pointerDrop(
 
   const candidate = designRuntime(page).locator('[data-config-node-state~="candidate"]')
   const candidateBox = await attachedBox(candidate)
+  expectSameRect(await visibleBox(canvasPanel), initialBounds)
   const nodeId = await candidate.getAttribute('data-config-node-id')
   expect(nodeId).toBeTruthy()
 
@@ -262,6 +265,7 @@ async function pointerDrop(
   await page.mouse.up()
   const committed = designRuntime(page).locator(`[data-config-node-id="${nodeId}"]`)
   const committedBox = collapsed ? await attachedBox(committed) : await visibleBox(committed)
+  expectSameRect(await visibleBox(canvasPanel), initialBounds)
   if (options.verifyCommitGeometry !== false)
     expectSameSize(committedBox, candidateBox)
   await expect(designRuntime(page).locator('[data-config-node-state~="candidate"]')).toHaveCount(0)
@@ -670,7 +674,7 @@ test('provides focus and Escape command hints, including disabled reasons and re
   await expect(tooltip).toHaveText('Device size · Mobile 390 px')
 })
 
-test('keeps icon controls and autosave status reachable at 937, 900 and mobile widths', async ({ page }) => {
+test('keeps labeled controls and autosave status reachable at 937 and 900, with compact icons on mobile', async ({ page }) => {
   await createProject(page, 'element')
   const header = page.locator('.workbench-topbar')
   const source = header.getByRole('button', { name: 'Handoff', exact: true })
@@ -680,8 +684,12 @@ test('keeps icon controls and autosave status reachable at 937, 900 and mobile w
   await expect(resources).toBeVisible()
   await expect(inspector).toBeVisible()
   await expect(header.getByRole('button', { name: 'Full-screen design' })).toHaveText('')
-  await expect(header.locator('.workbench-view-switch')).toHaveText('')
-  await expect(source).toHaveText('')
+  const captions = header.locator('.workbench-view-switch .topbar-caption')
+  await expect(captions).toHaveText(['Design', 'Preview'])
+  await expect(captions.first()).toBeVisible()
+  await expect(captions.last()).toBeVisible()
+  await expect(source.locator('.topbar-caption')).toBeVisible()
+  await expect(source).toHaveText('Handoff')
   await expect(page.getByRole('navigation', { name: 'Selection path' })).toHaveCount(0)
   await expect(header.getByRole('button', { name: 'Save options' })).toHaveCount(0)
   await expect(header.getByRole('button', { name: 'Command center' })).toHaveCount(0)
@@ -702,6 +710,8 @@ test('keeps icon controls and autosave status reachable at 937, 900 and mobile w
 
   for (const width of [641, 390, 360]) {
     await page.setViewportSize({ width, height: 844 })
+    await expect(captions.first()).toBeHidden()
+    await expect(captions.last()).toBeHidden()
     await expect(header.getByRole('button', { name: '显示预览', exact: true })).toBeVisible()
     await expect(header.getByRole('button', { name: '管理页面', exact: true })).toBeVisible()
     await expect(resources).toBeVisible()
@@ -993,7 +1003,9 @@ test('keeps pointer candidates, drag visuals, committed nodes, and Preview on th
   ).toBeVisible()
 
   await page.getByRole('button', { name: 'Show preview' }).click()
-  const previewInput = previewRuntime(page).locator(`[data-config-node-id="${input.nodeId}"]`)
+  const previewInput = previewRuntime(page).locator(
+    `[data-config-node-id="${section.nodeId}"] [data-config-node-id="${flex.nodeId}"] [data-config-node-id="${input.nodeId}"]`,
+  )
   await expect(previewInput.locator('.el-input')).toBeVisible()
 })
 
@@ -1863,9 +1875,12 @@ test('keeps left-panel names readable and hides unavailable layer actions', asyn
   const panel = page.locator('.designer-components-panel')
   const searchBox = await visibleBox(search)
   const panelBox = await visibleBox(panel)
-  expect(Math.abs(searchBox.x - panelBox.x - 8)).toBeLessThanOrEqual(1)
-  expect(Math.abs(panelBox.x + panelBox.width - searchBox.x - searchBox.width - 8)).toBeLessThanOrEqual(1)
+  expect(Math.abs(searchBox.x - panelBox.x - 12)).toBeLessThanOrEqual(1)
+  expect(Math.abs(panelBox.x + panelBox.width - searchBox.x - searchBox.width - 12)).toBeLessThanOrEqual(1)
   const materialGrid = page.locator('.designer-material-list').first()
+  const gridBox = await visibleBox(materialGrid)
+  expect(Math.abs(searchBox.x - gridBox.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(searchBox.width - gridBox.width)).toBeLessThanOrEqual(1)
   const columns = () => materialGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.trim().split(/\s+/).length)
   expect(await columns()).toBe(1)
   const navigator = page.getByRole('separator', { name: 'Resize navigator', exact: true })

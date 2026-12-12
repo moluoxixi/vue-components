@@ -1,32 +1,57 @@
 <script setup lang="ts">
-import type { RegisteredProject, StorageInfo, TransferInput } from '../../shared'
+import type { ScanPreflight as Preflight, RegisteredProject, StorageInfo } from '../../shared'
 import { Database, Download, FolderPlus, Settings2 } from '@lucide/vue'
 import { ElMessage } from 'element-plus'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useResource } from '../composables/resource'
 import { useWorkbench } from '../composables/workbench'
 import { apiResponse, download, errorMessage, post, request } from '../services/api'
-import { readTransferFiles } from '../services/transfer'
+import FilterSelect from './FilterSelect.vue'
+import ScanPreflight from './ScanPreflight.vue'
+import BackupSettings from './SettingsView/components/BackupSettings.vue'
 import EditorSettings from './SettingsView/components/EditorSettings.vue'
 import StatusPane from './StatusPane.vue'
 
 type LocalInfo = StorageInfo & { exportDirectory: string, aiConfigured: boolean }
-const { project, prefix, projects, overview, activeScan, update } = useWorkbench()
+const { project, prefix, projects, overview, scanBusy, update } = useWorkbench()
 const route = useRoute()
 const router = useRouter()
 const storage = useResource(signal => request<LocalInfo>('/storage', { signal }))
 const name = ref('')
 const directory = ref('')
+const checkDirectory = ref('')
+const draftCheck = useResource(signal => checkDirectory.value ? post<Preflight>('/projects/preflight', { directory: checkDirectory.value }, signal) : undefined)
+const preflight = computed(() => project.value
+  ? overview.value.value?.preflight
+  : draftCheck.loading.value || draftCheck.error.value ? undefined : draftCheck.value.value)
+watch([directory, project], ([path, id], _, cleanup) => {
+  checkDirectory.value = ''
+  if (!id && path.trim()) {
+    const timer = setTimeout(() => {
+      checkDirectory.value = path.trim()
+    }, 300)
+    cleanup(() => clearTimeout(timer))
+  }
+})
 const excludes = ref('')
 const mode = ref<StorageInfo['mode']>('sqlite')
 const fileDirectory = ref('')
 const active = ref('')
+const projectHint = computed(() => active.value ? `${active.value}完成后可以修改项目配置。` : scanBusy.value ? '项目正在扫描或排队，任务结束后可以修改配置。' : undefined)
 const error = ref('')
-const restoreInput = shallowRef<TransferInput>()
-const preview = shallowRef<{ fingerprint: string, incoming: number, added: number, total: number }>()
+const modes = [['sqlite', 'SQLite'], ['files', '本地文件']] as const
+const backingUp = ref(false)
+const storageHint = computed(() => {
+  if (active.value || backingUp.value)
+    return '当前操作完成后可切换存储。'
+  const current = storage.value.value
+  if (current?.mode === mode.value && (mode.value === 'sqlite' || current.fileDirectory === fileDirectory.value.trim()))
+    return '已在使用此存储。更改模式或文件库目录后可切换。'
+  return undefined
+})
 const registration = computed(() => projects.value.value?.projects.find(entry => entry.id === project.value))
-const info = computed(() => overview.value.value?.registration.id === project.value ? overview.value.value?.info : undefined)
+const info = computed(() => overview.value.value?.info)
 const modelPanel = ref<HTMLElement>()
 let modelLocated = false
 
@@ -40,7 +65,8 @@ watch([() => route.hash, modelPanel, () => storage.loading.value || overview.loa
     modelLocated = true
   }
 }, { flush: 'post' })
-watch(registration, (record) => {
+watch([() => registration.value?.id, () => registration.value?.name, () => registration.value?.excludes.join('\n')], () => {
+  const record = registration.value
   name.value = record?.name ?? ''
   directory.value = record?.directory ?? ''
   excludes.value = record?.excludes.join('\n') ?? ''
@@ -64,12 +90,13 @@ async function execute(label: string, work: () => Promise<void>) {
   }
 }
 function register() {
-  void execute(project.value ? '保存项目设置' : '添加项目', async () => {
-    const result = await post<RegisteredProject>(project.value ? `${prefix.value}/settings` : '/projects', { name: name.value, directory: directory.value, excludes: excludes.value.split(/[，,\n]/).map(item => item.trim()).filter(Boolean) })
+  const editing = Boolean(project.value)
+  void execute(editing ? '保存项目设置' : '添加项目', async () => {
+    const result = await post<RegisteredProject>(editing ? `${prefix.value}/settings` : '/projects', { name: name.value, directory: directory.value, excludes: excludes.value.split(/[，,\n]/).map(item => item.trim()).filter(Boolean) })
     update()
-    if (!project.value)
+    if (!editing)
       await router.push({ name: 'overview', params: { project: result.id } })
-    ElMessage.success(project.value ? '项目配置已保存。可在扫描中心刷新索引。' : '项目已添加。')
+    ElMessage.success(editing ? '项目配置已保存。可在扫描与诊断中刷新索引。' : '项目已添加。请核对扫描范围后执行全量扫描。')
   })
 }
 function switchStorage() {
@@ -82,37 +109,9 @@ function switchStorage() {
     ElMessage.success(`已验证 ${result.count} 条示例及完整版本历史。`)
   })
 }
-function backup() {
-  void execute('生成备份', async () => {
-    const response = await apiResponse('/storage/backup')
-    download(await response.blob(), 'component-intelligence-backup.json')
-    ElMessage.success('示例库备份已生成。')
-  })
-}
-function restore(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = [...input.files ?? []]
-  input.value = ''
-  if (!files.length)
-    return
-  preview.value = undefined
-  void execute('预检备份', async () => {
-    restoreInput.value = await readTransferFiles(files)
-    preview.value = await post('/storage/restore', { input: restoreInput.value })
-  })
-}
-function restoreAll() {
-  const input = restoreInput.value
-  const fingerprint = preview.value?.fingerprint
-  if (!input || !fingerprint)
-    return
-  void execute('恢复备份', async () => {
-    const result = await post<{ total: number }>('/storage/restore', { input, commit: true, fingerprint })
-    update()
-    storage.refresh()
-    preview.value = undefined
-    ElMessage.success(`恢复完成，库中共有 ${result.total} 条示例。`)
-  })
+function restored() {
+  update()
+  storage.refresh()
 }
 async function manifest() {
   await execute('导出 Manifest', async () => {
@@ -153,9 +152,13 @@ const modelExample = [
         <div v-else>
           <small>项目目录</small><p><code>{{ directory }}</code></p>
         </div>
-        <p class="muted">
-          工作区根目录 <code>{{ projects.value.value?.root }}</code>
+        <p v-if="!preflight" class="muted">
+          工作区根目录 <code>{{ projects.value.value?.root }}</code>。使用共享依赖时，授权包含依赖的仓库根目录，项目目录填写组件子包的相对路径。
         </p>
+        <p v-if="!project && draftCheck.error.value" class="inline-error" role="alert">
+          {{ draftCheck.error.value }}
+        </p>
+        <ScanPreflight :check="preflight" />
         <label class="asset-label">附加排除目录<textarea v-model="excludes" rows="3" placeholder="例如 generated 或 src/legacy，每行一个目录" /></label>
         <div class="chips">
           <span class="muted">默认排除</span><code v-for="item in projects.value.value?.excludedDirectories" :key="item" class="chip">{{ item }}</code><code class="chip">.*</code>
@@ -163,7 +166,7 @@ const modelExample = [
         <p class="muted">
           发现规则按 Vue SFC 或静态组件声明识别 TS、JS、TSX、JSX，使用 TypeScript 配置和公开导出解析组件。
         </p>
-        <span class="control-wrap" :title="active || (activeScan?.status === 'running' ? '扫描完成后可以修改配置。' : undefined)"><button type="submit" class="button primary" :disabled="Boolean(active || activeScan?.status === 'running')"><FolderPlus :size="16" />{{ project ? '保存项目配置' : '添加项目' }}</button></span>
+        <span class="control-wrap" :title="projectHint"><button type="submit" class="button primary" :disabled="Boolean(projectHint)"><FolderPlus :size="16" />{{ project ? '保存项目配置' : '添加项目' }}</button></span>
       </form>
       <template v-if="project && info">
         <h2>索引与 TypeScript</h2>
@@ -199,20 +202,18 @@ const modelExample = [
         <StatusPane v-if="storage.error.value" title="无法读取存储配置" :message="storage.error.value" error />
         <template v-else-if="storage.value.value">
           <p>当前使用 <strong>{{ storage.value.value.mode === 'sqlite' ? 'SQLite' : '本地文件' }}</strong> · {{ storage.value.value.count }} 条示例</p>
-          <label class="asset-label">存储模式<select v-model="mode"><option value="sqlite">SQLite</option><option value="files">本地文件</option></select></label>
-          <label class="asset-label">文件库目录<input v-model="fileDirectory" placeholder="服务已授权的目录"></label>
+          <div class="asset-label">
+            存储模式
+            <FilterSelect v-model="mode" label="存储模式" :options="modes" />
+          </div>
+          <label v-if="mode === 'files'" class="asset-label">文件库目录<input v-model="fileDirectory" placeholder="服务已授权的目录"></label>
           <small>SQLite <code>{{ storage.value.value.sqlitePath }}</code></small><small>导出目录 <code>{{ storage.value.value.exportDirectory }}</code></small>
           <div class="actions">
-            <span class="control-wrap" :title="active || undefined"><button type="button" class="button" :disabled="Boolean(active)" @click="switchStorage">校验并切换存储</button></span><span class="control-wrap" :title="active || undefined"><button type="button" class="button" :disabled="Boolean(active)" @click="backup">备份全部示例</button></span>
-          </div>
-          <label class="asset-label">恢复示例库备份<input type="file" accept=".json,.zip" aria-label="恢复备份" @change="restore"></label>
-          <div v-if="preview" class="definition-row">
-            <p>备份 {{ preview.incoming }} 条，将新增 {{ preview.added }} 条，恢复后共 {{ preview.total }} 条。</p><button type="button" class="button primary" @click="restoreAll">
-              确认恢复
-            </button>
+            <span class="control-wrap" :title="storageHint"><button type="button" class="button" :disabled="Boolean(storageHint)" @click="switchStorage">校验并切换存储</button></span>
           </div>
         </template>
       </section>
+      <BackupSettings v-if="storage.value.value" :busy="Boolean(active)" @pending="backingUp = $event" @restored="restored" />
       <section id="ai-model" ref="modelPanel" class="panel section" aria-labelledby="ai-model-title">
         <h2 id="ai-model-title">
           AI 模型

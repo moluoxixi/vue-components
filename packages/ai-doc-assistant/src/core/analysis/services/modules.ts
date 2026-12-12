@@ -5,7 +5,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
 import { record } from './project'
-import { byName, scripts, within } from './project-files'
+import { byName, distinctSources, scripts, within } from './project-files'
 
 type Package = NonNullable<ReturnType<Project['packageFor']>>
 export interface ScriptUnit {
@@ -588,7 +588,7 @@ export function buildModuleGraph(project: Project, diagnostics: Diagnostic[]) {
         entry: files.get(file)!.path,
         importPath: entry?.importPath ?? null,
         conditions: entry?.conditions ?? [],
-        evidence: [...entry ? [entry.evidence] : [], ...match.evidence, match.component.source],
+        evidence: distinctSources([...entry ? [entry.evidence] : [], ...match.evidence, match.component.source]),
       }
       const key = (item: ExportRecord) => JSON.stringify([item.entry, item.name, item.importPath, item.conditions])
       if (!match.component.exports.some(item => key(item) === key(result)))

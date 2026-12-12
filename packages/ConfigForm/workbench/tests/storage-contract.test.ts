@@ -3,10 +3,11 @@ import type { WorkspaceStorageMode } from '../src/storage'
 import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { countWorkspaceArchive } from '@moluoxixi/config-form-model'
-import { afterEach, describe, expect, it } from 'vitest'
+import { countWorkspaceArchive, createWorkspaceBackupParts, validateWorkspaceArchive, workspaceImportBytes } from '@moluoxixi/config-form-model'
+import { createStudioProject } from '@moluoxixi/config-form-studio'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startLocalWorkspace } from '../../local/src/services/server'
-import { DatabaseStorageAdapter, executeWorkspaceTransfer, LocalStorageAdapter, prepareWorkspaceTransfer } from '../src/storage'
+import { createConversationStorage, createWorkspaceAccess, DatabaseStorageAdapter, executeWorkspaceTransfer, getStorageConfiguration, LocalStorageAdapter, prepareWorkspaceTransfer, restoreWorkspaceTarget, verifyWorkspaceTransfer, WorkspaceTransferError } from '../src/storage'
 import { capacityProfiles, chat, populate, populateCapacity, readCapacity, updateTitle } from './helpers/storage-capacity-fixture'
 import 'fake-indexeddb/auto'
 
@@ -16,10 +17,10 @@ afterEach(async () => {
     await cleanups.pop()!()
 })
 
-async function backend() {
+async function backend(port = 0) {
   const directory = await mkdtemp(join(tmpdir(), 'configform-storage-contract-'))
   cleanups.push(() => rm(directory, { recursive: true, force: true }))
-  const service = await startLocalWorkspace({ directory, port: 0 })
+  const service = await startLocalWorkspace({ directory, port })
   let stopped: Promise<unknown> | undefined
   const stop = () => stopped ??= service.close()
   cleanups.push(async () => {
@@ -78,6 +79,161 @@ describe.each(['local', 'database'] as const)('%s storage contract', (mode) => {
     await expect(reopened.records.get('templates', template.manifest.id)).resolves.toBeTruthy()
   })
 
+  it('preserves concurrent Agent edits and reuses one conflict copy for later autosaves', async () => {
+    const { adapter, reopen } = await fixture(mode)
+    const { document } = await populate(adapter)
+    const second = await reopen()
+    const conflicts: string[] = []
+    const a = createConversationStorage(async () => adapter, id => conflicts.push(id))
+    const b = createConversationStorage(async () => second, id => conflicts.push(id))
+    const key = document.id
+    const left: ReturnType<typeof chat> = JSON.parse((await a.read(key))!)
+    const right: ReturnType<typeof chat> = JSON.parse((await b.read(key))!)
+    left.sessions[0]!.draft.text = 'left'
+    right.sessions[0]!.draft.text = 'right'
+    await a.write(key, JSON.stringify(left))
+    await b.write(key, JSON.stringify(right))
+    right.sessions[0]!.draft.text = 'right again'
+    await b.write(key, JSON.stringify(right))
+    left.sessions[0]!.pending = []
+    await a.write(key, JSON.stringify(left))
+    const data = await adapter.records.get<ReturnType<typeof chat>>('conversations', key)
+    expect(data!.sessions.map(item => item.draft.text)).toEqual(['right again', 'left'])
+    expect(data!.sessions.map(item => item.pending.length)).toEqual([1, 0])
+    expect(data!.sessions[0]!.draft.attachments).toEqual(right.sessions[0]!.draft.attachments)
+    expect(conflicts).toEqual([key])
+  })
+
+  it('merges independent additions without resurrecting deleted sessions', async () => {
+    const { adapter } = await fixture(mode)
+    const { document } = await populate(adapter)
+    const conflicts: string[] = []
+    const open = () => createConversationStorage(async () => adapter, id => conflicts.push(id))
+    const a = open()
+    const b = open()
+    const key = document.id
+    const left: ReturnType<typeof chat> = JSON.parse((await a.read(key))!)
+    const right: ReturnType<typeof chat> = JSON.parse((await b.read(key))!)
+    left.sessions[0]!.id = left.activeId = 'left'
+    right.sessions.unshift({ ...right.sessions[0]!, id: 'right' })
+    right.activeId = 'right'
+    await Promise.all([a.write(key, JSON.stringify(left)), b.write(key, JSON.stringify(right))])
+    const data = await adapter.records.get<ReturnType<typeof chat>>('conversations', key)
+    expect(data!.sessions.map(item => item.id).sort()).toEqual(['left', 'right'])
+    expect(conflicts).toEqual([])
+  })
+
+  it('rolls back a committed write on readback failure, including new projects and resources', async () => {
+    const { adapter: target } = await fixture(mode)
+    const { adapter: source } = await fixture('local')
+    await populate(source)
+    await target.records.write('preferences', [{ key: 'appearance', value: { theme: 'dark' } }, { key: 'other', value: 'untouched' }])
+    const snapshot = await source.exportArchive()
+    const plan = await prepareWorkspaceTransfer(snapshot, target)
+    const read = target.exportArchive.bind(target)
+    let fail = true
+    target.exportArchive = async () => {
+      if (fail) {
+        fail = false
+        throw new Error('Lost connection after commit')
+      }
+      return read()
+    }
+    await expect(executeWorkspaceTransfer(plan, target, { source, replaceConflicts: true })).rejects.toMatchObject({ state: 'restored' })
+    expect((await read()).checksum).toBe(plan.target.checksum)
+    expect((await source.exportArchive()).checksum).toBe(snapshot.checksum)
+  })
+
+  it('can reconcile a lost acknowledgement without another write', async () => {
+    const { adapter: target } = await fixture(mode)
+    const { adapter: source } = await fixture('local')
+    await populate(source)
+    const plan = await prepareWorkspaceTransfer(await source.exportArchive(), target)
+    const commit = target.importArchive.bind(target)
+    target.importArchive = async (archive, options) => {
+      await commit(archive, options)
+      throw new Error('Reply lost')
+    }
+    const error = await executeWorkspaceTransfer(plan, target, { source }).catch(error => error)
+    expect(error).toMatchObject({ state: 'unknown', receipt: plan.expected })
+    expect(await verifyWorkspaceTransfer(plan, target, error.receipt)).toBe('verified')
+    target.importArchive = commit
+    await restoreWorkspaceTarget(plan, target, error.receipt)
+    expect((await target.exportArchive()).checksum).toBe(plan.target.checksum)
+  })
+
+  it('keeps a newer source draft and restores the target when another tab saves during transfer', async () => {
+    const { adapter: target } = await fixture(mode)
+    const { adapter: source } = await fixture('local')
+    await populate(source)
+    const plan = await prepareWorkspaceTransfer(await source.exportArchive(), target)
+    const read = target.exportArchive.bind(target)
+    target.exportArchive = async () => {
+      await source.records.write('preferences', [{ key: 'latest', value: 'saved during transfer' }])
+      return read()
+    }
+    await expect(executeWorkspaceTransfer(plan, target, { source })).rejects.toMatchObject({ state: 'restored' })
+    expect((await read()).checksum).toBe(plan.target.checksum)
+    expect(await source.records.get('preferences', 'latest')).toBe('saved during transfer')
+  })
+
+  it('can verify or explicitly restore after a longer outage and refuses to erase concurrent edits', async () => {
+    const { adapter: target } = await fixture(mode)
+    const { adapter: source } = await fixture('local')
+    await populate(source)
+    await target.records.write('preferences', [{ key: 'appearance', value: 'dark' }])
+    const plan = await prepareWorkspaceTransfer(await source.exportArchive(), target)
+    const read = target.exportArchive.bind(target)
+    const write = target.importArchive.bind(target)
+    target.exportArchive = async () => {
+      throw new Error('offline')
+    }
+    target.importArchive = async (archive, options) => {
+      if (options.rollback)
+        throw new Error('offline')
+      return write(archive, options)
+    }
+    const error = await executeWorkspaceTransfer(plan, target, { replaceConflicts: true }).catch(error => error)
+    expect(error).toBeInstanceOf(WorkspaceTransferError)
+    expect(error.state).toBe('unverified')
+    target.importArchive = write
+    target.exportArchive = read
+    expect(await verifyWorkspaceTransfer(plan, target, error.receipt)).toBe('verified')
+    await restoreWorkspaceTarget(plan, target, error.receipt)
+    expect((await read()).checksum).toBe(plan.target.checksum)
+
+    target.exportArchive = async () => {
+      await target.records.write('preferences', [{ key: 'other-tab', value: 'new' }])
+      return read()
+    }
+    const changed = await executeWorkspaceTransfer(plan, target, { replaceConflicts: true }).catch(error => error)
+    target.exportArchive = read
+    expect(changed.state).toBe('unverified')
+    await expect(restoreWorkspaceTarget(plan, target, changed.receipt)).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+    expect(await target.records.get('preferences', 'other-tab')).toEqual('new')
+  })
+
+  it('reassembles independently verified backup parts and counts the import envelope', async () => {
+    const { adapter } = await fixture(mode)
+    const { adapter: copy } = await fixture(mode)
+    await populate(adapter)
+    const original = await adapter.exportArchive()
+    const bytes = workspaceImportBytes(original)
+    const limits = { bytes, records: original.records.length }
+    expect(await createWorkspaceBackupParts(original, limits)).toEqual([original])
+    expect(bytes).toBeGreaterThan(new TextEncoder().encode(JSON.stringify(original)).length)
+    const parts = await createWorkspaceBackupParts(original, { ...limits, bytes: bytes - 1 })
+    expect(parts.length).toBeGreaterThan(1)
+    for (const part of parts) {
+      await validateWorkspaceArchive(part)
+      expect(workspaceImportBytes(part)).toBeLessThan(bytes)
+      await executeWorkspaceTransfer(await prepareWorkspaceTransfer(part, copy), copy)
+    }
+    expect((await copy.exportArchive()).checksum).toBe(original.checksum)
+    expect(await createWorkspaceBackupParts(original, { ...limits, records: limits.records - 1 })).toHaveLength(2)
+    await expect(createWorkspaceBackupParts(original, { ...limits, records: 1 })).rejects.toMatchObject({ code: 'STORAGE_TOO_LARGE' })
+  })
+
   it('rejects invalid bulk data atomically and keeps credential fields out of preferences', async () => {
     const { adapter } = await fixture(mode)
     await expect(adapter.records.write('preferences', [
@@ -120,6 +276,51 @@ it('verifies both migration directions and preserves both sides on a conflict or
   expect(await local.projects.readEmbedded({ projectId: document.id, resourceId: 'cover', contentHash })).toEqual(bytes)
   expect(await local.records.get('templates', template.manifest.id)).toHaveProperty('surface', template.surface)
   expect(await local.records.get('conversations', document.id)).toEqual(chat('SQLite edit reviewed'))
+})
+
+it('remembers the initial workspace across reloads without forcing database mode for other URLs', async () => {
+  const { service, stop } = await backend()
+  const entries = new Map<string, string>()
+  const location = new URL('http://localhost:16474')
+  location.searchParams.set('workspace', service.url)
+  vi.stubGlobal('window', {
+    location,
+    localStorage: {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+    },
+  })
+  vi.stubGlobal('document', { querySelector: () => null })
+  cleanups.push(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const access = createWorkspaceAccess()
+  const first = await access.ensureStorage()
+  cleanups.push(() => first.close())
+  expect(getStorageConfiguration()).toEqual({ mode: 'database', endpoint: service.url, workspaceId: first.workspaceId })
+  expect(access.configuration.value.workspaceId).toBe(first.workspaceId)
+  await stop()
+  await backend(Number(new URL(service.url).port))
+  const reopened = createWorkspaceAccess()
+  await expect(reopened.ensureStorage()).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+  expect(reopened.adapter.value).toBeUndefined()
+  location.search = ''
+  expect(getStorageConfiguration().mode).toBe('local')
+})
+
+it('does not write to a different workspace that takes over the same service address', async () => {
+  const { service, stop } = await backend()
+  const { adapter } = await fixture('database', service.url)
+  const document = createStudioProject({ id: 'first', name: 'Original', preset: 'studio' })
+  await stop()
+  const { service: replacement } = await backend(Number(new URL(service.url).port))
+  const { adapter: current } = await fixture('database', replacement.url)
+  const before = await current.exportArchive()
+  await expect(adapter.projects.create({ document, embeddedContents: [] })).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+  await expect(adapter.records.write('preferences', [{ key: 'appearance', value: { theme: 'dark' } }])).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+  await expect(adapter.exportArchive()).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' })
+  expect((await current.exportArchive()).checksum).toBe(before.checksum)
 })
 
 it('reports a database outage and keeps the local store available without changing it', async () => {
