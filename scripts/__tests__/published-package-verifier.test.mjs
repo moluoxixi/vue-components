@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   browserJavaScriptEntrypointAllowlist,
   browserJavaScriptEntrypointExclusions,
+  checkCliHelp,
   createBrowserBuildArgs,
   createBrowserConsumerBatches,
   createBrowserReplContractStubSource,
@@ -21,6 +22,7 @@ import {
   getTypedJavaScriptEntrypoints,
   nodeJavaScriptRuntimeEntrypointAllowlist,
 } from '../published-package-verifier.mjs'
+import { checkRegistryLock, getRegistryTargets, registryEnvironment } from '../registry-package-verifier.mjs'
 
 describe('published package verifier helpers', () => {
   it('maps root and subpath exports to public specifiers', () => {
@@ -389,5 +391,68 @@ describe('published package verifier helpers', () => {
       readySelector: '.app-shell',
       forbiddenFragments: ['absolutePath', 'apiKeyEnv'],
     }])
+  })
+})
+
+describe('public npm consumer', () => {
+  it('pins the seven release artifacts and keeps diagnostics restricted to known packages', () => {
+    const targets = getRegistryTargets()
+    expect(targets.map(({ name, version }) => `${name}@${version}`)).toEqual([
+      '@moluoxixi/config-form-local@0.1.5',
+      '@moluoxixi/config-form-prototype-runtime@0.2.6',
+      '@moluoxixi/config-form-source@0.1.6',
+      '@moluoxixi/config-form-studio@0.1.5',
+      '@moluoxixi/i18n-tool@1.0.2',
+      '@moluoxixi/ai-chat@0.1.1',
+      '@moluoxixi/ai-doc-assistant@2.0.3',
+    ])
+    expect(targets.flatMap(target => target.entries)).toHaveLength(22)
+    expect(getRegistryTargets('i18n-tool')).toEqual([targets[4]])
+    expect(() => getRegistryTargets('latest')).toThrow('Unknown registry package')
+  })
+
+  it('rejects changed versions, substituted tarballs and linked or mirrored transitive dependencies', () => {
+    const targets = getRegistryTargets('ai-chat')
+    const [{ name, version, integrity }] = targets
+    const key = `node_modules/${name}`
+    const entry = { version, integrity, resolved: 'https://registry.npmjs.org/@moluoxixi/ai-chat/-/ai-chat-0.1.1.tgz' }
+    expect(() => checkRegistryLock({ [key]: entry }, targets)).not.toThrow()
+    for (const invalid of [{ version: '0.1.2' }, { integrity: 'sha512-incorrect' }])
+      expect(() => checkRegistryLock({ [key]: { ...entry, ...invalid } }, targets)).toThrow('Wrong version or SHA-512')
+    for (const resolved of ['file:../package', 'https://registry.npmjs.org.example.com/evil.tgz']) {
+      expect(() => checkRegistryLock({
+        [key]: entry,
+        'node_modules/other': { ...entry, resolved },
+      }, targets)).toThrow('Non-registry')
+    }
+  })
+
+  it('does not inherit registry overrides, injected modules or tokens', () => {
+    const env = registryEnvironment('/tmp/consumer', {
+      NODE_PATH: '/workspace/node_modules',
+      NODE_OPTIONS: '--require local.cjs',
+      NPM_TOKEN: 'not-real',
+      npm_config_registry: 'https://mirror.example.com/',
+      npm_config_userconfig: '/other/.npmrc',
+      PATH: '/bin',
+    })
+    expect(env.npm_config_registry).toBe('https://registry.npmjs.org/')
+    expect(env.npm_config_userconfig).not.toBe('/other/.npmrc')
+    expect(env.npm_config_ignore_scripts).toBe('true')
+    expect(env).not.toHaveProperty('NODE_PATH')
+    expect(env).not.toHaveProperty('NODE_OPTIONS')
+    expect(env).not.toHaveProperty('NPM_TOKEN')
+  })
+
+  it('does not mistake an exit code of zero or a command echo for CLI usage', () => {
+    expect(() => checkCliHelp('i18n-tool', '')).toThrow('without expected usage')
+    expect(() => checkCliHelp('i18n-tool', '> i18n-tool --help')).toThrow('without expected usage')
+    expect(() => checkCliHelp('i18n-tool', 'Usage: i18n-tool [options]')).not.toThrow()
+  })
+
+  it('checks only the styles of the selected browser consumer', () => {
+    const source = createBrowserSmokeSource([], ['@moluoxixi/ai-chat/style.css'], ['.ai-chat-workspace'])
+    expect(source).toContain('stylesheetText.includes(".ai-chat-workspace")')
+    expect(source).not.toContain('copyTextStyles')
   })
 })

@@ -218,6 +218,12 @@ export function getBrowserConsumerSpecifiers(
   }
 }
 
+export function checkCliHelp(bin, output) {
+  const expected = bin === 'config-form' ? 'config-form generate' : `Usage: ${bin}`
+  if (!output.includes(expected))
+    throw new Error(`${bin} --help exited successfully without expected usage: ${JSON.stringify(expected)}`)
+}
+
 export function createNodeSmokeSource(runtimeEntries, consumerEntries) {
   const runtimeImports = runtimeEntries.map((specifier, index) => (
     `import * as ${importName(`${specifier}_${index}`)} from ${JSON.stringify(specifier)};`
@@ -349,7 +355,7 @@ export function createBrowserReplContractStubSource() {
   ].join('\n')
 }
 
-export function createBrowserSmokeSource(javaScriptEntries, stylesheetEntries) {
+export function createBrowserSmokeSource(javaScriptEntries, stylesheetEntries, styleSelectors) {
   const moduleImports = javaScriptEntries.map((specifier, index) => (
     `import * as browserEntry${index} from ${JSON.stringify(specifier)};`
   ))
@@ -365,9 +371,13 @@ export function createBrowserSmokeSource(javaScriptEntries, stylesheetEntries) {
     `    .join('\\n');`,
     `  window.__PACKED_BROWSER_SMOKE__ = {`,
     `    javaScript: [${moduleReferences.join(', ')}].every(entry => Object.keys(entry).length > 0),`,
-    `    copyTextStyles: stylesheetText.includes('.mx-copy-text'),`,
-    `    richTextStyles: stylesheetText.includes('.mx-rich-text-editor'),`,
-    `    replStyles: getComputedStyle(document.documentElement).getPropertyValue('--mx-repl-bg').trim() !== '',`,
+    ...(styleSelectors
+      ? styleSelectors.map(selector => `    ${JSON.stringify(selector)}: stylesheetText.includes(${JSON.stringify(selector)}),`)
+      : [
+          `    copyTextStyles: stylesheetText.includes('.mx-copy-text'),`,
+          `    richTextStyles: stylesheetText.includes('.mx-rich-text-editor'),`,
+          `    replStyles: getComputedStyle(document.documentElement).getPropertyValue('--mx-repl-bg').trim() !== '',`,
+        ]),
     `  };`,
     `});`,
   ].join('\n')
