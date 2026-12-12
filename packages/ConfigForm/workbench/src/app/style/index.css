@@ -429,7 +429,7 @@
 
 .workbench-rail__label { display: none; }
 
-@media (width >= 768px) and (height >= 520px) {
+@media (width >= 834px) and (height >= 520px) {
   .workbench-rail__views .workbench-rail__button {
     @apply gap-1;
     width: 54px;

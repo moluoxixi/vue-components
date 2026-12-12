@@ -138,7 +138,7 @@
 .designer-material-scrollbar {
   min-height: 0;
   --el-scrollbar-bg-color: var(--wb-muted);
-  --el-scrollbar-opacity: 0.28;
+  --el-scrollbar-opacity: 0.5;
   --el-scrollbar-hover-opacity: 0.85;
 }
 

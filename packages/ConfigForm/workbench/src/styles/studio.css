@@ -9,9 +9,15 @@
 /* The drawers are mutually exclusive. Leave the canvas its own measured area
    so fit-to-width and pointer coordinates agree while a panel is resized. */
 @media (width >= 768px) {
-  .embedded-designer[data-overlay-panels='true'][data-palette-open='true'] .mx-config-form-designer__workspace-panel.is-canvas {
+  /* Committing a material closes the palette. Measure the candidate on the
+     same canvas as the committed node, including for keyboard pickup. */
+  .embedded-designer[data-overlay-panels='true'][data-palette-open='true']:not([data-dragging-material='true']) .mx-config-form-designer__workspace-panel.is-canvas {
     width: calc(100% - var(--designer-palette-width, 276px));
     justify-self: end;
+  }
+
+  .embedded-designer[data-overlay-panels='true'][data-dragging-material='true'] .mx-config-form-designer__workspace-panel.is-palette {
+    opacity: 0;
   }
 
   .embedded-designer[data-overlay-panels='true'][data-properties-open='true'] .mx-config-form-designer__workspace-panel.is-canvas {

@@ -638,7 +638,7 @@ function handleSurfaceKeydown(event: KeyboardEvent, surfaceId: string): void {
         @add-material="insertMaterial"
       >
         <template #content="{ getMaterialBindings, groups, materialTitle, prepareMaterialDrag }">
-          <ElScrollbar class="designer-material-scrollbar" :tabindex="0" :aria-label="locale.t('palette.browseAll', 'Browse all components')" @keydown="handleMaterialScrollKeydown">
+          <ElScrollbar class="designer-material-scrollbar" always :tabindex="0" :aria-label="locale.t('palette.browseAll', 'Browse all components')" @keydown="handleMaterialScrollKeydown">
             <ElCollapse v-model="expandedMaterialCategories" class="designer-material-groups">
               <ElCollapseItem v-for="[category, entries] in groups" :key="category" :name="category">
                 <template #title>

@@ -14,9 +14,15 @@
   grid-template: 'rail toolbar' var(--wb-toolbar-height) 'rail workspace' minmax(0, 1fr) / var(--wb-rail-width) minmax(0, 1fr);
 }
 
-@media (width < 768px) {
+/* Keep the designer's 768px medium layout reachable on an 820px tablet. */
+@media (width < 834px) {
   .workbench-app--design {
     --wb-rail-width: 48px;
+  }
+}
+
+@media (width < 768px) {
+  .workbench-app--design {
     --wb-toolbar-height: 48px;
   }
 }

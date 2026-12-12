@@ -856,7 +856,10 @@ for (const visualCase of templateVisualCases) {
     await expectNoHorizontalOverflow(page)
     await expect(workspace.locator('.template-create-footer button')).toBeEnabled({ timeout: 15_000 })
     await expect(workspace.locator('.template-eligibility')).toHaveCount(0)
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    if (overlay)
+      await expect(page.locator('.template-catalog-drawer').getByRole('searchbox')).toBeFocused()
+    else
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     if (width === 390 && locale === 'en')
       await page.locator('.page-creation-dialog .el-dialog__header').hover({ position: { x: 4, y: 4 } })
     await waitForPageCreation(page)

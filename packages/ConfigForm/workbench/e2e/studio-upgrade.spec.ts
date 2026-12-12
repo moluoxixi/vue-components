@@ -107,7 +107,7 @@ test('keeps Agent drafts from both tabs and ignores exits without edits', async 
   await other.close()
 })
 
-test('finds components from the empty canvas, edits directly and keeps the artboard stable across desktop widths', async ({ page }) => {
+test('edits directly, fits beside the inspector and preserves the chosen device across resizes', async ({ page }) => {
   await newPage(page)
   await page.getByRole('button', { name: 'Find a component', exact: true }).click()
   const search = page.getByRole('textbox', { name: 'Search materials' })
@@ -163,6 +163,17 @@ test('finds components from the empty canvas, edits directly and keeps the artbo
   await page.keyboard.press('Shift+1')
   await expect.poll(async () => Number(await camera.getAttribute('data-camera-scale'))).toBeCloseTo(previousScale, 1)
 
+  await page.setViewportSize({ width: 900, height: 760 })
+  await expect(sheet).toHaveAttribute('data-sheet-breakpoint', 'tablet')
+  await expect(sheet).toHaveAttribute('data-intrinsic-width', '768')
+  const inspector = page.locator('[data-workspace-panel="properties"]')
+  await expect(inspector).toBeVisible()
+  const canvasBox = (await camera.boundingBox())!
+  expect(canvasBox.x + canvasBox.width).toBeLessThanOrEqual((await inspector.boundingBox())!.x + 1)
+  await expect(sheet).toBeInViewport({ ratio: 0.99 })
+  await page.getByRole('button', { name: 'Properties inspector', exact: true }).click()
+  await expect(inspector).toBeHidden()
+  await setWorkbenchDevice(page, 'Desktop')
   for (const [width, height] of [[1920, 1080], [1440, 900], [1280, 800], [900, 760]] as const) {
     await page.setViewportSize({ width, height })
     await expect(sheet).toHaveAttribute('data-sheet-breakpoint', 'desktop')
