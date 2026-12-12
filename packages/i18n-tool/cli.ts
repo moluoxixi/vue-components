@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import type { I18nToolCliOverrides } from './src/config'
+import { realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -127,6 +128,19 @@ export async function runCliEntry(args = process.argv.slice(2)): Promise<void> {
   }
 }
 
-const entry = process.argv[1] ? pathToFileURL(process.argv[1]).href : undefined
-if (entry === import.meta.url)
+function isCliEntry(entry: string | undefined): boolean {
+  if (!entry)
+    return false
+  if (pathToFileURL(entry).href === import.meta.url)
+    return true
+  // npm exposes the executable through a symlink on POSIX.
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+  }
+  catch {
+    return false
+  }
+}
+
+if (isCliEntry(process.argv[1]))
   void runCliEntry()

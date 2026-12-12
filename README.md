@@ -69,6 +69,24 @@ pnpm test
 pnpm typecheck
 ```
 
+## 已发布 npm 制品验收
+
+`pnpm test:pack` 与 `pnpm test:pack:browser` 仍验证本地打包结果。以下命令单独验证 [12 月 12 日发布任务](https://github.com/moluoxixi/vue-components/actions/runs/48984189605/job/150663759688) 的七个指定版本，不需要先构建本地包：
+
+```bash
+# Node.js 24 + npm 11，空缓存，默认不加载仓库依赖
+node scripts/verify-published-packages.mjs --registry
+
+# 组合安装失败时可单包定位，不能代替整组通过
+node scripts/verify-published-packages.mjs --registry --only=i18n-tool
+
+# 浏览器另测：需先按上文安装仓库依赖
+pnpm exec playwright install chromium
+node scripts/verify-published-packages.mjs --registry --browser
+```
+
+版本和 SHA-512 固定在 [验收清单](./scripts/registry-package-verifier.mjs)。每次在临时目录使用官方 npm 源生成新锁并执行 `npm ci --ignore-scripts`，不继承工作区覆盖配置。默认检查依赖树、导出文件、Node 导入、类型解析和 CLI 帮助输出；浏览器模式独立检查 Vite 打包、Chromium 导入、样式和 i18n-tool UI。任一环节失败均返回非零状态，不回退到本地包。
+
 ## 导航站点与部署
 
 导航首页直接复用本仓库的 VitePress 文档主题，并连接仓库内的四个应用入口。组件文档下方的分类、搜索与示例保持可用；中文和英文首页都提供导航。
