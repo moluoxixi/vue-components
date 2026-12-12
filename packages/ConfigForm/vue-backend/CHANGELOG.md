@@ -1,5 +1,13 @@
 # @moluoxixi/config-form-vue-backend
 
+## 0.2.6
+
+### Patch Changes
+
+- Updated dependencies
+  - @moluoxixi/config-form-model@0.2.5
+  - @moluoxixi/config-form-compiler@0.2.5
+
 ## 0.2.5
 
 ### Patch Changes

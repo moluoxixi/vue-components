@@ -1,5 +1,13 @@
 # @moluoxixi/config-form-designer
 
+## 0.3.4
+
+### Patch Changes
+
+- Automatically release packages changed in 3b0a09673bc3.
+- Updated dependencies
+  - @moluoxixi/config-form-model@0.2.5
+
 ## 0.3.3
 
 ### Patch Changes

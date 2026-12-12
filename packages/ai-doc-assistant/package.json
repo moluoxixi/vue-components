@@ -1,7 +1,7 @@
 {
   "name": "@moluoxixi/ai-doc-assistant",
   "type": "module",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Component Intelligence for Vue 3: source analysis, component manifests, CLI and MCP",
   "repository": {
     "type": "git",

@@ -1,5 +1,11 @@
 # @moluoxixi/ai-doc-assistant
 
+## 2.0.3
+
+### Patch Changes
+
+- Automatically release packages changed in 3b0a09673bc3.
+
 ## 2.0.2
 
 ### Patch Changes

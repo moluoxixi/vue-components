@@ -1,5 +1,11 @@
 # @moluoxixi/components
 
+## 0.4.4
+
+### Patch Changes
+
+- Automatically release packages changed in 3b0a09673bc3.
+
 ## 0.4.3
 
 ### Patch Changes

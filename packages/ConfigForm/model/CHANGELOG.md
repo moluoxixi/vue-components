@@ -1,5 +1,11 @@
 # @moluoxixi/config-form-model
 
+## 0.2.5
+
+### Patch Changes
+
+- Automatically release packages changed in 3b0a09673bc3.
+
 ## 0.2.4
 
 ### Patch Changes

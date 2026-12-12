@@ -1,5 +1,14 @@
 # @moluoxixi/docs
 
+## 0.1.27
+
+### Patch Changes
+
+- Updated dependencies
+  - @moluoxixi/ai-doc-assistant@2.0.3
+  - @moluoxixi/components@0.4.4
+  - @moluoxixi/vitepress-theme-element-plus@0.2.8
+
 ## 0.1.26
 
 ### Patch Changes

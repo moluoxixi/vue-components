@@ -1,5 +1,11 @@
 # @moluoxixi/config-form-prototype-runtime
 
+## 0.2.6
+
+### Patch Changes
+
+- @moluoxixi/config-form-compiler@0.2.5
+
 ## 0.2.5
 
 ### Patch Changes

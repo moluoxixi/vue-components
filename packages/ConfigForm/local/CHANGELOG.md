@@ -1,5 +1,17 @@
 # @moluoxixi/config-form-local
 
+## 0.1.5
+
+### Patch Changes
+
+- Automatically release packages changed in 3b0a09673bc3.
+- Updated dependencies
+  - @moluoxixi/ai-chat@0.1.1
+  - @moluoxixi/config-form-model@0.2.5
+  - @moluoxixi/config-form-source@0.1.6
+  - @moluoxixi/config-form-studio@0.1.5
+  - @moluoxixi/config-form-compiler@0.2.5
+
 ## 0.1.4
 
 ### Patch Changes
