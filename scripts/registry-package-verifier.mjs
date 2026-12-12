@@ -213,8 +213,16 @@ export async function verifyRegistryConsumer(root, { only, run, verifyBrowser })
   }
   check(`${runtimeEntries.length} Node imports and ${targets.length} root APIs`, () => node(['smoke.mjs']))
   check(`TypeScript resolution of ${publicEntries.length} public entries`, () => node([
-    'node_modules/typescript/bin/tsc', '--module', 'NodeNext', '--target', 'ESNext', '--noEmit',
-    '--strict', '--skipLibCheck', '--noUncheckedSideEffectImports', 'smoke.mts',
+    'node_modules/typescript/bin/tsc',
+    '--module',
+    'NodeNext',
+    '--target',
+    'ESNext',
+    '--noEmit',
+    '--strict',
+    '--skipLibCheck',
+    '--noUncheckedSideEffectImports',
+    'smoke.mts',
   ]))
   for (const bin of bins) {
     check(`npm bin: ${bin} --help`, () => {
