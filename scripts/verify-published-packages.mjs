@@ -1,12 +1,13 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import process from 'node:process'
-import { parse } from 'yaml'
+import { parseArgs } from 'node:util'
 import {
+  checkCliHelp,
   createBrowserBuildArgs,
   createBrowserConsumerBatches,
   createBrowserReplContractStubSource,
@@ -23,25 +24,21 @@ import {
   getPublicSpecifier,
   getTypedJavaScriptEntrypoints,
 } from './published-package-verifier.mjs'
+import { verifyRegistryConsumer } from './registry-package-verifier.mjs'
 
 const workspaceRoot = resolve(import.meta.dirname, '..')
-const rootManifest = JSON.parse(await readFile(resolve(workspaceRoot, 'package.json'), 'utf8'))
-const browserMode = process.argv.includes('--browser')
-const workspaceManifest = parse(await readFile(resolve(workspaceRoot, 'pnpm-workspace.yaml'), 'utf8'))
-const browserBundlerVersion = browserMode ? workspaceManifest.catalogs?.dev?.vite : undefined
-if (browserMode && typeof browserBundlerVersion !== 'string')
-  throw new Error('pnpm-workspace.yaml must define catalogs.dev.vite for the packed browser consumer.')
+const { values: { browser: browserMode, registry, only } } = parseArgs({
+  options: { browser: { type: 'boolean' }, only: { type: 'string' }, registry: { type: 'boolean' } },
+})
+if (only !== undefined && (!registry || browserMode))
+  throw new Error('--only requires --registry without --browser.')
+
 const bundledPnpmCli = [
   resolve(dirname(process.execPath), 'node_modules/pnpm/bin/pnpm.mjs'),
   resolve(dirname(process.execPath), 'node_modules/pnpm/bin/pnpm.cjs'),
   resolve(dirname(process.execPath), 'node_modules/corepack/dist/pnpm.js'),
 ].find(candidate => existsSync(candidate))
 const pnpmCli = process.env.npm_execpath || bundledPnpmCli
-const { argsPrefix: pnpmPrefix, command: pnpmCommand } = createPnpmInvocation(
-  process.platform,
-  process.execPath,
-  pnpmCli,
-)
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -59,6 +56,11 @@ function run(command, args, options = {}) {
 }
 
 function runPnpm(args, options) {
+  const { argsPrefix: pnpmPrefix, command: pnpmCommand } = createPnpmInvocation(
+    process.platform,
+    process.execPath,
+    pnpmCli,
+  )
   return run(pnpmCommand, [...pnpmPrefix, ...args], options)
 }
 
@@ -126,8 +128,8 @@ async function readJavaScriptOutput(directory) {
   return contents.join('\n')
 }
 
-async function verifyBrowserConsumer(consumerDirectory, publishable) {
-  const specifiers = getBrowserConsumerSpecifiers(publishable.map(({ manifest }) => manifest))
+async function verifyBrowserConsumer(consumerDirectory, publishable, registryOptions) {
+  const specifiers = registryOptions?.specifiers ?? getBrowserConsumerSpecifiers(publishable.map(({ manifest }) => manifest))
   const batches = createBrowserConsumerBatches(specifiers)
   await copyFile(resolve(import.meta.dirname, 'vite-chunks.ts'), resolve(consumerDirectory, 'vite-chunks.ts'))
   const forbiddenFragments = getBrowserBundleForbiddenFragments(
@@ -150,7 +152,7 @@ async function verifyBrowserConsumer(consumerDirectory, publishable) {
       ].join('\n'))
       await writeFile(
         resolve(browserSourceDirectory, 'main.mjs'),
-        createBrowserSmokeSource(batch.javaScript, batch.stylesheets),
+        createBrowserSmokeSource(batch.javaScript, batch.stylesheets, registryOptions?.styleSelectors),
       )
       await writeFile(
         resolve(browserSourceDirectory, 'vue-repl-contract-stub.mjs'),
@@ -160,7 +162,10 @@ async function verifyBrowserConsumer(consumerDirectory, publishable) {
         resolve(browserDirectory, 'vite.config.mjs'),
         createBrowserViteConfigSource(batch.javaScript),
       )
-      runPnpm(createBrowserBuildArgs(consumerDirectory, browserDirectory))
+      if (registryOptions)
+        registryOptions.build(browserDirectory)
+      else
+        runPnpm(createBrowserBuildArgs(consumerDirectory, browserDirectory))
       const browserOutput = await readJavaScriptOutput(resolve(browserDirectory, 'dist'))
       const leakedFragments = forbiddenFragments.filter(fragment => browserOutput.includes(fragment))
       if (leakedFragments.length > 0) {
@@ -259,22 +264,27 @@ async function verifyBrowserConsumer(consumerDirectory, publishable) {
   console.log(`Verified ${specifiers.javaScript.length} browser JavaScript entries, ${specifiers.stylesheets.length} stylesheet entries, and packed browser applications from ${batches.length} batches.`)
 }
 
-const workspace = JSON.parse(runPnpm(['list', '-r', '--depth', '-1', '--json'], { capture: true }))
-const packages = workspace.filter(pkg => pkg.path !== workspaceRoot && pkg.name)
-const publishable = []
+async function verifyPackedConsumer(temporaryRoot) {
+  const { parse } = await import('yaml')
+  const rootManifest = JSON.parse(await readFile(resolve(workspaceRoot, 'package.json'), 'utf8'))
+  const workspaceManifest = parse(await readFile(resolve(workspaceRoot, 'pnpm-workspace.yaml'), 'utf8'))
+  const browserBundlerVersion = browserMode ? workspaceManifest.catalogs?.dev?.vite : undefined
+  if (browserMode && typeof browserBundlerVersion !== 'string')
+    throw new Error('pnpm-workspace.yaml must define catalogs.dev.vite for the packed browser consumer.')
+  const workspace = JSON.parse(runPnpm(['list', '-r', '--depth', '-1', '--json'], { capture: true }))
+  const packages = workspace.filter(pkg => pkg.path !== workspaceRoot && pkg.name)
+  const publishable = []
 
-for (const pkg of packages) {
-  const manifest = JSON.parse(await readFile(resolve(pkg.path, 'package.json'), 'utf8'))
-  if (manifest.private === true || !manifest.version)
-    continue
-  publishable.push({ manifest, path: pkg.path })
-}
+  for (const pkg of packages) {
+    const manifest = JSON.parse(await readFile(resolve(pkg.path, 'package.json'), 'utf8'))
+    if (manifest.private === true || !manifest.version)
+      continue
+    publishable.push({ manifest, path: pkg.path })
+  }
 
-const temporaryRoot = await mkdtemp(join(tmpdir(), 'moluoxixi-packages-'))
-const packDirectory = resolve(temporaryRoot, 'packs')
-const consumerDirectory = resolve(temporaryRoot, 'consumer')
+  const packDirectory = resolve(temporaryRoot, 'packs')
+  const consumerDirectory = resolve(temporaryRoot, 'consumer')
 
-try {
   await mkdir(packDirectory, { recursive: true })
   const packedPackages = []
   for (const pkg of publishable) {
@@ -371,7 +381,18 @@ try {
   else {
     run(process.execPath, [resolve(consumerDirectory, 'smoke.mjs')])
     runPnpm(['--dir', consumerDirectory, 'exec', 'element-plus-docs', '--help'])
-    runPnpm(['--dir', consumerDirectory, 'exec', 'i18n-tool', '--help'])
+    checkCliHelp('i18n-tool', runPnpm(['--dir', consumerDirectory, 'exec', 'i18n-tool', '--help'], { capture: true }))
+    // pnpm often generates a shell wrapper. npm on POSIX installs a symbolic link instead.
+    if (process.platform !== 'win32') {
+      const directory = resolve(consumerDirectory, 'node_modules/@moluoxixi/i18n-tool')
+      const installed = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'))
+      const link = resolve(consumerDirectory, 'i18n-tool-link')
+      await symlink(resolve(directory, installed.bin['i18n-tool']), link)
+      checkCliHelp('i18n-tool', run(process.execPath, [link, '--help'], { capture: true, cwd: consumerDirectory }))
+    }
+    else {
+      console.log('Skipping POSIX i18n-tool symlink check on Windows.')
+    }
     await writeFile(resolve(consumerDirectory, 'fixture.txt'), 'packed CLI fixture\n')
     await mkdir(resolve(consumerDirectory, 'content'), { recursive: true })
     await writeFile(resolve(consumerDirectory, 'content/index.md'), '# Packed documentation\n')
@@ -479,6 +500,14 @@ if (!externalProject.styleImports?.includes('@fixture/components/styles'))
     runPnpm(['--dir', consumerDirectory, 'exec', 'tsc', '-p', resolve(consumerDirectory, 'tsconfig.json')])
     console.log(`Verified ${publishable.length} packed packages and ${consumerEntries.length} public JavaScript entries.`)
   }
+}
+
+const temporaryRoot = await mkdtemp(join(tmpdir(), 'moluoxixi-packages-'))
+try {
+  if (registry)
+    await verifyRegistryConsumer(temporaryRoot, { only, run, verifyBrowser: browserMode ? verifyBrowserConsumer : undefined })
+  else
+    await verifyPackedConsumer(temporaryRoot)
 }
 finally {
   await rm(temporaryRoot, { force: true, maxRetries: 3, recursive: true, retryDelay: 100 })
