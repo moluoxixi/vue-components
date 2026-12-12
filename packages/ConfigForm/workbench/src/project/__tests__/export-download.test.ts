@@ -10,7 +10,7 @@ import {
   downloadSurfaceTransfer,
   sourceFileBlob,
 } from '../export'
-import { sourceSurfaceDirectory } from '../export/services/structured-projection'
+import { sourceSurfaceDirectory } from '../export/projection'
 import { createProjectDocumentFixture } from './fixtures'
 
 const EMPTY_CONTENT_HASH = 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
@@ -188,6 +188,20 @@ const example = '../../data/resources.ts'
     expect(page).toContain('const example = \'../../data/resources.ts\'')
     expect(page).toContain('<span>./surfaces/home/Surface.vue</span>')
     expect(page).toContain('content: \'../../data/resources.ts\'')
+  })
+
+  it.each([
+    '<script setup></script>',
+    '<template><span></template>',
+    '<template /><template />',
+    '<script setup>let first</script><script setup>let second</script>',
+    '<script src="./external.ts"></script><script setup>let first</script>',
+    '<script setup src="./external.ts"></script>',
+  ])('rejects invalid source blocks before creating a zip: %s', async (content) => {
+    await expect(createStructuredSourceArchive({
+      name: 'Invalid',
+      files: [{ kind: 'text', path: 'src/App.vue', language: 'vue', content }],
+    })).rejects.toThrow('Unable to parse generated Vue source: src/App.vue')
   })
 
   it('keeps module-relative asset URLs valid when their owner moves into page utils', async () => {

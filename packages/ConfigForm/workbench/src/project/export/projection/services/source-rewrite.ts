@@ -1,6 +1,6 @@
 import type { SourceTextFile } from '@moluoxixi/config-form-source/generator'
 import { parse as parseModule } from '@babel/parser'
-import { parse as parseVue } from 'vue/compiler-sfc'
+import { NodeTypes, parse as parseVue } from '@vue/compiler-dom'
 
 interface SyntaxNode {
   type: string
@@ -189,6 +189,36 @@ function viteAliasSource(content: string): string {
   return existingHelper ? rewritten : `import { fileURLToPath } from 'node:url'\n${rewritten}`
 }
 
+/** Read only top-level SFC block locations. Generating source maps or compiling styles is unnecessary here. */
+function vueScriptEdits(content: string, path: string, paths: ReadonlyMap<string, string>): SourceEdit[] {
+  function invalid(): never {
+    throw new TypeError(`Unable to parse generated Vue source: ${path}`)
+  }
+  const { children } = parseVue(content, { parseMode: 'sfc', onError: invalid })
+  const blocks = new Set<string>()
+  const edits: SourceEdit[] = []
+  let externalScript = false
+  for (const node of children) {
+    if (node.type !== NodeTypes.ELEMENT || (node.tag !== 'script' && node.tag !== 'template'))
+      continue
+    const has = (name: string) => node.props.some(prop => prop.type === NodeTypes.ATTRIBUTE && prop.name === name)
+    const block = node.tag === 'script' && has('setup') ? 'setup' : node.tag
+    if (node.tag === 'script' && !has('src') && !node.innerLoc?.source.trim())
+      continue
+    if (blocks.has(block) || (block === 'template' && has('functional')))
+      invalid()
+    blocks.add(block)
+    if (node.tag !== 'script')
+      continue
+    externalScript ||= has('src')
+    if (node.innerLoc)
+      edits.push(...moduleEdits(node.innerLoc.source, path, paths, node.innerLoc.start.offset))
+  }
+  if (!blocks.size || (externalScript && blocks.has('setup')))
+    invalid()
+  return edits
+}
+
 /** Rewrite module references only, preserving templates, comments, and data strings. */
 export function rewriteStructuredSourceText(file: SourceTextFile, paths: ReadonlyMap<string, string>): string {
   const { path, content } = file
@@ -206,15 +236,8 @@ export function rewriteStructuredSourceText(file: SourceTextFile, paths: Readonl
   }
   if (path === 'vite.config.ts')
     return viteAliasSource(content)
-  if (path.endsWith('.vue')) {
-    const { descriptor, errors } = parseVue(content, { filename: path })
-    if (errors.length)
-      throw new TypeError(`Unable to parse generated Vue source: ${path}`)
-    const edits = [descriptor.script, descriptor.scriptSetup].flatMap(block => block
-      ? moduleEdits(block.content, path, paths, block.loc.start.offset)
-      : [])
-    return applyEdits(content, edits)
-  }
+  if (path.endsWith('.vue'))
+    return applyEdits(content, vueScriptEdits(content, path, paths))
   if (/\.[cm]?[jt]sx?$/u.test(path))
     return applyEdits(content, moduleEdits(content, path, paths))
   return content

@@ -29,6 +29,7 @@
     "@moluoxixi/config-form-studio": "workspace:*",
     "@moluoxixi/config-form-vue-backend": "workspace:*",
     "@moluoxixi/indexed-db": "workspace:*",
+    "@vue/compiler-dom": "catalog:dev",
     "ant-design-vue": "catalog:ui",
     "element-plus": "catalog:ui",
     "fflate": "catalog:",

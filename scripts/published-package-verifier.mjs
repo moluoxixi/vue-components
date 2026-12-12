@@ -318,13 +318,17 @@ export function createBrowserConsumerBatches(
 }
 
 export function createBrowserViteConfigSource(javaScriptEntries) {
+  const chunkImport = `import { getConsumerChunkName } from '../vite-chunks.ts'`
+  const build = 'build: { rollupOptions: { output: { manualChunks: getConsumerChunkName } } }'
   if (!javaScriptEntries.includes('@moluoxixi/vitepress-theme-element-plus/repl'))
-    return 'export default {"resolve":{"alias":[]}}'
+    return [chunkImport, `export default { ${build} }`].join('\n')
 
   return [
     `import { resolve } from 'node:path'`,
+    chunkImport,
     `const replContractStub = resolve(import.meta.dirname, 'src/vue-repl-contract-stub.mjs')`,
     `export default {`,
+    `  ${build},`,
     `  resolve: {`,
     `    alias: [`,
     `      { find: '@vue/repl/monaco-editor', replacement: '@vue/repl/codemirror-editor' },`,

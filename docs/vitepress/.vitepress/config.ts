@@ -187,9 +187,7 @@ export default defineElementPlusDocs({
       plugins: [
         ...componentAutoLoadPlugins,
         createStableChunksPlugin({
-          antd: false,
           configForm: false,
-          element: false,
           richText: false,
         }),
       ] as VitePressPlugins,

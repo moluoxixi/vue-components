@@ -1375,6 +1375,9 @@ importers:
       '@moluoxixi/indexed-db':
         specifier: workspace:*
         version: link:../../indexed-db
+      '@vue/compiler-dom':
+        specifier: 3.5.33
+        version: 3.5.33
       ant-design-vue:
         specifier: catalog:ui
         version: 4.2.6(vue@3.5.33(typescript@5.9.3))

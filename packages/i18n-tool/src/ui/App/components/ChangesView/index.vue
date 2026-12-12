@@ -2,6 +2,7 @@
 import type { PreviewResponse } from '../../../../shared/protocol'
 import type { RequestStatus } from '../../state'
 import { Check, FileDiff, RefreshCw } from '@lucide/vue'
+import { ElButton, ElDialog, ElSkeleton, ElTooltip } from 'element-plus'
 import { computed, nextTick, ref } from 'vue'
 
 const props = defineProps<{
@@ -18,6 +19,13 @@ const emit = defineEmits<{
 const confirmOpen = ref(false)
 const applyTrigger = ref<HTMLElement>()
 const cancelTarget = ref<HTMLElement>()
+const applyHint = computed(() => {
+  if (props.applyStatus === 'loading')
+    return 'Wait for the current changes to finish saving.'
+  if (props.previewStatus === 'loading')
+    return 'Wait for the preview to finish loading.'
+  return props.preview?.previewToken && props.previewStatus === 'ready' ? '' : 'Rebuild the preview before applying changes.'
+})
 const operationCount = computed(() => props.preview?.files.reduce((total, file) => total + file.operations.length, 0) ?? 0)
 const overwriteCount = computed(() => props.preview?.files.reduce(
   (total, file) => total + file.operations.filter(operation => operation.overwriteRequired).length,
@@ -54,26 +62,28 @@ function restoreApplyFocus(): void {
         <p>Inspect every file operation before writing to disk.</p>
       </div>
       <div class="heading-actions">
-        <el-button @click="emit('refresh')">
+        <ElButton @click="emit('refresh')">
           <RefreshCw :size="17" aria-hidden="true" />
           Rebuild preview
-        </el-button>
-        <span ref="applyTrigger" class="focus-wrapper">
-          <el-button
-            type="primary"
-            :disabled="!props.preview?.previewToken || props.previewStatus !== 'ready'"
-            :loading="props.applyStatus === 'loading'"
-            @click="confirmOpen = true"
-          >
-            <Check :size="17" aria-hidden="true" />
-            Apply changes
-          </el-button>
-        </span>
+        </ElButton>
+        <ElTooltip :content="applyHint" :disabled="!applyHint">
+          <span ref="applyTrigger" class="focus-wrapper">
+            <ElButton
+              type="primary"
+              :disabled="!!applyHint"
+              :loading="props.applyStatus === 'loading'"
+              @click="confirmOpen = true"
+            >
+              <Check :size="17" aria-hidden="true" />
+              Apply changes
+            </ElButton>
+          </span>
+        </ElTooltip>
       </div>
     </header>
 
     <div v-if="props.previewStatus === 'loading'" class="view-state" role="status">
-      <el-skeleton :rows="6" animated />
+      <ElSkeleton :rows="6" animated />
     </div>
 
     <div v-else-if="props.preview?.files.length" class="diff-list">
@@ -112,7 +122,7 @@ function restoreApplyFocus(): void {
       No valid preview is available.
     </div>
 
-    <el-dialog
+    <ElDialog
       v-model="confirmOpen"
       title="Write locale files?"
       width="min(460px, calc(100vw - 32px))"
@@ -126,12 +136,12 @@ function restoreApplyFocus(): void {
       </p>
       <template #footer>
         <span ref="cancelTarget" class="focus-wrapper">
-          <el-button autofocus @click="confirmOpen = false">Cancel</el-button>
+          <ElButton autofocus @click="confirmOpen = false">Cancel</ElButton>
         </span>
-        <el-button type="primary" @click="confirmApply">
+        <ElButton type="primary" @click="confirmApply">
           Confirm write
-        </el-button>
+        </ElButton>
       </template>
-    </el-dialog>
+    </ElDialog>
   </section>
 </template>

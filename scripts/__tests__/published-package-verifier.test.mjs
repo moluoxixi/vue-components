@@ -318,9 +318,9 @@ describe('published package verifier helpers', () => {
     ])).toContain(`find: /^@vue\\/repl$/`)
     expect(createBrowserReplContractStubSource()).toContain('export const Repl')
     expect(createBrowserReplContractStubSource()).toContain('export function useStore')
-    expect(createBrowserViteConfigSource([
-      '@moluoxixi/components',
-    ])).toBe('export default {"resolve":{"alias":[]}}')
+    const componentConfig = createBrowserViteConfigSource(['@moluoxixi/components'])
+    expect(componentConfig).toContain('manualChunks: getConsumerChunkName')
+    expect(componentConfig).not.toContain('replContractStub')
   })
 
   it('classifies i18n-tool protocol and Node-only entries', () => {

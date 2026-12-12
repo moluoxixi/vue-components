@@ -26,6 +26,24 @@ const viteConfigManifest = JSON.parse(readFileSync(
 ))
 
 describe('release workflow topology', () => {
+  it('pins the same Node 24 actions across CI, Pages and release without overriding the project runtime', () => {
+    const actions = { 'actions/checkout': 7, 'pnpm/action-setup': 6, 'actions/setup-node': 7 }
+    for (const [action, major] of Object.entries(actions)) {
+      const pins = [ciWorkflow, pagesWorkflow, releaseWorkflow].flatMap(workflow =>
+        workflow.split('\n').map(line => line.trim()).filter(line => line.startsWith(`uses: ${action}@`)),
+      )
+      expect(pins).toHaveLength(4)
+      expect(new Set(pins).size).toBe(1)
+      expect(pins[0]).toMatch(new RegExp(`@[a-f0-9]{40} # v${major}\\.`))
+    }
+    for (const workflow of [ciWorkflow, pagesWorkflow, releaseWorkflow]) {
+      expect(workflow).toContain('node-version-file: .node-version')
+      expect(workflow).not.toContain('FORCE_JAVASCRIPT_ACTIONS_TO_NODE24')
+    }
+    expect(pagesWorkflow).toMatch(/actions\/upload-pages-artifact@[a-f0-9]{40} # v5\./)
+    expect(pagesWorkflow).toMatch(/actions\/deploy-pages@[a-f0-9]{40} # v5\./)
+  })
+
   it('keeps CI, Pages, and package publishing in separate workflows', () => {
     expect(ciWorkflow).toContain('name: CI')
     expect(ciWorkflow).not.toContain('changeset publish')
@@ -52,7 +70,7 @@ describe('release workflow topology', () => {
     expect(ciWorkflow).toContain('pnpm -C packages/ConfigForm/playground test:e2e')
     expect(ciWorkflow).toContain('pnpm -C playgrounds/components-playground test:e2e')
     expect(ciWorkflow).toContain('if: failure()')
-    expect(ciWorkflow).toContain('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02')
+    expect(ciWorkflow).toContain('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9')
     expect(ciWorkflow).toContain('packages/ConfigForm/playground/dist/playwright-report/config-form-playground')
     expect(ciWorkflow).toContain('playgrounds/components-playground/dist/test-results/components-playground')
     expect(ciWorkflow).toContain('pnpm --filter @moluoxixi/ai-doc-assistant test:mcp')

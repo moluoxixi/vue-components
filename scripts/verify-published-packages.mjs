@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
@@ -129,6 +129,7 @@ async function readJavaScriptOutput(directory) {
 async function verifyBrowserConsumer(consumerDirectory, publishable) {
   const specifiers = getBrowserConsumerSpecifiers(publishable.map(({ manifest }) => manifest))
   const batches = createBrowserConsumerBatches(specifiers)
+  await copyFile(resolve(import.meta.dirname, 'vite-chunks.ts'), resolve(consumerDirectory, 'vite-chunks.ts'))
   const forbiddenFragments = getBrowserBundleForbiddenFragments(
     publishable.map(({ manifest }) => manifest),
   )

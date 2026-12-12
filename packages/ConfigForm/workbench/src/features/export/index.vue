@@ -35,7 +35,7 @@ import {
   projectStructuredSourceFiles,
   projectStructuredSourcePath,
   sourceSurfaceDirectory,
-} from '../../project/export'
+} from '../../project/export/projection'
 import { createSourceWorkspaceArchiveInput } from './services'
 import '@moluoxixi/config-form-source/viewer/style'
 

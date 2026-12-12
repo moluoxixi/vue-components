@@ -6,6 +6,7 @@ import {
   AntdLayoutScenario,
   AntdLinkedScenario,
 } from './AntdConfigForm/components'
+import '@moluoxixi/config-form-antd-vue/styles'
 import './AntdConfigForm/style/index.scss'
 
 type ScenarioTab = 'layout' | 'container' | 'linked'

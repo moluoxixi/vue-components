@@ -8,6 +8,7 @@ import { isStepCount, streamText, tool } from 'ai'
 import ts from 'typescript'
 import { defineConfig } from 'vite'
 import { z } from 'zod'
+import { getChatChunkName } from '../../scripts/vite-chunks'
 
 const example = z.object({
   text: z.string().trim().min(1).max(240),
@@ -35,6 +36,9 @@ function readManifest() {
 }
 
 export default defineConfig({
+  build: {
+    rollupOptions: { output: { manualChunks: getChatChunkName } },
+  },
   plugins: [
     vue(),
     {

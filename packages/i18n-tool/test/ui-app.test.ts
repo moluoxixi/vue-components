@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import type { PreviewResponse, SanitizedConfigResponse, ScanResponse, TranslateSseEvent } from '../protocol'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/ui/App/index.vue'
 import * as api from '../src/ui/App/services'
@@ -90,7 +89,7 @@ it('ignores late translation events after a newer scan starts', async () => {
   })
   const wrapper = mount(App, {
     attachTo: document.body,
-    global: { plugins: [ElementPlus], stubs: { transition: false } },
+    global: { stubs: { transition: false } },
   })
   await flushPromises()
   await wrapper.findAll('[role="tab"]').find(item => item.text() === 'Translate')!.trigger('click')
@@ -120,7 +119,7 @@ it('rejects candidates outside the active translation request', async () => {
   })
   const wrapper = mount(App, {
     attachTo: document.body,
-    global: { plugins: [ElementPlus], stubs: { transition: false } },
+    global: { stubs: { transition: false } },
   })
   await flushPromises()
   await wrapper.findAll('[role="tab"]').find(item => item.text() === 'Translate')!.trigger('click')
@@ -139,7 +138,7 @@ it('ignores a preview response after the candidate changes', async () => {
   }))
   const wrapper = mount(App, {
     attachTo: document.body,
-    global: { plugins: [ElementPlus], stubs: { transition: false } },
+    global: { stubs: { transition: false } },
   })
   await flushPromises()
   await wrapper.findAll('[role="tab"]').find(item => item.text() === 'Translate')!.trigger('click')
@@ -163,7 +162,7 @@ describe('i18n workbench app', () => {
   it('bootstraps the project and keeps translation state across tabs', async () => {
     const wrapper = mount(App, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus], stubs: { transition: false } },
+      global: { stubs: { transition: false } },
     })
     await flushPromises()
 

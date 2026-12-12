@@ -7,6 +7,7 @@ import AutoImport from 'unplugin-auto-import/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import Components from 'unplugin-vue-components/vite'
 import { defineConfig } from 'vite'
+import { getFormChunkName } from '../../../scripts/vite-chunks'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -25,6 +26,7 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      output: { manualChunks: getFormChunkName },
       input: {
         main: resolve(__dirname, 'index.html'),
       },
