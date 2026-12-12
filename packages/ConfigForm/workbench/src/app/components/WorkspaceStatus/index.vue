@@ -14,6 +14,13 @@ const label = computed(() => !props.storage.connected
   : props.storage.mode === 'database'
     ? chinese.value ? '存储：数据库' : 'Storage: database'
     : chinese.value ? '存储：本地 IndexedDB' : 'Storage: local IndexedDB')
+const shortLabel = computed(() => {
+  if (!props.storage.connected)
+    return chinese.value ? '未连接' : 'Offline'
+  if (props.storage.mode === 'database')
+    return chinese.value ? '数据库' : 'Database'
+  return chinese.value ? '本地存储' : 'Local storage'
+})
 const details = computed(() => {
   if (!props.storage.connected) {
     return chinese.value
@@ -72,6 +79,7 @@ function openDetails(event: MouseEvent): void {
       <Unplug v-if="!props.storage.connected" :size="16" aria-hidden="true" />
       <Server v-else-if="props.storage.mode === 'database'" :size="16" aria-hidden="true" />
       <Monitor v-else :size="16" aria-hidden="true" />
+      <span class="workspace-status__label" aria-hidden="true">{{ shortLabel }}</span>
       <span class="sr-only" role="status" aria-live="polite">{{ label }}</span>
     </button>
     <template #content>

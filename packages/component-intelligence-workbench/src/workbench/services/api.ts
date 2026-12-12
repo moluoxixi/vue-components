@@ -50,8 +50,24 @@ export const statusNames = { success: '成功', partial: '部分解析', failed:
 export const diagnosticSeverityNames = { error: '错误', warning: '警告', info: '提示' }
 
 export function diagnosticHint(code: string) {
+  if (code === 'VUE_TYPES_UNAVAILABLE')
+    return '工作区内无法解析 Vue 类型。请核对项目依赖和 tsconfig。使用共享依赖时，在可信的仓库根目录以 --root . --project packages/components 启动，将示例路径换成组件子包，再全量扫描。'
+  if (code === 'NO_COMPONENTS')
+    return '请将 --project 指向包含 Vue 组件源码的目录，检查附加排除目录有没有覆盖源码。'
+  if (code === 'FRAMEWORK_UNSUPPORTED')
+    return '未识别到 Vue 项目。请确认扫描目录包含 Vue 组件源码或声明 Vue 依赖的 package.json。'
+  if (code === 'TSCONFIG_5083' || code === 'TSCONFIG_6053')
+    return '请检查 tsconfig 中的 extends 和引用路径，确保共享配置在 --root 授权范围内且文件可读。'
   if (code === 'TYPE_STRUCTURE_LIMIT')
-    return '索引保留了类型原文。可在关系图谱选中组件并展开「相关类型」，查看可定位的类型声明。'
+    return '已保留原文和引用。可打开源码或关系图谱查看完整声明。'
+  if (code === 'EXPORT_SOURCE_NOT_FOUND')
+    return '检查入口是否只指向构建产物。需要分析该入口时，请提供可定位的源码导出路径。'
+  if (code === 'EVENT_SIGNATURE_INCOMPLETE')
+    return '请检查事件声明有没有标明参数名称和类型，例如 defineEmits 中的参数元组。'
+  if (code === 'SLOT_SCOPE_INCOMPLETE')
+    return '请核对 defineSlots 中声明的插槽参数，以及它引用的类型。'
+  if (code === 'EXPOSE_INCOMPLETE')
+    return '请核对 defineExpose 传入的成员。动态组成的对象可能无法通过静态分析确认。'
   if (code.startsWith('TSCONFIG') || code.includes('TYPE'))
     return '核对 tsconfig、路径别名和类型定义是否在配置的扫描范围内。'
   if (code.includes('EXPORT'))

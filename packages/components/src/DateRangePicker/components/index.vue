@@ -12,6 +12,7 @@ import {
   toLocalPickerValue,
 } from '../utils'
 
+/** 基于 Element Plus ElDatePicker 的日期和日期范围选择器，支持统一输出格式、初始范围和日期边界。 */
 defineOptions({
   name: 'DateRangePicker',
   inheritAttrs: false,

@@ -7,5 +7,5 @@
     "types": ["node", "vite/client"],
     "noEmit": true
   },
-  "include": ["src/workbench/**/*", "src/shared/**/*", "vite.config.ts", "playwright.config.ts", "e2e/**/*.ts"]
+  "include": ["src/workbench/**/*", "src/shared/**/*", "vite.config.ts", "playwright.config.ts", "e2e/**/*.ts", "__tests__/**/*.test.ts"]
 }

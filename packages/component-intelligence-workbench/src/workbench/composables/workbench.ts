@@ -1,7 +1,7 @@
 import type { ChatWorkspaceLayout } from '@moluoxixi/ai-chat'
 import type { InjectionKey } from 'vue'
 import type { AssistantContext, DeliveryChoice, DeliveryPreferences, GeneratedExample, ProjectList, ProjectOverview, ScanJob } from '../../shared'
-import { computed, inject, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, inject, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { errorMessage, post, request } from '../services/api'
 import { useResource } from './resource'
@@ -20,14 +20,19 @@ export function createWorkbench() {
   const assistantPrompt = shallowRef<{ prompt: string }>()
   const context = shallowRef<AssistantContext>({})
   const assetSeed = shallowRef<{ project: string, generated: GeneratedExample, target?: AssistantContext['asset'] }>()
-  const activeScan = computed(() => overview.value.value?.registration.id === project.value ? overview.value.value?.history[0] : undefined)
-  const indexed = computed(() => overview.value.value?.registration.id === project.value && Boolean(overview.value.value?.info))
-  let timer: ReturnType<typeof setTimeout> | undefined
-  watch([activeScan, () => overview.loading.value], ([job, loading], prior) => {
-    clearTimeout(timer)
-    if (job?.status === 'running' && !loading)
-      timer = setTimeout(overview.refresh, 700)
-    if (job && job.id === prior?.[0]?.id && job.status === 'done' && prior[0].status === 'running') {
+  const currentOverview = computed(() => overview.value.value?.registration.id === project.value ? overview.value.value : undefined)
+  const activeScan = computed(() => currentOverview.value?.history[0])
+  const scanBusy = computed(() => activeScan.value?.status === 'queued' || activeScan.value?.status === 'running')
+  const indexed = computed(() => Boolean(currentOverview.value?.info))
+  watch([scanBusy, overview.loading], ([busy, loading], _, cleanup) => {
+    if (busy && !loading) {
+      const timer = setTimeout(overview.refresh, 700)
+      cleanup(() => clearTimeout(timer))
+    }
+  })
+  // A fast scan can finish before the first poll observes a running job.
+  watch(currentOverview, (next, previous) => {
+    if (next?.info && previous?.registration.id === next.registration.id && next.info.extraction.fingerprint !== previous.info?.extraction.fingerprint) {
       revision.value++
       projects.refresh()
     }
@@ -40,10 +45,9 @@ export function createWorkbench() {
     context.value = {}
     assetSeed.value = undefined
   })
-  onScopeDispose(() => clearTimeout(timer))
   async function scan(force: boolean) {
     const current = project.value
-    if (scanPending.value || activeScan.value?.status === 'running')
+    if (scanPending.value || scanBusy.value)
       return
     scanError.value = ''
     scanPending.value = true
@@ -80,14 +84,36 @@ export function createWorkbench() {
   async function setDelivery(choice: DeliveryChoice) {
     const currentProject = project.value
     const saved = await post<DeliveryPreferences>(`${prefix.value}/delivery`, choice)
-    const current = overview.value.value
-    if (current?.registration.id === currentProject && project.value === currentProject) {
+    const current = currentOverview.value
+    if (current && project.value === currentProject) {
       overview.value.value = { ...current, delivery: { ...saved, connected: current.delivery.connected } }
       if (overview.loading.value)
         overview.refresh()
     }
   }
-  return { project, prefix, projects, overview, activeScan, indexed, revision, scanPending, scanError, scan, update, query, assistant, assistantLayout, assistantPrompt, context, assetSeed, openAssistant, generateExample, setDelivery }
+  return {
+    project,
+    prefix,
+    projects,
+    overview: { ...overview, value: currentOverview },
+    activeScan,
+    scanBusy,
+    indexed,
+    revision,
+    scanPending,
+    scanError,
+    scan,
+    update,
+    query,
+    assistant,
+    assistantLayout,
+    assistantPrompt,
+    context,
+    assetSeed,
+    openAssistant,
+    generateExample,
+    setDelivery,
+  }
 }
 export const WorkbenchKey: InjectionKey<ReturnType<typeof createWorkbench>> = Symbol('component-intelligence')
 export function useWorkbench() {

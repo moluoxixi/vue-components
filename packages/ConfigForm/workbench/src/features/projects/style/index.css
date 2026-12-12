@@ -1,6 +1,68 @@
+.project-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  @apply gap-4 mb-4 pb-4;
+}
+
+.project-shortcuts button {
+  --illustration: #3560db;
+  position: relative;
+  min-height: 110px;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  border: 1px solid color-mix(in srgb, var(--illustration) 10%, var(--wb-surface));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--illustration) 8%, var(--wb-surface));
+  cursor: pointer;
+  @apply p-4;
+}
+
+.project-shortcuts [data-start='library'] { --illustration: #df8643; }
+.project-shortcuts [data-start='assistant'] { --illustration: #8761d5; }
+
+.project-shortcuts button:hover {
+  border-color: color-mix(in srgb, var(--illustration) 40%, var(--wb-surface));
+  background: color-mix(in srgb, var(--illustration) 12%, var(--wb-surface));
+}
+
+.project-shortcuts button > span {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  @apply gap-2 pl-1;
+  width: 68%;
+}
+
+.project-shortcuts strong {
+  @apply flex items-center gap-2;
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 640;
+  color: var(--wb-text-strong);
+}
+
+.project-shortcuts strong svg { color: var(--wb-muted); flex: none; }
+.project-shortcuts small { color: var(--wb-muted); font-size: 13px; line-height: 1.55; }
+
+.project-start-art {
+  position: absolute;
+  bottom: -2px;
+  right: 4px;
+  width: min(38%, 135px);
+  height: auto;
+  color: var(--illustration);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-shortcuts button { transition: background .18s, border-color .18s; }
+  .project-start-art { transition: transform .25s ease; }
+  .project-shortcuts button:hover .project-start-art { transform: translateY(-3px) rotate(-3deg); }
+}
+
 .project-manager__list-heading {
   display: grid;
-  grid-template-columns: max-content minmax(110px, 360px) minmax(128px, 164px);
+  grid-template-columns: 1fr minmax(140px, 270px) minmax(126px, 158px);
   @apply gap-3 mb-4;
   align-items: center;
 }
@@ -46,19 +108,17 @@
   align-content: start;
 }
 
-.project-card__preview img {
-  display: block;
+.project-card__preview[data-custom-cover='true'] img {
+  object-fit: cover;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-.project-card__preview[data-custom-cover='true'] img { object-fit: cover; }
-
 .project-card__heading {
-  display: grid;
+  @apply flex items-center gap-2 px-4 pt-3;
   min-width: 0;
-  @apply gap-1 px-3 pt-3;
 }
 
 .project-card__heading strong,
@@ -70,21 +130,30 @@
 
 .project-card__heading strong {
   color: var(--wb-text-strong);
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 630;
 }
 
 .project-card__adapter,
 .project-card__counts,
 .project-card__meta {
   color: var(--wb-muted);
-  font-size: 11px;
+  font-size: 12px;
+}
+
+.project-card__adapter {
+  @apply ml-auto px-2 py-1;
+  background: var(--wb-control-bg);
+  border-radius: 6px;
+  line-height: 1.3;
+  flex-shrink: 0;
 }
 
 .project-card__counts {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  @apply gap-2 px-3 pt-2;
+  @apply gap-2 px-4 pt-2;
 }
 
 .project-card__counts > span {
@@ -96,7 +165,7 @@
 .project-card__footer {
   display: flex;
   min-width: 0;
-  @apply gap-2 px-3 py-1;
+  @apply gap-2 pl-4 pr-2 py-2;
   align-items: center;
   justify-content: space-between;
 }
@@ -231,7 +300,21 @@
 }
 
 
-@media (width < 720px) {
+@media (width < 980px) {
+  .project-shortcuts { @apply gap-3; }
+  .project-shortcuts button { @apply p-3; }
+  .project-shortcuts strong { font-size: 15px; }
+  .project-shortcuts small { font-size: 12px; }
+  .project-start-art { right: -4px; }
+}
+
+@media (width < 768px) {
+  .project-shortcuts { @apply gap-2 pb-2; }
+  .project-shortcuts button { @apply p-2 flex flex-col-reverse items-center justify-center; min-height: 0; border-radius: 12px; }
+  .project-shortcuts button > span { @apply p-0; width: auto; }
+  .project-shortcuts small, .project-shortcuts strong svg { display: none; }
+  .project-shortcuts strong { font-size: 13px; justify-content: center; text-align: center; }
+  .project-start-art { position: static; width: 68px; height: 54px; @apply mb-2; }
   .project-manager__list-heading {
     grid-template-columns: minmax(0, 1fr) minmax(95px, 150px);
     @apply gap-2;
@@ -243,6 +326,8 @@
 @media (width < 480px) {
   .project-manager__commands { justify-content: flex-start; }
   .project-manager__commands .el-button { @apply px-2; }
-  .project-manager__template-label { display: none; }
+  .project-manager__commands .el-button > span { @apply gap-1; }
+  .project-manager__import svg { display: none; }
+  .project-shortcuts strong { font-size: 12px; }
   .project-manager__empty { min-height: 220px; }
 }

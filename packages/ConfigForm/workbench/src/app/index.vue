@@ -5,17 +5,18 @@ import type { DatasetReference, NodeSubgraph, ProjectOperation } from '@moluoxix
 import type { StudioLayerChatTarget } from '@moluoxixi/config-form-studio/client'
 import type { PersistenceDialogMode } from '../features/persistence'
 import type { ProjectSurfaceAction } from '../project'
-import type { PreviewViewport, StudioLeftView } from '../studio'
+import type { StudioLeftView } from '../studio'
 import type { CanvasAnnotationTarget, WorkbenchExportCommand } from './types'
 import type { StudioDiagnostic } from './types/editor-session'
 import type { RevisionPreviewCapture } from './types/revision-preview'
-import { Blocks, Database, Files, Layers3, MessageSquarePlus, Paintbrush, PanelsTopLeft, Plus, RefreshCw, Settings2, Undo2, X } from '@lucide/vue'
+import { Blocks, CornerUpLeft, Database, Files, Layers3, LayoutTemplate, MessageSquarePlus, Paintbrush, PanelsTopLeft, PencilLine, Plus, RefreshCw, Settings2, Undo2, X } from '@lucide/vue'
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
 import { createInsertCommand, DesignSurface } from '@moluoxixi/config-form-designer'
 
 import { initializePrototypeProjectSession } from '@moluoxixi/config-form-prototype-runtime/session'
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import StudioMark from '../components/StudioMark.vue'
 import { downloadProjectTransfer, downloadSurfaceTransfer } from '../project'
 import { provideRuntimeResourceUrls } from '../runtime-host'
 import { STUDIO_FRAME_WIDTHS } from '../studio'
@@ -42,7 +43,7 @@ import {
 } from './composables'
 import { useStudioCommands } from './composables/studio-commands'
 import { useWorkbenchViewport } from './composables/use-workbench-viewport'
-import { pageDesignPath, projectDataPath, projectPagesPath, projectsPath } from './navigation'
+import { pageDesignPath, projectDataPath, projectPagesPath, projectsPath, templatesPath } from './navigation'
 import { evaluateStudioExpression } from './services/expression-preview'
 import { normalizeDiagnostics, uniqueDiagnostics } from './state/editor-session'
 import '@moluoxixi/config-form-designer/design-surface/style'
@@ -64,7 +65,7 @@ const designSession = useWorkbenchDesignSession()
 const previewSession = useWorkbenchPreviewSession()
 const exportService = useWorkbenchExportService()
 const ui = useWorkbenchUiStore()
-const { phone, compactComposer, keyboardOpen, viewportStyle } = useWorkbenchViewport()
+const { phone, compactComposer, keyboardOpen, viewportStyle } = useWorkbenchViewport(ui.fitPreviewViewport)
 const agentLayout = ref<ChatWorkspaceLayout>('bottom')
 const agentCollapsed = ref(false)
 const assistantPageOpen = computed(() => agentLayout.value === 'page' && !agentCollapsed.value)
@@ -166,9 +167,13 @@ const assistantSurfaceId = computed(() => {
   const instanceId = session?.overlayStack.at(-1) ?? session?.pageHistory.at(-1)
   return (instanceId ? session?.instancesById[instanceId]?.surfaceId : undefined) ?? currentSurfaceId.value
 })
+const previewTarget = computed(() => previewOpen.value && !draftPreview.value && previewSession.ready.value && assistantSurfaceId.value
+  ? currentProject.value?.surfacesById[assistantSurfaceId.value]
+  : undefined)
+const previewMoved = computed(() => previewTarget.value && (previewTarget.value.id !== currentSurfaceId.value
+  || previewTarget.value.id !== currentProject.value?.homeSurfaceId))
 const chrome = computed(() => designer.value?.workspaceChrome())
 const designTools = computed(() => designer.value?.toolbarControls())
-const viewport = computed(() => previewOpen.value ? previewViewport.value : designTools.value?.breakpoint)
 const displayedZoom = computed(() => previewOpen.value
   ? previewPane.value?.scale()
   : designer.value?.cameraControls()?.scale)
@@ -236,8 +241,14 @@ watch(
   },
   { immediate: true },
 )
+watch([designer, previewViewport], ([surface, size]) => {
+  if (surface && surface.currentBreakpoint() !== size)
+    surface.selectBreakpoint(size)
+})
 watch(previewOpen, (open) => {
-  if (!open)
+  if (open)
+    designer.value?.closeDrawer()
+  else
     experienceInspector.value = false
 })
 
@@ -313,7 +324,7 @@ const designerResources = computed(() => Object.values(currentProject.value?.res
 )
 const navigatorViews = computed(() => [
   { icon: Files, id: 'pages' as const, label: workbenchLocale.value.t('designer.view.pages', 'Surfaces') },
-  { icon: Blocks, id: 'components' as const, label: workbenchLocale.value.t('designer.view.components', 'Components') },
+  { icon: Blocks, id: 'components' as const, shortLabel: workbenchLocale.value.t('designer.view.blocks', 'Blocks'), label: workbenchLocale.value.t('designer.view.components', 'Components') },
   { icon: Layers3, id: 'layers' as const, label: workbenchLocale.value.t('designer.view.layers', 'Layers') },
   { icon: Database, id: 'data' as const, label: workbenchLocale.value.t('designer.view.data', 'Data') },
   { icon: Paintbrush, id: 'theme' as const, label: workbenchLocale.value.t('designer.view.theme', 'Theme') },
@@ -546,6 +557,16 @@ function showDesign(): void {
     togglePreview()
 }
 
+async function editVisibleSurface(): Promise<void> {
+  const surfaceId = previewTarget.value?.id
+  const projectId = currentProject.value?.id
+  showDesign()
+  if (surfaceId && projectId && surfaceId !== currentSurfaceId.value) {
+    await selectSurfaceFromDesigner(surfaceId)
+    await router.replace(pageDesignPath(projectId, surfaceId))
+  }
+}
+
 function toggleInspector(): void {
   showDesign()
   if (fullscreen.value) {
@@ -581,13 +602,6 @@ function closeWithEscape(event: KeyboardEvent): void {
   }
 }
 
-function changeViewport(size: PreviewViewport): void {
-  if (previewOpen.value)
-    setPreviewViewport(size)
-  else
-    designer.value?.selectBreakpoint(size)
-}
-
 function changeZoom(scale: number | undefined): void {
   if (previewOpen.value) {
     previewZoom.value = scale
@@ -606,6 +620,8 @@ function showIssues(): void {
 }
 
 async function findComponent(): Promise<void> {
+  if (previewOpen.value)
+    await editVisibleSurface()
   if (!chrome.value?.resourcesOpen || studioLeftView.value !== 'components')
     toggleResource('components')
   await nextTick()
@@ -635,11 +651,15 @@ function toggleWorkspacePreview(): void {
   resumeCanvas()
   if (returnToPreview)
     return
+  if (previewOpen.value && previewMoved.value) {
+    void editVisibleSurface()
+    return
+  }
   if (!previewOpen.value && !currentProject.value?.homeSurfaceId) {
     showNotice({ message: workbenchLocale.value.t('preview.needsPage', 'Add a page to preview the project experience. Dialogs and drawers can already be designed and saved.'), tone: 'info' })
     return
   }
-  togglePreview(designer.value?.currentBreakpoint())
+  togglePreview()
 }
 
 function showDataManagement(): void {
@@ -689,7 +709,18 @@ watch([previewOpen, currentSurfaceId, exportPreviewMode], exitAnnotationMode)
 watch(annotationModeUnavailable, reason => reason && exitAnnotationMode())
 watch(assistantPageOpen, open => open && exitAnnotationMode())
 watch(agentCollapsed, collapsed => collapsed && exitAnnotationMode())
-watch(exportPreviewMode, mode => mode && resumeCanvas())
+// The source viewer needs the whole viewport. Keep the canvas preference and the mounted conversation.
+let collapsedBeforeExport = false
+watch(() => Boolean(exportPreviewMode.value), (open) => {
+  if (open) {
+    resumeCanvas()
+    collapsedBeforeExport = agentCollapsed.value
+    agentCollapsed.value = true
+  }
+  else {
+    agentCollapsed.value = collapsedBeforeExport
+  }
+})
 </script>
 
 <template>
@@ -713,11 +744,11 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
       :inspector-panel-id="chrome ? `${chrome.id}-properties-panel` : undefined"
       :draft-preview="Boolean(draftPreview)"
       :fullscreen="fullscreen"
-      :viewport="viewport"
+      :viewport="previewOpen || designer ? previewViewport : undefined"
       :zoom="displayedZoom"
       :busy="busy"
       :config-error="configError"
-      :current-surface="currentSurface"
+      :current-surface="previewTarget ?? currentSurface"
       :dirty="dirty"
       :locale="localeOptions"
       :locale-id="localeId"
@@ -735,11 +766,11 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
       @open-versions="showPersistenceDialog('versions')"
       @toggle-locale="toggleLocale"
       @toggle-preview="toggleWorkspacePreview"
-      @show-design="showDesign"
+      @show-design="editVisibleSurface"
       @open-commands="commandOpen = true"
       @toggle-fullscreen="toggleFullscreen"
       @toggle-inspector="toggleInspector"
-      @viewport="changeViewport"
+      @viewport="setPreviewViewport"
       @zoom="changeZoom"
       @compare="responsiveCompareOpen = true"
       @show-history="toggleResource('history')"
@@ -748,10 +779,10 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
       @inspect-preview="experienceInspector = !experienceInspector"
     />
 
-    <nav v-if="currentProject && !fullscreen" class="workbench-rail" :aria-label="workbenchLocale.t('designer.navigation', 'Designer navigation')">
+    <nav v-if="currentProject && !fullscreen" class="workbench-rail" :lang="workbenchLocale.locale" :aria-label="workbenchLocale.t('designer.navigation', 'Designer navigation')">
       <WorkbenchCommandHint :label="workbenchLocale.t('projects.back', 'Back to projects')">
         <button type="button" class="workbench-rail__button workbench-rail__brand" :aria-label="workbenchLocale.t('projects.back', 'Back to projects')" @click="exitToProjects">
-          <PanelsTopLeft :size="19" aria-hidden="true" />
+          <StudioMark />
         </button>
       </WorkbenchCommandHint>
       <div class="workbench-rail__views">
@@ -767,6 +798,7 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
             @click="toggleResource(view.id)"
           >
             <component :is="view.icon" :size="19" aria-hidden="true" />
+            <span class="workbench-rail__label" aria-hidden="true">{{ view.shortLabel ?? view.label }}</span>
           </button>
         </WorkbenchCommandHint>
       </div>
@@ -785,7 +817,8 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
       id="workspace-panel"
       class="workbench-layout"
       :data-agent-page="assistantPageOpen"
-      :data-drawer-open="!previewOpen && !exportPreviewMode && !fullscreen && (chrome?.resourcesOpen || chrome?.companionOpen)"
+      :data-source-open="Boolean(exportPreviewMode)"
+      :data-drawer-open="!exportPreviewMode && !fullscreen && (chrome?.resourcesOpen || chrome?.companionOpen)"
     >
       <section
         v-show="!exportPreviewMode"
@@ -880,7 +913,7 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
               </StudioLeftPanel>
             </template>
             <template #emptyCanvas>
-              <div class="studio-canvas-start">
+              <div class="studio-canvas-start" :style="{ '--studio-canvas-scale': displayedZoom ?? 1 }">
                 <Blocks :size="27" aria-hidden="true" />
                 <strong>{{ workbenchLocale.t('canvas.emptyTitle', 'Start with a component') }}</strong>
                 <p>{{ workbenchLocale.t('canvas.emptyGuide', 'Drag a component onto the canvas, or click a component to add it.') }}</p>
@@ -934,7 +967,49 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
                 @mounted="!draftPreview && handlePreviewRuntimeMounted($event)"
                 @ready="!draftPreview && handlePreviewRuntimeReady($event)"
                 @session="!draftPreview && handlePreviewSession($event)"
-              />
+              >
+                <template v-if="previewTarget && !fullscreen && !annotationMode && !experienceInspector && previewState.tone !== 'error'" #navigation>
+                  <div v-if="previewMoved" class="studio-preview-navigation" data-preview-location>
+                    <span class="studio-preview-navigation__location">
+                      <PanelsTopLeft :size="15" aria-hidden="true" />
+                      <strong :title="previewTarget.name">{{ previewTarget.name }}</strong>
+                    </span>
+                    <button v-if="previewTarget.id !== currentProject?.homeSurfaceId" type="button" @click="resetExperience">
+                      <CornerUpLeft :size="14" aria-hidden="true" />
+                      {{ localeId === 'zh-CN' ? '返回起始页' : 'Back to start' }}
+                    </button>
+                    <button type="button" @click="editVisibleSurface">
+                      <PencilLine :size="14" aria-hidden="true" />
+                      {{ previewTarget.kind === 'dialog' ? (localeId === 'zh-CN' ? '编辑弹窗' : 'Edit dialog') : previewTarget.kind === 'drawer' ? (localeId === 'zh-CN' ? '编辑抽屉' : 'Edit drawer') : (localeId === 'zh-CN' ? '编辑此页' : 'Edit this page') }}
+                    </button>
+                  </div>
+                </template>
+                <template v-if="previewTarget?.kind === 'page' && !previewTarget.graph.root.length && !fullscreen && !annotationMode && !experienceInspector && previewState.tone !== 'error'" #empty>
+                  <div class="studio-canvas-start studio-preview-start" data-preview-start>
+                    <svg class="studio-preview-start__sketch" viewBox="0 0 114 78" aria-hidden="true">
+                      <rect x="16" y="14" width="72" height="53" rx="7" fill="var(--wb-accent-soft)" transform="rotate(-10 52 40)" />
+                      <rect x="25" y="7" width="72" height="54" rx="7" stroke="var(--wb-separator)" fill="var(--wb-surface)" />
+                      <rect x="34" y="16" width="24" height="4" rx="2" fill="currentColor" />
+                      <rect x="34" y="26" width="53" height="11" rx="3" stroke="var(--wb-separator)" fill="var(--wb-workspace-bg)" />
+                      <path d="M39 29v5" stroke="currentColor" />
+                      <rect x="34" y="43" width="21" height="9" rx="3" fill="currentColor" opacity=".8" />
+                      <path d="m77 43 19 8-8 3-3 9Z" stroke="var(--wb-surface)" stroke-width="2" stroke-linejoin="round" fill="currentColor" />
+                    </svg>
+                    <strong>{{ localeId === 'zh-CN' ? '从这个空白页开始' : 'Start with this blank page' }}</strong>
+                    <p>{{ localeId === 'zh-CN' ? '添加输入框或按钮，也可以用模板新建项目。' : 'Add an input or a button, or create a new project from a template.' }}</p>
+                    <div class="studio-preview-start__actions flex flex-wrap justify-center gap-2">
+                      <button type="button" @click="findComponent">
+                        <Plus :size="16" aria-hidden="true" />
+                        {{ localeId === 'zh-CN' ? '添加第一个组件' : 'Add your first component' }}
+                      </button>
+                      <button type="button" @click="router.push(templatesPath())">
+                        <LayoutTemplate :size="16" aria-hidden="true" />
+                        {{ localeId === 'zh-CN' ? '从模板开始' : 'Start from a template' }}
+                      </button>
+                    </div>
+                  </div>
+                </template>
+              </PreviewWorkspace>
             </template>
             <template #runtime="scope">
               <StudioDesignRuntime
@@ -1052,7 +1127,7 @@ watch(exportPreviewMode, mode => mode && resumeCanvas())
         :mode="previewOpen ? (fullscreen ? 'fullscreen' : 'preview') : 'edit'"
         :phone="phone"
         :compact="compactComposer"
-        :breakpoint="viewport ?? 'desktop'"
+        :breakpoint="previewViewport"
         @annotate="annotateFromAssistant"
         @draft="assistantDraft = $event"
         @locate="locateAssistantTarget"

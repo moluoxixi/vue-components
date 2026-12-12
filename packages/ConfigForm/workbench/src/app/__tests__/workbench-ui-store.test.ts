@@ -161,6 +161,25 @@ describe('workbench UI store', () => {
     expect(ui.creationOrigin.value).toBeUndefined()
   })
 
+  it('fits the preview on resize until a device has been chosen explicitly', () => {
+    const ui = createWorkbenchUiStore({})
+    ui.togglePreview()
+    ui.fitPreviewViewport(390)
+    expect(ui.previewViewport.value).toBe('mobile')
+    ui.togglePreview()
+    ui.togglePreview()
+    expect(ui.previewViewport.value).toBe('mobile')
+    ui.fitPreviewViewport(806)
+    expect(ui.previewViewport.value).toBe('tablet')
+    ui.fitPreviewViewport(1360)
+    expect(ui.previewViewport.value).toBe('desktop')
+    ui.setPreviewViewport('tablet')
+    ui.fitPreviewViewport(390)
+    ui.togglePreview()
+    ui.togglePreview('desktop')
+    expect(ui.previewViewport.value).toBe('tablet')
+  })
+
   it('preserves preview while switching resource tabs', () => {
     const ui = createWorkbenchUiStore({})
     ui.togglePreview()

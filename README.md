@@ -33,7 +33,7 @@ ConfigForm runtime adapter 包不单独提供 playground，也不是 Vue `app.us
 
 ## Component Intelligence 工作台
 
-扫描 Vue 3 项目后可浏览真实组件、类型、示例、关系和诊断，使用本地文件或 SQLite 保存独立示例资产。运行 `pnpm workbench:component-intelligence --root . --project packages/components --scan` 打开本地工作台。完整用法见 [Component Intelligence 工作台文档](./packages/component-intelligence-workbench/README.md)。
+扫描 Vue 3 项目后可浏览真实组件、类型、示例、关系和诊断，使用本地文件或 SQLite 保存独立示例资产。运行 `pnpm workbench:component-intelligence --root . --project packages/components --scan` 打开本地工作台。已有索引时，点「索引状态 → 全量扫描」可以重新读取源码。完整用法见 [工作台文档](./packages/component-intelligence-workbench/README.md) 和[本地验收记录](./packages/component-intelligence-workbench/review/README.md)。
 
 ### 从图谱打开源码
 

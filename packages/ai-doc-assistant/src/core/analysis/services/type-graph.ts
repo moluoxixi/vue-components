@@ -21,7 +21,7 @@ export function createTypeGraph(checker: ts.TypeChecker, host: ProjectSystem) {
   const inProgress = new Set<string>()
   const format = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
   const unresolved = new Set<string>()
-  let limited = false
+  const limited = new Set<TypeUse>()
 
   function location(node: ts.Node): SourceRange | undefined {
     const file = node.getSourceFile()
@@ -162,6 +162,7 @@ export function createTypeGraph(checker: ts.TypeChecker, host: ProjectSystem) {
   function use(value: ts.Type | undefined, annotation?: TypeAnnotation, raw = annotation?.getText() ?? null, fallback = 'unknown'): TypeUse {
     const refs: TypeReference[] = annotation ? annotationReferences(annotation) : []
     let remaining = 250
+    let truncated = false
     function shape(type: ts.Type, depth: number, seen: Set<ts.Type>): TypeShape {
       const text = checker.typeToString(type, annotation, format)
       if (type.flags & ts.TypeFlags.Any) {
@@ -210,7 +211,7 @@ export function createTypeGraph(checker: ts.TypeChecker, host: ProjectSystem) {
       if (seen.has(type))
         return result
       if (depth >= 6 || --remaining < 0) {
-        limited ||= children.length > 0 || kind === 'object' || kind === 'function'
+        truncated ||= children.length > 0 || kind === 'object' || kind === 'function'
         return result
       }
       const next = new Set(seen).add(type)
@@ -218,7 +219,7 @@ export function createTypeGraph(checker: ts.TypeChecker, host: ProjectSystem) {
         result.members = children.map(child => shape(child, depth + 1, next))
       if (kind === 'object') {
         const properties = type.getProperties()
-        limited ||= properties.length > 40
+        truncated ||= properties.length > 40
         result.fields = properties.slice(0, 40).map(field => ({
           name: field.name,
           optional: !!(field.flags & ts.SymbolFlags.Optional),
@@ -233,11 +234,14 @@ export function createTypeGraph(checker: ts.TypeChecker, host: ProjectSystem) {
       }
       return result
     }
-    return {
+    const result: TypeUse = {
       raw,
       shape: value ? shape(value, 0, new Set()) : { kind: fallback === 'unknown' ? 'unknown' : 'other', text: fallback },
       references: uniqueReferences(refs),
     }
+    if (truncated)
+      limited.add(result)
+    return result
   }
 
   function annotated(node: TypeAnnotation) {
@@ -291,6 +295,6 @@ export function createTypeGraph(checker: ts.TypeChecker, host: ProjectSystem) {
     captureAnnotation: annotationReferences,
     definitions: () => Array.from(types.values()).sort((a, b) => byName(a.id, b.id)),
     unresolved: () => Array.from(unresolved).sort(byName),
-    limited: () => limited,
+    limited,
   }
 }

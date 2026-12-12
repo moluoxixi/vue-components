@@ -9,7 +9,12 @@ export function useChatSessions<Turn extends ChatTurn, Draft, Pending>(options: 
   const ready = ref(false)
   let loadGeneration = 0
   let writing: Promise<void> | undefined
+  let persisted = { data: '' }
   const saveErrors = new Map<string, unknown>()
+
+  function snapshot(): string {
+    return JSON.stringify({ activeId: activeId.value, sessions: options.serialize?.(sessions.value) ?? sessions.value })
+  }
 
   function create(): string {
     const record = reactive({ id: crypto.randomUUID(), created: Date.now(), turns: [], draft: options.newDraft(), pending: [] }) as Session
@@ -45,6 +50,7 @@ export function useChatSessions<Turn extends ChatTurn, Draft, Pending>(options: 
           })
         : []
       selectAvailable(state.activeId)
+      persisted = { data: snapshot() }
       ready.value = true
     }
 
@@ -92,22 +98,30 @@ export function useChatSessions<Turn extends ChatTurn, Draft, Pending>(options: 
       return Promise.resolve()
     const storage = options.storage
     const target = key
+    const baseline = persisted
     function failed(error: unknown): void {
       saveErrors.set(target, error)
       if (key === target)
         options.onStorageError?.()
     }
     try {
-      const data = JSON.stringify({ activeId: activeId.value, sessions: options.serialize?.(sessions.value) ?? sessions.value })
-      const write = () => storage.write(target, data)
+      const data = snapshot()
+      // Compare after preceding writes settle, including edits followed immediately by undo.
+      const write = () => {
+        if (data === baseline.data && !saveErrors.has(target))
+          return
+        return storage.write(target, data)
+      }
+      function saved(): void {
+        baseline.data = data
+        saveErrors.delete(target)
+      }
       const result = writing ? writing.then(write) : write()
       if (result === undefined) {
-        saveErrors.delete(target)
+        saved()
         return Promise.resolve()
       }
-      const pending = Promise.resolve(result).then(() => {
-        saveErrors.delete(target)
-      }, failed)
+      const pending = Promise.resolve(result).then(saved, failed)
       writing = pending
       void pending.then(() => {
         if (writing === pending)

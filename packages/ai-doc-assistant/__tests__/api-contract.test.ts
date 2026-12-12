@@ -1,6 +1,24 @@
 import type { ComponentContract } from '../src/core/types'
 import { describe, expect, it, vi } from 'vitest'
-import { normalizeComponentApiContract } from '../src/api-contract'
+import { documentationFeed, documentationFeedName, documentationKey, normalizeComponentApiContract } from '../src/api-contract'
+
+describe('versioned documentation delivery', () => {
+  const component = { packageName: '@fixture/components', name: 'Button', provided: true, examples: [] }
+  it('uses both the public package name and component name as the key', () => {
+    const other = { ...component, packageName: '@fixture/other' }
+    expect(documentationFeedName).toBe('component-intelligence.delivery.json')
+    expect(documentationKey(component)).not.toBe(documentationKey(other))
+    const feed = { version: 1, components: [component, other] }
+    expect(documentationFeed.parse(feed)).toEqual(feed)
+    expect(() => documentationFeed.parse({ ...feed, components: [component, component] })).toThrow('重复组件')
+  })
+
+  it('rejects unknown revisions, partial examples and leaked private fields', () => {
+    expect(documentationFeed.safeParse({ version: 2, components: [] }).success).toBe(false)
+    for (const invalid of [{ examples: [{ name: 'missing source' }] }, { projectId: 'private' }])
+      expect(documentationFeed.safeParse({ version: 1, components: [{ ...component, ...invalid }] }).success).toBe(false)
+  })
+})
 
 function createContract(): ComponentContract {
   return {

@@ -6,7 +6,7 @@ import type {
 } from '@moluoxixi/config-form-model'
 import type { HttpProjectRepository, RepositoryMethod, WorkspaceChange } from '../types'
 import { ProjectRepositoryError, WorkspaceStorageError } from '@moluoxixi/config-form-model'
-import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER } from '../constants'
+import { WORKSPACE_API_PATH, WORKSPACE_ID_HEADER, WORKSPACE_REQUEST_HEADER } from '../constants'
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
@@ -37,10 +37,18 @@ export function mapRepositoryResult(method: RepositoryMethod, result: unknown, d
     return result
   return direction === 'encode' ? bytesToBase64(result as Uint8Array) : base64ToBytes(result as string)
 }
-export async function workspaceRequest<T>(url: string, input: unknown, fetcher: typeof fetch = fetch): Promise<T> {
+export function workspaceRequestHeaders(workspaceId?: string): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    [WORKSPACE_REQUEST_HEADER]: '1',
+    ...(workspaceId ? { [WORKSPACE_ID_HEADER]: workspaceId } : {}),
+  }
+}
+
+export async function workspaceRequest<T>(url: string, input: unknown, fetcher: typeof fetch = fetch, workspaceId?: string): Promise<T> {
   const response = await fetcher(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', [WORKSPACE_REQUEST_HEADER]: '1' },
+    headers: workspaceRequestHeaders(workspaceId),
     body: JSON.stringify(input),
   })
   const body = await response.json() as { data?: T, error?: { code: string, message: string, diagnostics?: unknown[] } }
@@ -68,28 +76,58 @@ export async function openHttpProjectRepository(options: {
   const changes = new Set<(change: WorkspaceChange) => void>()
   const connection = new Set<(connected: boolean) => void>()
   const EventSourceClass = options.eventSource ?? globalThis.EventSource
-  const stream = typeof EventSourceClass === 'function' ? new EventSourceClass(`${base}${WORKSPACE_API_PATH}/events`) : undefined
+  let stream: EventSource | undefined
+  let reconnect: ReturnType<typeof setTimeout> | undefined
   let connected = true
   let closed = false
-  if (stream) {
-    stream.onopen = () => {
-      connected = true
-      connection.forEach(listener => listener(true))
+
+  function setConnected(value: boolean): void {
+    if (closed || connected === value)
+      return
+    connected = value
+    connection.forEach(listener => listener(value))
+  }
+
+  function listen(): void {
+    if (closed || typeof EventSourceClass !== 'function')
+      return
+    const events = new EventSourceClass(`${base}${WORKSPACE_API_PATH}/events?workspaceId=${encodeURIComponent(health.workspaceId)}`)
+    stream = events
+    let checking = false
+    events.onopen = () => {
+      if (stream === events)
+        setConnected(true)
     }
-    stream.onerror = () => {
-      connected = false
-      connection.forEach(listener => listener(false))
+    events.onerror = async () => {
+      if (checking || closed || stream !== events)
+        return
+      // Losing change notifications does not imply the project database went offline.
+      checking = true
+      const available = await workspaceRequest<{ workspaceId: string }>(`${base}${WORKSPACE_API_PATH}/health`, {}, fetcher)
+        .then(current => current.workspaceId === health.workspaceId, () => false)
+      checking = false
+      if (closed || events !== stream || events.readyState === EventSourceClass.OPEN)
+        return
+      setConnected(available)
+      // CONNECTING is retried by the browser. CLOSED needs a fresh subscription.
+      if (events.readyState === EventSourceClass.CLOSED) {
+        stream = undefined
+        reconnect = setTimeout(listen, 5000)
+      }
     }
-    stream.onmessage = (event) => {
+    events.onmessage = (event) => {
+      if (closed || stream !== events)
+        return
       const change = JSON.parse(event.data) as WorkspaceChange
       if (change.clientId !== clientId)
         changes.forEach(listener => listener(change))
     }
   }
+  listen()
   async function rpc<T>(method: RepositoryMethod, ...args: unknown[]): Promise<T> {
     if (closed)
       throw new Error('Workspace repository is closed.')
-    const result = await workspaceRequest<unknown>(`${base}${WORKSPACE_API_PATH}/repository`, { method, clientId, args: mapRepositoryArguments(method, args, 'encode') }, fetcher)
+    const result = await workspaceRequest<unknown>(`${base}${WORKSPACE_API_PATH}/repository`, { method, clientId, args: mapRepositoryArguments(method, args, 'encode') }, fetcher, health.workspaceId)
     return mapRepositoryResult(method, result, 'decode') as T
   }
   return {
@@ -109,6 +147,7 @@ export async function openHttpProjectRepository(options: {
     readEmbedded: input => rpc('readEmbedded', input),
     close() {
       closed = true
+      clearTimeout(reconnect)
       stream?.close()
       changes.clear()
       connection.clear()

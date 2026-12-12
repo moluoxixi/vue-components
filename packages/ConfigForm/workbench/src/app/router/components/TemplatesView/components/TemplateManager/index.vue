@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import type { DesignerLocaleOptions } from '@moluoxixi/config-form-designer'
 import type { ProjectTemplateCatalogEntry } from '../../../../../../project'
-import { ArrowRight, Copy, Download, Eye, File, Info, LibraryBig, PanelRight, PanelsTopLeft, Pencil, Plus, Search, Trash2, Upload } from '@lucide/vue'
+import type { WorkspaceStorageMode } from '../../../../../../storage'
+import { ArrowRight, Copy, Download, Eye, File, Info, LibraryBig, PanelRight, PanelsTopLeft, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from '@lucide/vue'
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import BrowseViewToggle from '../../../../../../components/BrowseViewToggle.vue'
 import { useBrowseView } from '../../../../../../components/composables/use-browse-view'
 import WorkbenchCommandHint from '../../../../../../components/WorkbenchCommandHint/index.vue'
 import { createPagePreviewDataUrl } from '../../../../../../features/pages'
+import { templateCardTitle } from '../../../../../../features/templates'
 
 const props = defineProps<{
   templates: readonly ProjectTemplateCatalogEntry[]
+  storage: { mode: WorkspaceStorageMode, connected: boolean }
   locale?: DesignerLocaleOptions
   loading: boolean
   busy: boolean
@@ -69,7 +72,7 @@ function templateDescription(entry: ProjectTemplateCatalogEntry): string {
 function cardName(entry: ProjectTemplateCatalogEntry): string {
   const name = templateName(entry)
   return entry.providerId === 'built-in'
-    ? name.replace(/^(?:Element Plus|Ant Design Vue)\s+/u, '').replace(/^[a-z]/u, letter => letter.toUpperCase())
+    ? templateCardTitle(name)
     : name
 }
 
@@ -81,16 +84,22 @@ function previewImage(entry: ProjectTemplateCatalogEntry): string {
   })
 }
 
-const filtered = computed(() => props.templates.filter((entry) => {
-  if (adapter.value !== 'all' && entry.manifest.adapter !== adapter.value)
-    return false
-  if (source.value !== 'all' && entry.providerId !== source.value)
-    return false
-  if (kind.value !== 'all' && entry.surface.kind !== kind.value)
-    return false
+const cards = computed(() => props.templates.map(entry => ({
+  entry,
+  image: previewImage(entry),
+  searchText: [templateName(entry), templateDescription(entry), ...entry.manifest.tags].join(' ').toLocaleLowerCase(),
+  blank: entry.providerId === 'built-in' && entry.surface.graph.root.length === 0,
+})).sort((a, b) => Number(a.blank) - Number(b.blank)))
+
+const filtered = computed(() => {
   const search = query.value.trim().toLocaleLowerCase()
-  return !search || `${templateName(entry)} ${templateDescription(entry)} ${entry.manifest.tags.join(' ')}`.toLocaleLowerCase().includes(search)
-}))
+  return cards.value.filter(({ entry, searchText }) => (
+    (adapter.value === 'all' || entry.manifest.adapter === adapter.value)
+    && (source.value === 'all' || entry.providerId === source.value)
+    && (kind.value === 'all' || entry.surface.kind === kind.value)
+    && (!search || searchText.includes(search))
+  ))
+})
 
 function clearFilters(): void {
   query.value = ''
@@ -105,8 +114,12 @@ function clearFilters(): void {
   <main class="template-manager management-gallery" :aria-label="locale.t('management.templates', 'Template management')">
     <div class="template-manager__content management-gallery__content">
       <header class="template-manager__heading management-gallery__header">
-        <div>
+        <div class="template-manager__title">
           <h1>{{ locale.t('library.title', 'Template library') }}</h1>
+          <span v-if="!props.loading && !props.error" class="template-manager__count" aria-live="polite">
+            <span aria-hidden="true">{{ filtered.length }}</span>
+            <span class="sr-only">{{ locale.t('template.resultCount', '{count} templates', { count: filtered.length }) }}</span>
+          </span>
         </div>
         <div class="template-manager__actions management-gallery__actions">
           <ElPopover
@@ -129,7 +142,8 @@ function clearFilters(): void {
               </ElButton>
             </template>
             <p class="template-manager__storage-copy">
-              {{ locale.t('library.storageHint', 'Personal templates are stored in this browser. Export a backup to move them; importing creates new copies without replacing existing templates.') }}
+              {{ props.storage.mode === 'database' ? locale.t('library.storageDatabase', 'Personal templates are stored in the database workspace.') : locale.t('library.storageBrowser', 'Personal templates are stored in this browser.') }}
+              {{ !props.storage.connected ? locale.t('library.storageOffline', 'Reconnect before saving or backing up.') : locale.t('library.storageHint', 'Backups here include only personal templates, and importing creates new copies without replacing existing templates. For projects and chats, use Workspace storage.') }}
             </p>
           </ElPopover>
           <WorkbenchCommandHint detached :label="locale.t('library.import', 'Import templates')" :disabled-reason="createDisabledReason">
@@ -172,12 +186,10 @@ function clearFilters(): void {
           <ElSegmented v-model="kind" :options="kinds" :aria-label="locale.t('library.kind', 'Template type')" />
           <div class="template-manager__results">
             <BrowseViewToggle v-model="browseView" :locale="props.locale" />
-            <ElButton v-if="hasFilters" text @click="clearFilters">
-              {{ locale.t('template.clearFilters', 'Clear filters') }}
+            <ElButton v-if="hasFilters" text :title="locale.t('template.clearFilters', 'Clear filters')" @click="clearFilters">
+              <RotateCcw :size="15" aria-hidden="true" />
+              <span class="template-manager__reset-label">{{ locale.t('template.clearFilters', 'Clear filters') }}</span>
             </ElButton>
-            <p class="template-manager__count" aria-live="polite">
-              {{ locale.t('template.resultCount', '{count} templates', { count: filtered.length }) }}
-            </p>
           </div>
         </div>
       </div>
@@ -193,10 +205,10 @@ function clearFilters(): void {
         {{ locale.t('template.loading', 'Loading templates') }}
       </p>
       <div v-else-if="filtered.length" class="template-manager__grid management-gallery__grid" :data-view="browseView" role="list" :aria-label="locale.t('library.title', 'Template library')">
-        <article v-for="entry in filtered" :key="entry.manifest.id" class="template-card management-gallery__card" role="listitem" :data-library-template="entry.manifest.id">
+        <article v-for="{ entry, image } in filtered" :key="entry.manifest.id" class="template-card management-gallery__card" role="listitem" :data-library-template="entry.manifest.id">
           <WorkbenchCommandHint detached anchor-class="template-card__preview-hint" :label="locale.t('library.previewFor', 'Preview {name}', { name: templateName(entry) })">
-            <button class="template-card__preview management-gallery__cover" type="button" :aria-label="locale.t('library.previewFor', 'Preview {name}', { name: templateName(entry) })" @click="emit('preview', entry)">
-              <img :src="previewImage(entry)" alt="" width="720" height="400" loading="lazy" decoding="async">
+            <button class="template-card__preview management-gallery__cover" :data-adapter="entry.manifest.adapter" :data-kind="entry.surface.kind" :data-template="entry.manifest.id" type="button" :aria-label="locale.t('library.previewFor', 'Preview {name}', { name: templateName(entry) })" @click="emit('preview', entry)">
+              <img :src="image" alt="" width="720" height="400" loading="lazy" decoding="async">
               <span class="template-card__preview-action"><Eye :size="14" aria-hidden="true" />{{ locale.t('library.preview', 'Preview') }}</span>
             </button>
           </WorkbenchCommandHint>

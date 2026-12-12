@@ -236,7 +236,19 @@ async function useTemplate(entry: ProjectTemplateCatalogEntry): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  if (disposed)
+    return
+  const route = router.currentRoute.value
+  const id = route.query.preview
+  if (typeof id !== 'string')
+    return
+  const example = templates.value.find(entry => entry.providerId === 'built-in' && entry.manifest.id === id)
+  if (example)
+    showPreview(example)
+  void router.replace({ query: { ...route.query, preview: undefined } })
+})
 onBeforeUnmount(() => {
   disposed = true
   preview.dispose()
@@ -245,7 +257,7 @@ onBeforeUnmount(() => {
 
 <template>
   <ManagementShell :palette="ui.paletteFamily.value" :theme="ui.resolvedTheme.value">
-    <TemplateManager :templates="templates" :locale="controller.localeOptions.value" :loading="loading" :busy="busy" :error="error" :notice="notice" @import="importTemplates" @export="exportTemplates" @create="creationError = ''; creationOpen = true" @edit="edit" @duplicate="duplicate" @delete="deleteTarget = $event" @preview="showPreview" @use="useTemplate" @retry="load" />
+    <TemplateManager :storage="controller.storageInfo.value" :templates="templates" :locale="controller.localeOptions.value" :loading="loading" :busy="busy" :error="error" :notice="notice" @import="importTemplates" @export="exportTemplates" @create="creationError = ''; creationOpen = true" @edit="edit" @duplicate="duplicate" @delete="deleteTarget = $event" @preview="showPreview" @use="useTemplate" @retry="load" />
     <TemplateDetailsDialog v-model="creationOpen" with-types :busy="busy" :error="creationError" :locale="controller.localeOptions.value" @confirm="create" />
     <ElDialog :model-value="Boolean(deleteTarget)" :title="controller.workbenchLocale.value.t('library.deleteTitle', 'Delete template?')" width="min(440px, calc(var(--wb-viewport-width) - 24px))" align-center append-to="#workbench-overlays" :close-on-press-escape="!busy" :show-close="!busy" @update:model-value="!busy && (deleteTarget = undefined)">
       <p>{{ controller.workbenchLocale.value.t('library.deleteHint', 'Delete {name}? Pages already created from it will keep their own copies.', { name: deleteTarget ? nameFor(deleteTarget) : '' }) }}</p>

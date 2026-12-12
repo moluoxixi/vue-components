@@ -44,11 +44,6 @@ export interface SourceStyleBackend {
   }
   themeSource: (theme: ProjectTheme) => string
   stylesSource: (theme: ProjectTheme) => string
-  rawEntrySource: (input: {
-    imports: readonly string[]
-    styleImports: readonly string[]
-    libraryUses: readonly string[]
-  }) => string
   bindingEntrySource: (styleImports: readonly string[]) => string
   layoutAttributes: (
     node: EmitStyleContext['node'],

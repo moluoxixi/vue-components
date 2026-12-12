@@ -15,14 +15,14 @@ import type {
 import type { WorkbenchRecoveryDraftSummary, WorkbenchUiStore } from '../types'
 
 async function readEmbeddedSnapshot(
-  repository: ProjectRepository,
+  session: ProjectEditorSession,
   document: ProjectDocument,
 ): Promise<ProjectEmbeddedResourceWrite[]> {
   const resources = Object.values(document.resources)
     .filter(resource => resource.kind === 'embedded')
     .sort((left, right) => left.id.localeCompare(right.id))
   return await Promise.all(resources.map(async (resource) => {
-    const bytes = await repository.readEmbedded({
+    const bytes = await session.readEmbedded({
       projectId: document.id,
       resourceId: resource.id,
       contentHash: resource.contentHash,
@@ -42,9 +42,8 @@ export function createWorkbenchPersistenceCommands(options: {
   configError: Ref<string>
   currentSurfaceId: Ref<string>
   currentProject: ComputedRef<ProjectEditorSessionSnapshot['document'] | undefined>
-  disposeProjectPersistence: () => Promise<void>
   getPersistenceSession: () => ProjectPersistenceSession | undefined
-  openProject: (id: string, surfaceId?: string) => Promise<void>
+  openProject: (id: string, surfaceId?: string, externalBase?: ProjectEditorSession) => Promise<void>
   openRecoveryDraftStore: () => Promise<ProjectRecoveryDraftStore | undefined>
   projectSession: ShallowRef<ProjectEditorSession | undefined>
   recoveryDrafts: ShallowRef<WorkbenchRecoveryDraftSummary[]>
@@ -59,7 +58,6 @@ export function createWorkbenchPersistenceCommands(options: {
     configError,
     currentSurfaceId,
     currentProject,
-    disposeProjectPersistence,
     getPersistenceSession,
     openProject,
     projectSession,
@@ -91,13 +89,16 @@ export function createWorkbenchPersistenceCommands(options: {
       }
       await refreshProjects()
       if (announce) {
-        ui.notify(result.newerEdits
-          ? workbenchLocale.value.t(
-              'workbench.savedWithNewer',
-              'Saved revision {revision}; newer edits remain unsaved',
-              { revision: result.repositoryRevision },
-            )
-          : workbenchLocale.value.t('workbench.saved', 'Saved revision {revision}', { revision: result.repositoryRevision }))
+        ui.showNotice({
+          tone: result.newerEdits ? 'info' : 'success',
+          message: result.newerEdits
+            ? workbenchLocale.value.t(
+                'workbench.savedWithNewer',
+                'Saved revision {revision}. Newer edits remain unsaved.',
+                { revision: result.repositoryRevision },
+              )
+            : workbenchLocale.value.t('workbench.saved', 'Saved revision {revision}', { revision: result.repositoryRevision }),
+        })
       }
       return !result.newerEdits
     }
@@ -125,11 +126,14 @@ export function createWorkbenchPersistenceCommands(options: {
         return
       }
       await refreshProjects()
-      ui.notify(workbenchLocale.value.t(
-        'workbench.checkpointCreated',
-        'Created checkpoint “{label}” at v{revision}',
-        { label: label.trim(), revision: result.repositoryRevision },
-      ))
+      ui.showNotice({
+        tone: 'success',
+        message: workbenchLocale.value.t(
+          'workbench.checkpointCreated',
+          'Created checkpoint “{label}” at v{revision}',
+          { label: label.trim(), revision: result.repositoryRevision },
+        ),
+      })
     }
     catch (error) {
       ui.notify(error)
@@ -167,32 +171,47 @@ export function createWorkbenchPersistenceCommands(options: {
   }
 
   async function restoreProjectVersion(revision: number): Promise<void> {
-    const projectId = currentProject.value?.id
+    const session = projectSession.value
     const activeRepository = repository.value
     const activePersistence = getPersistenceSession()
-    if (!projectId || !activeRepository || !activePersistence || busy.value)
+    if (!session || !activeRepository || !activePersistence || busy.value)
       return
+    const projectId = session.snapshot.document.id
     busy.value = true
+    ui.clearMessage()
+    ui.clearNotice()
     try {
       const flushed = await activePersistence.flush()
-      if (flushed && !flushed.success)
+      if (!flushed)
+        return
+      if (!flushed.success)
         throw new Error(flushed.error.message)
       const version = await activeRepository.getVersion(projectId, revision)
       if (!version)
         throw new Error(`Project version does not exist: ${projectId}@${revision}`)
-      const expectedRepositoryRevision = projectSession.value?.snapshot.repositoryRevision
-      if (expectedRepositoryRevision === undefined)
+      if (projectSession.value !== session)
         return
-      await disposeProjectPersistence()
-      await activeRepository.commit({
+      if (flushed.newerEdits || session.snapshot.dirty)
+        throw new Error(workbenchLocale.value.t('workbench.restorePending', 'Save the latest changes before restoring.'))
+      // Binding the restored project closes the previous session. A rejected commit must leave autosave active.
+      const result = await activeRepository.commit({
         commandId: `${projectId}:restore:${revision}:${Date.now().toString(36)}`,
         document: version.document,
-        expectedRepositoryRevision,
+        expectedRepositoryRevision: flushed.repositoryRevision,
         id: projectId,
         metadata: { source: 'restore', restoredFromRevision: revision },
       })
-      await openProject(projectId, currentSurfaceId.value)
+      await openProject(projectId, currentSurfaceId.value, session)
       await refreshProjects()
+      if (currentProject.value?.id === projectId && repositoryRevision.value === result.project.repositoryRevision) {
+        ui.showNotice({
+          tone: 'success',
+          message: workbenchLocale.value.t('workbench.versionRestored', 'Restored v{source} as v{revision}', {
+            source: revision,
+            revision: result.project.repositoryRevision,
+          }),
+        })
+      }
     }
     catch (error) {
       ui.notify(error)
@@ -238,21 +257,28 @@ export function createWorkbenchPersistenceCommands(options: {
 
   async function restoreRecoveryDraft(draftId: string): Promise<void> {
     const activeRepository = repository.value
-    const projectId = currentProject.value?.id
-    if (!activeRepository || !projectId || busy.value)
+    const session = projectSession.value
+    if (!activeRepository || !session || busy.value)
       return
+    const projectId = session.snapshot.document.id
     busy.value = true
-    const store = await openRecoveryDraftStore()
+    ui.clearMessage()
+    ui.clearNotice()
+    let store: ProjectRecoveryDraftStore | undefined
     try {
+      store = await openRecoveryDraftStore()
       const draft = await store?.get(draftId)
       const latest = await activeRepository.get(projectId)
+      if (projectSession.value !== session)
+        return
+      if (session.snapshot.dirty)
+        throw new Error(workbenchLocale.value.t('workbench.restorePending', 'Save the latest changes before restoring.'))
       if (!draft || !latest)
         throw new Error('Recovery draft is no longer available.')
       if (draft.projectId !== projectId
         || draft.baseRepositoryRevision !== latest.repositoryRevision) {
         throw new Error('Recovery draft is based on another project revision and cannot be applied automatically.')
       }
-      await disposeProjectPersistence()
       await activeRepository.commit({
         commandId: `${projectId}:recover:${draft.editVersion}:${Date.now().toString(36)}`,
         document: draft.document,
@@ -261,8 +287,8 @@ export function createWorkbenchPersistenceCommands(options: {
         id: projectId,
         metadata: { source: 'manual', label: 'Recovered draft' },
       })
+      await openProject(projectId, currentSurfaceId.value, session)
       await store?.delete(draftId)
-      await openProject(projectId, currentSurfaceId.value)
       await refreshProjects()
       recoveryDrafts.value = recoveryDrafts.value.filter(draft => draft.draftId !== draftId)
     }
@@ -287,7 +313,7 @@ export function createWorkbenchPersistenceCommands(options: {
       await openProject(projectId, surfaceId)
       if (discardedDraftId)
         await discardRecoveryDraft(discardedDraftId)
-      ui.notify(workbenchLocale.value.t('recovery.reloaded', 'Reloaded the latest saved revision'))
+      ui.showNotice({ tone: 'success', message: workbenchLocale.value.t('recovery.reloaded', 'Reloaded the latest saved revision') })
     }
     catch (error) {
       ui.notify(error)
@@ -299,29 +325,39 @@ export function createWorkbenchPersistenceCommands(options: {
 
   async function saveCurrentDraftAsProject(): Promise<void> {
     const activeRepository = repository.value
-    const document = currentProject.value
+    const session = projectSession.value
     const surfaceId = currentSurfaceId.value
-    if (!activeRepository || !document || busy.value)
+    if (!activeRepository || !session || busy.value)
       return
     busy.value = true
+    ui.clearMessage()
     try {
       await getPersistenceSession()?.handleVisibilityHidden()
       const oldDraftId = getPersistenceSession()?.draftId
-      const embeddedContents = await readEmbeddedSnapshot(activeRepository, document as ProjectDocument)
+      const { document, editVersion } = session.snapshot
+      // The editor also owns new or replaced files that never reached the repository.
+      const fork = structuredClone(document) as ProjectDocument
+      const embeddedContents = await readEmbeddedSnapshot(session, fork)
       const id = `${document.id}-recovered-${Date.now().toString(36)}`
-      const fork: ProjectDocument = structuredClone(document) as ProjectDocument
       fork.id = id
       fork.name = `${document.name} recovered`
       await activeRepository.create({ document: fork, embeddedContents })
       await refreshProjects()
+      if (session !== projectSession.value || editVersion !== session.snapshot.editVersion)
+        return
       await openProject(id, surfaceId)
-      if (oldDraftId)
+      if (currentProject.value?.id !== id)
+        return
+      if (oldDraftId && editVersion === session.snapshot.editVersion)
         await discardRecoveryDraft(oldDraftId)
-      ui.notify(workbenchLocale.value.t(
-        'recovery.savedAsProject',
-        'Saved local draft as “{name}”',
-        { name: fork.name },
-      ))
+      ui.showNotice({
+        tone: 'success',
+        message: workbenchLocale.value.t(
+          'recovery.savedAsProject',
+          'Saved local draft as “{name}”',
+          { name: fork.name },
+        ),
+      })
     }
     catch (error) {
       ui.notify(error)

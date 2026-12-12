@@ -2,10 +2,13 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 export const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior(to, _from, saved) {
+  scrollBehavior(to, from, saved) {
     // Component sections are mounted after the knowledge request resolves.
     if (to.name === 'components' && (to.hash || to.query.tab))
       return false
+    // Keep the search field in place when only the list filters change.
+    if (to.path === from.path && !to.hash && !from.hash && to.query.page === from.query.page)
+      return saved ?? false
     return saved ?? (to.hash ? { el: to.hash, top: 78 } : { top: 0 })
   },
   routes: [

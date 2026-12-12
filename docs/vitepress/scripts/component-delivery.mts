@@ -1,8 +1,8 @@
-import type { DocumentationFeed } from '../../../packages/component-intelligence-workbench/src/shared/services/documentation-feed.ts'
+import type { DocumentationFeed } from '@moluoxixi/ai-doc-assistant/api-contract'
 import { lstatSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import process from 'node:process'
-import { documentationFeed, documentationFeedLimit, documentationFeedName, documentationKey } from '../../../packages/component-intelligence-workbench/src/shared/services/documentation-feed.ts'
+import { documentationFeed, documentationFeedLimit, documentationFeedName, documentationKey } from '@moluoxixi/ai-doc-assistant/api-contract'
 import { documentedComponents } from '../.vitepress/catalog/index.ts'
 import { docsRoot } from '../.vitepress/site/utils/index.ts'
 

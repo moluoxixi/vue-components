@@ -56,7 +56,7 @@ test('chat and MCP update one live preview, undo and save at desktop and phone s
     await page.getByRole('button', { name: '撤销上一批修改', exact: true }).click()
     await expect(frame.locator('[data-field="customer"]')).toContainText('姓名')
     await page.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(page.getByText('已保存到本地项目', { exact: true })).toBeVisible()
+    await expect(page.getByText('已保存到工作区项目', { exact: true })).toBeVisible()
     const saved = await workspaceRequest<LivePreviewSession>(`${service.url}${WORKSPACE_API_PATH}/preview-session/read`, { sessionId })
     expect((await service.repository.get(saved.document.id))?.document.surfacesById.home!.graph.nodesById.customer).toMatchObject({ label: '姓名' })
     for (const width of [320, 390, 678]) {
@@ -77,6 +77,7 @@ test('chat and MCP update one live preview, undo and save at desktop and phone s
     await page.screenshot({ path: '.tmp-test-results/assistant-desktop.png' })
     await page.getByRole('link', { name: '继续设计', exact: true }).click()
     await expect(page).toHaveURL(/\/design$/)
+    await page.getByRole('button', { name: /^(?:设计|编辑|Design)$/ }).click()
     await expect(page.frameLocator('iframe[data-design-runtime-variant="canvas"]').locator('[data-field="customer"]')).toContainText('姓名')
     expect(errors).toEqual([])
   }

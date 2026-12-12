@@ -11,6 +11,7 @@ import { computed, useTemplateRef } from 'vue'
 import { ConfigTable } from '#components/ConfigTable'
 import { usePopoverTableSelectBase } from '../../composables'
 
+/** 将 ConfigTable 放入弹层，处理行选择、键盘导航和触底通知。 */
 defineOptions({
   name: 'PopoverTableSelectBase',
 })
@@ -32,7 +33,9 @@ const props = withDefaults(defineProps<PopoverTableSelectBaseProps>(), {
 
 const emit = defineEmits<PopoverTableSelectBaseEmits>()
 const slots = defineSlots<PopoverTableSelectSlots>()
+/** 弹层的显示状态，打开和关闭时同步更新。 */
 const popoverVisible = defineModel<boolean>({ default: false })
+/** 当前高亮行的索引，移动选择时同步更新。 */
 const currentRowIndex = defineModel<number>('currentRowIndex', { default: 0 })
 
 const popoverRef = useTemplateRef<HTMLElement>('popoverRef')

@@ -22,7 +22,9 @@ const editor = useTemplateRef<InstanceType<typeof ChatAnnotationEditor>>('editor
     trigger="click"
     :placement="props.above ? 'top-start' : 'bottom-start'"
     :width="326"
-    :popper-style="{ maxWidth: 'calc(100vw - 24px)', padding: '8px' }"
+    :show-arrow="false"
+    :popper-options="{ modifiers: [{ name: 'preventOverflow', options: { padding: 12 } }] }"
+    :popper-style="{ maxWidth: 'calc(100vw - 24px)', padding: '0', border: '0', boxShadow: 'none', background: 'transparent' }"
     append-to="#workbench-overlays"
     transition="none"
     @after-enter="editor?.focus()"
@@ -47,7 +49,8 @@ const editor = useTemplateRef<InstanceType<typeof ChatAnnotationEditor>>('editor
   --chat-text: var(--wb-text-strong);
   --chat-muted: var(--wb-muted);
   --chat-line: var(--wb-separator);
-  --chat-accent: var(--wb-accent-text);
+  --chat-accent: var(--wb-text-strong);
+  --chat-accent-ink: var(--wb-surface);
   --chat-inset: var(--wb-control-bg);
 }
 </style>

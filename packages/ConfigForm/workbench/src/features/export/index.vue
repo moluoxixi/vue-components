@@ -12,6 +12,7 @@ import {
   Download,
   FileJson2,
   FolderTree,
+  Info,
   Layers,
   LockKeyhole,
   RefreshCw,
@@ -49,6 +50,10 @@ const hasBindingMode = computed(() => props.currentCompilation?.key.registryAdap
 const deliveryPurpose = computed(() => props.mode === 'config'
   ? locale.value.t('export.bindingPurpose', 'For an existing Vue project using ConfigForm: start with the page config and its Vue component; the bindings export is not a standalone app.')
   : locale.value.t('export.sourcePurpose', 'Standalone Vue source: install dependencies, run the project, or integrate its components into your app. No ConfigForm runtime is required.'))
+const deliverySummary = computed(() => props.mode === 'config'
+  ? locale.value.t('export.useBindings', 'Add the bindings to an existing Vue app.')
+  : locale.value.t('export.runVue', 'Run the Vue app using the included README.'))
+const dataBoundary = computed(() => locale.value.t('export.dataBoundary', 'No submission API is connected. Success messages do not save entries.'))
 const designBoundary = computed(() => locale.value.t('export.designBoundary', 'Keep the design JSON to continue editing here. Source edits cannot be imported back or merged automatically on the next export.'))
 const rawSelectedPath = ref('')
 const bindingSelectedPath = ref('')
@@ -483,7 +488,13 @@ async function downloadBundle(scope: 'project' | 'surface' = 'project'): Promise
       </div>
       <div class="source-workspace__guidance">
         <div class="source-workspace__guide-copy">
-          <p>{{ locale.locale === 'zh-CN' ? '下载独立 Vue 项目，运行方式见压缩包中的 README。' : 'Download the standalone Vue project. Follow the README to run it.' }}</p>
+          <p class="source-workspace__delivery">
+            {{ deliverySummary }} {{ locale.t('export.keepJson', 'Keep the design JSON to edit here later.') }}
+          </p>
+          <p data-export-data-boundary>
+            <Info :size="14" aria-hidden="true" />
+            <span>{{ dataBoundary }}</span>
+          </p>
         </div>
         <ElPopover trigger="click" :width="280" append-to="#workbench-overlays" :title="locale.t('export.guide', 'Handoff guide')">
           <template #reference>
@@ -499,6 +510,7 @@ async function downloadBundle(scope: 'project' | 'surface' = 'project'): Promise
             </ElButton>
           </template>
           <p>{{ deliveryPurpose }}</p>
+          <p>{{ dataBoundary }}</p>
           <p>{{ designBoundary }}</p>
         </ElPopover>
         <ControlHint :reason="designUnavailableReason">

@@ -6,14 +6,22 @@
   border-radius: 0;
 }
 
-.embedded-designer[data-workspace-mode='medium'] .mx-config-form-designer__workspace-panel.is-palette {
-  width: var(--designer-palette-width, 276px);
-  max-width: calc(100% - 17.5rem);
-}
+/* The drawers are mutually exclusive. Leave the canvas its own measured area
+   so fit-to-width and pointer coordinates agree while a panel is resized. */
+@media (width >= 768px) {
+  .embedded-designer[data-overlay-panels='true'][data-palette-open='true'] .mx-config-form-designer__workspace-panel.is-canvas {
+    width: calc(100% - var(--designer-palette-width, 276px));
+    justify-self: end;
+  }
 
-.workbench-app[data-theme] .embedded-designer .mx-config-form-designer__canvas-sheet {
-  border-color: var(--wb-canvas-frame);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 4%);
+  .embedded-designer[data-overlay-panels='true'][data-properties-open='true'] .mx-config-form-designer__workspace-panel.is-canvas {
+    width: calc(100% - var(--designer-inspector-width, 324px));
+    justify-self: start;
+  }
+
+  .workbench-app .embedded-designer[data-overlay-panels='true'][data-workspace-mode] .mx-config-form-designer__workspace-panel:is(.is-palette, .is-properties):not([hidden]) {
+    box-shadow: none;
+  }
 }
 
 .workbench-app[data-theme] .embedded-designer.mx-config-form-designer {

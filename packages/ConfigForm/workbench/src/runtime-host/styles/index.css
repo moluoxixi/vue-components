@@ -49,7 +49,7 @@ html[data-runtime-annotating] {
 html[data-runtime-annotating] .runtime-host-root :is(button, input, textarea, select, a) { cursor: inherit; }
 
 .runtime-host-annotation-layer {
-  --annotation-color: #18685c;
+  --annotation-color: #3557da;
   position: fixed;
   z-index: 3000;
   inset: 0;
@@ -61,7 +61,7 @@ html[data-runtime-annotating] .runtime-host-root :is(button, input, textarea, se
   box-sizing: border-box;
   border: 2px solid var(--annotation-color);
   border-radius: 4px;
-  background: rgb(24 104 92 / 8%);
+  background: color-mix(in srgb, var(--annotation-color) 8%, transparent);
 }
 
 .runtime-host-annotation-outline.is-region { border-style: dashed; }
@@ -77,13 +77,13 @@ html[data-runtime-annotating] .runtime-host-root :is(button, input, textarea, se
   border-radius: 9px 9px 9px 3px;
   background: var(--annotation-color);
   color: #fff;
-  box-shadow: 0 2px 6px rgb(8 33 31 / 24%);
+  box-shadow: 0 2px 6px rgb(20 38 84 / 22%);
   font: 700 12px / 1 ui-sans-serif, system-ui, sans-serif;
   cursor: pointer;
   pointer-events: auto;
 }
 
-.runtime-host-annotation-pin:is(:hover, :focus-visible) { background: #0d5148; }
+.runtime-host-annotation-pin:is(:hover, :focus-visible) { background: #2444bd; }
 .runtime-host-annotation-pin:focus-visible { outline: 2px solid var(--annotation-color); outline-offset: 2px; }
 @media (pointer: coarse) {
   .runtime-host-annotation-pin::before { position: absolute; inset: -7px; content: ''; }

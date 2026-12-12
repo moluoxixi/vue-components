@@ -151,7 +151,7 @@ function htmlSource(title: string, faviconHref?: string): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${escapeHtml(title)}</title>
-${faviconHref ? `    <link rel="icon" href="${escapeHtml(faviconHref)}">\n` : ''}
+    <link rel="icon" href="${faviconHref ? escapeHtml(faviconHref) : 'data:,'}">
   </head>
   <body>
     <div id="app"></div>
@@ -1641,38 +1641,31 @@ function rawSurfaceSource(surface: SourceSurface, context: EmitContext): string 
   })
   Object.assign(values, settledValues)`
       : 'Object.assign(values, structuredClone(patch))'
-  const interactionScript = `
-
-${hasNavigation ? (needsNavigationBridge ? 'const navigation = useDemoNavigation()\n' : 'const router = useRouter()\n') : ''}
-${hasNotices ? 'const notice = ref(\'\')\n' : ''}
-
-${
-  needsFieldSetter
-    ? `function setDemoFields(patch: Readonly<Record<string, unknown>>, changedNodeIds: readonly string[] = []): void {
+  const interactionScript = [
+    hasNavigation ? (needsNavigationBridge ? 'const navigation = useDemoNavigation()' : 'const router = useRouter()') : '',
+    hasNotices ? 'const notice = ref(\'\')' : '',
+    needsFieldSetter
+      ? `function setDemoFields(patch: Readonly<Record<string, unknown>>, changedNodeIds: readonly string[] = []): void {
   ${setDemoFieldsBody}
 }`
-    : ''
-}
-
-${interactionHandlersSource(
-  surface,
-  context,
-  'values',
-  stateRules.length > 0 ? 'reactionProjection.value.states' : '{}',
-  'navigation',
-  needsValidation ? 'validation' : undefined,
-  !needsNavigationBridge,
-)}`
+      : '',
+    interactionHandlersSource(
+      surface,
+      context,
+      'values',
+      stateRules.length > 0 ? 'reactionProjection.value.states' : '{}',
+      'navigation',
+      needsValidation ? 'validation' : undefined,
+      !needsNavigationBridge,
+    ),
+  ]
   const projectionScript
     = stateRules.length > 0
-      ? `
-const reactionProjection = computed(() => ${stateProjectionFunctionName(surface, context)}(values, ${parameterSource}))`
+      ? `const reactionProjection = computed(() => ${stateProjectionFunctionName(surface, context)}(values, ${parameterSource}))`
       : ''
   const scopeUtilities = surface.valueScopes.length === 0
     ? ''
-    : `
-
-function demoObject(value: unknown, nodeId: string): Record<string, unknown> {
+    : `function demoObject(value: unknown, nodeId: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error(\`Value scope \${nodeId} must contain an object.\`)
   return value as Record<string, unknown>
@@ -1684,35 +1677,29 @@ function demoArray(value: unknown, nodeId: string): Record<string, unknown>[] {
   return value as Record<string, unknown>[]
 }`
   const validationRuntime = needsValidation
-    ? `\n\nconst { validationErrors, validateFields${interactions.some(item => item.binding.validate) ? ', validation' : ''} } = useFormValidation(values${stateRules.length > 0 ? ', () => reactionProjection.value.states' : ''})`
+    ? `const { validationErrors, validateFields${interactions.some(item => item.binding.validate) ? ', validation' : ''} } = useFormValidation(values${stateRules.length > 0 ? ', () => reactionProjection.value.states' : ''})`
     : ''
   const parametersScript = needsParameters
-    ? `
-const props = defineProps<{ demoParameters?: Readonly<Record<string, unknown>> }>()
+    ? `const props = defineProps<{ demoParameters?: Readonly<Record<string, unknown>> }>()
 const parameters = computed<Record<string, unknown>>(() => ({
   ...${sourceJson(surfaceParameterDefaults(surface))},
   ...(props.demoParameters ?? {}),
-}))
-`
+}))`
     : ''
   const modelFields = fields.filter(node => fieldScopeChain(surface, node.id).length === 0)
     .sort((left, right) => left.field.localeCompare(right.field))
   const needsRecordValues = needsValueUpdate || needsFieldSetter || needsValidation || usesExpressions || surface.valueScopes.length > 0
   const modelType = fields.length > 0
-    ? `
-interface FormValues${needsRecordValues ? ' extends Record<string, unknown>' : ''} {
+    ? `interface FormValues${needsRecordValues ? ' extends Record<string, unknown>' : ''} {
 ${modelFields.map(node => `  ${/^[a-z_$][\w$]*$/iu.test(node.field) ? node.field : sourceString(node.field)}${node.defaultValue === undefined ? '?' : ''}: ${fieldModelType(node, componentForNode(node, context.components)) ?? 'unknown'}`).join('\n')}
-}
-`
+}`
     : ''
   const valuesScript
     = fields.length > 0
       ? `const values = reactive<FormValues>(${sourceJson(initialValues)})`
       : usesExpressions ? 'const values: Record<string, unknown> = {}' : ''
   const updateScript = needsValueUpdate
-    ? `
-
-function updateValue(targetValues: Record<string, unknown>, field: string, nodeId: string, payload: unknown): void {
+    ? `function updateValue(targetValues: Record<string, unknown>, field: string, nodeId: string, payload: unknown): void {
   const target = payload && typeof payload === 'object' && 'target' in payload
     ? (payload as { target?: { checked?: unknown, value?: unknown, valueAsNumber?: number, type?: unknown } }).target
     : undefined
@@ -1727,9 +1714,17 @@ function updateValue(targetValues: Record<string, unknown>, field: string, nodeI
     : 'targetValues[field] = value'}
 }`
     : ''
-  const script = `${imports.join('\n')}
-${modelType}${parametersScript}
-${valuesScript}${projectionScript}${scopeUtilities}${validationRuntime}${updateScript}${interactionScript}`.trim()
+  const script = [
+    imports.join('\n'),
+    modelType,
+    parametersScript,
+    valuesScript,
+    projectionScript,
+    scopeUtilities,
+    validationRuntime,
+    updateScript,
+    ...interactionScript,
+  ].filter(Boolean).join('\n\n')
   const body = surface.rootIds.flatMap(nodeId => renderRawNode(surface, nodeId, context, 3))
   const rootTag = surfaceRootTag(surface)
   const isCanvasPage = context.compilation.ir.identity.registryAdapter === 'studio'
@@ -2707,28 +2702,67 @@ ${renderedOverlays}
 `
 }
 
+// The two built-in libraries export components under different names. Keep
+// their template prefixes to avoid collisions in projects using both.
+function libraryComponents(resolution: SourceComponentResolution): Map<string, string> | undefined {
+  const { library, options, tag } = resolution
+  if (!library || resolution.render !== 'component')
+    return undefined
+  const tags = [tag]
+  if (options?.mode === 'children' && options.optionTag && options.optionTag !== 'option')
+    tags.push(options.optionTag)
+  if (library.packageName === 'element-plus' && library.plugin === 'ElementPlus' && tags.every(name => /^el-[a-z][a-z0-9-]*$/u.test(name)))
+    return new Map(tags.map(name => [pascalIdentifier(name, ''), pascalIdentifier(name, '')]))
+  if (library.packageName === 'ant-design-vue' && library.plugin === 'Antd' && tags.every(name => /^a-[a-z][a-z0-9-]*$/u.test(name)))
+    return new Map(tags.map(name => [pascalIdentifier(name, ''), pascalIdentifier(name.slice(2), '')]))
+  return undefined
+}
+
 function rawMainSource(components: ReadonlyMap<string, SourceComponentResolution>, style: SourceStyleBackend): string {
-  const libraries = new Map<string, NonNullable<SourceComponentResolution['library']>>()
+  const libraries = new Map<string, { plugin?: string, components: Map<string, string> }>()
   const styles = new Set<string>()
   for (const resolution of components.values()) {
     resolution.styleImports.forEach(style => styles.add(style))
-    if (resolution.library) {
-      libraries.set(resolution.library.packageName, resolution.library)
-      if (resolution.library.stylesheet)
-        styles.add(resolution.library.stylesheet)
-    }
+    const { library } = resolution
+    if (!library)
+      continue
+    if (library.stylesheet)
+      styles.add(library.stylesheet)
+    const entry = libraries.get(library.packageName) ?? { components: new Map<string, string>() }
+    const names = libraryComponents(resolution)
+    if (names)
+      names.forEach((exported, name) => entry.components.set(name, exported))
+    else
+      entry.plugin = library.plugin
+    libraries.set(library.packageName, entry)
   }
-  const orderedLibraries = [...libraries.values()].sort((left, right) => left.packageName.localeCompare(right.packageName),
-  )
-  const imports = orderedLibraries.map(
-    library => `import ${library.plugin} from ${sourceString(library.packageName)}`,
-  )
-  const styleImports = [...styles].sort().map(style => `import ${sourceString(style)}`)
-  return style.rawEntrySource({
-    imports,
-    styleImports,
-    libraryUses: ['router', ...orderedLibraries.map(library => library.plugin)],
-  })
+  const imports: string[] = []
+  const registrations = ['.use(router)']
+  for (const [packageName, library] of [...libraries].sort(([a], [b]) => a.localeCompare(b))) {
+    if (library.plugin) {
+      imports.push(`import ${library.plugin} from ${sourceString(packageName)}`)
+      registrations.push(`.use(${library.plugin})`)
+      continue
+    }
+    const names = [...library.components].sort(([a], [b]) => a.localeCompare(b))
+    const bindings = names.map(([local, exported]) => local === exported ? local : `${exported} as ${local}`)
+    imports.push(`import { ${bindings.join(', ')} } from ${sourceString(packageName)}`)
+    for (const [local] of names)
+      registrations.push(`.component(${sourceString(local)}, ${local})`)
+  }
+  return [
+    'import { createApp } from \'vue\'',
+    'import App from \'./App.vue\'',
+    'import { router } from \'./router\'',
+    ...imports,
+    ...[...styles].sort().map(style => `import ${sourceString(style)}`),
+    `import './${style.rawStyleFile.slice('src/'.length)}'`,
+    '',
+    'createApp(App)',
+    ...registrations.map(registration => `  ${registration}`),
+    '  .mount(\'#app\')',
+    '',
+  ].join('\n')
 }
 
 function sourceSurfaces(context: EmitContext): SourceSurface[] {

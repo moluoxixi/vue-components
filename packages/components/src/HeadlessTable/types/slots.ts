@@ -51,6 +51,8 @@ export type HeadlessTableHeaderComponent<TRow extends HeadlessTableRow = Headles
 export type HeadlessTableEmptyComponent = Component<Record<string, never>>
 
 export type HeadlessTableSlots<TRow extends HeadlessTableRow = HeadlessTableRow> = {
+  /** 获取当前表格状态以及 Cell、Header、Empty 渲染组件，自行组织表格结构。 */
   default?: (scope: HeadlessTableDefaultScope<TRow>) => any
+  /** 在表格没有数据时自定义空状态。 */
   empty?: (scope: HeadlessTableEmptyScope<TRow>) => any
 } & Record<string, ((scope: any) => any) | undefined>

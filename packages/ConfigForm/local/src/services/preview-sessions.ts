@@ -43,9 +43,9 @@ export function createPreviewSessions(repository: ProjectRepository, publish: (c
       || (input.surfaceId !== undefined && typeof input.surfaceId !== 'string')) {
       throw new PreviewSessionError('PREVIEW_INPUT_INVALID', '请提供有效的项目、页面和 1–100 字的名称。')
     }
+    const project = input.projectId ? await repository.get(input.projectId) : undefined
     if (sessions.size >= 32)
       throw new PreviewSessionError('PREVIEW_LIMIT', '最多同时打开 32 个预览会话，请先结束不用的会话。')
-    const project = input.projectId ? await repository.get(input.projectId) : undefined
     if (input.projectId && !project)
       throw new PreviewSessionError('PREVIEW_PROJECT_MISSING', '项目不存在。', 404)
     if (project && input.expectedRepositoryRevision !== project.repositoryRevision)

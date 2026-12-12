@@ -35,6 +35,8 @@ export interface WorkspaceArchiveCounts {
 export interface WorkspaceImportOptions {
   expectedTarget: string
   replaceConflicts?: boolean
+  /** Restore only the groups affected by a transfer, checking both ends of the transaction. */
+  rollback?: { addedGroups: string[], previousChecksum: string }
 }
 
 export type WorkspaceArchiveResult = Pick<WorkspaceArchive, 'checksum'> & { counts: WorkspaceArchiveCounts }
@@ -51,8 +53,13 @@ export interface WorkspaceRecordPage<T = unknown> {
   next?: string
 }
 
+export interface WorkspaceRecordWrite extends WorkspaceRecord {
+  /** Compare inside the write transaction. A null revision expects an absent or unversioned record. */
+  expectedRevision?: string | null
+}
+
 export interface WorkspaceRecords {
   get: <T = unknown>(bucket: WorkspaceBucket, key: string) => Promise<T | null>
   list: <T = unknown>(bucket: WorkspaceBucket, query?: { after?: string, limit?: number }) => Promise<WorkspaceRecordPage<T>>
-  write: (bucket: WorkspaceBucket, records: readonly WorkspaceRecord[]) => Promise<void>
+  write: (bucket: WorkspaceBucket, records: readonly WorkspaceRecordWrite[]) => Promise<void>
 }

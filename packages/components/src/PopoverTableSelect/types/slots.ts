@@ -28,7 +28,10 @@ export interface PopoverTableSelectSlotScope {
  * PopoverTableSelect 支持 default 插槽和按列声明的动态表头/单元格插槽。
  */
 export interface PopoverTableSelectSlots {
+  /** 在弹层内的表格上方添加筛选栏或提示。 */
   default?: () => any
+  /** 在弹层底部的分页区域之后插入自定义内容。 */
   footer?: () => any
+  /** 按列配置中的插槽名自定义单元格或表头。表头插槽只接收列信息。 */
   [name: string]: ((params: PopoverTableSelectSlotScope) => any) | undefined
 }

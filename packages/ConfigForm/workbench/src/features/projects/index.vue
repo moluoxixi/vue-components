@@ -4,6 +4,7 @@ import type { DropdownInstance, UploadFile } from 'element-plus'
 import type { ObjectDirective } from 'vue'
 import type { ProjectImageInput, ProjectManagerEmits, ProjectManagerProps } from './types'
 import {
+  ArrowUpRight,
   Code2,
   Copy,
   Database,
@@ -12,11 +13,8 @@ import {
   FolderOpen,
   Image,
   Layers3,
-  LibraryBig,
   LoaderCircle,
-  MessageSquare,
   MoreHorizontal,
-  PanelTop,
   Pencil,
   Plus,
   Search,
@@ -26,9 +24,9 @@ import {
 import { createDesignerLocale } from '@moluoxixi/config-form-designer'
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, useTemplateRef, watch } from 'vue'
 import ControlHint from '../../components/ControlHint.vue'
-import WorkbenchCommandHint from '../../components/WorkbenchCommandHint/index.vue'
 import { useWorkspacePreference } from '../../storage'
 import { createPagePreviewDataUrl } from '../pages'
+import { ProjectStartArt } from './components'
 
 const props = defineProps<ProjectManagerProps>()
 const emit = defineEmits<ProjectManagerEmits>()
@@ -45,6 +43,26 @@ const recentProjectIds = useWorkspacePreference<string[]>(recentStorageKey, (dat
     return []
   }
 })
+const shortcuts = computed(() => [
+  {
+    kind: 'form',
+    title: locale.value.t('projects.quickForm', 'Create a form'),
+    hint: locale.value.t('projects.formShortcut', 'Start with form fields'),
+    open: () => emit('quickCreate'),
+  },
+  {
+    kind: 'library',
+    title: locale.value.t('projects.fromTemplate', 'From template'),
+    hint: locale.value.t('projects.libraryShortcut', 'Preview a working example'),
+    open: () => emit('browseTemplates'),
+  },
+  {
+    kind: 'assistant',
+    title: locale.value.t('projects.aiCreate', 'AI form'),
+    hint: locale.value.t('projects.aiShortcut', 'Describe what you need'),
+    open: () => emit('assistant'),
+  },
+] as const)
 const scopes = computed(() => [
   { value: 'all', label: locale.value.t('projects.all', 'All projects') },
   { value: 'recent', label: locale.value.t('projects.recent', 'Recently opened') },
@@ -139,7 +157,7 @@ async function syncProjectImages(projects: readonly ProjectSummary[]): Promise<v
     if (!image) {
       const home = await props.readProjectHome?.(project.id).catch(() => undefined)
       if (home && projectImageKeys.value[project.id] === key)
-        projectImageSources.value[project.id] = createPagePreviewDataUrl(home, { emptyLabel: locale.value.t('pageManager.blankPreview', 'Blank page') })
+        projectImageSources.value[project.id] = createPagePreviewDataUrl(home, { subtitle: '', emptyLabel: locale.value.t('pageManager.blankPreview', 'Blank page') })
       return
     }
     if (image.kind === 'url') {
@@ -310,32 +328,11 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
   <main class="project-manager management-gallery" :data-theme="props.ui.resolvedTheme.value" :data-palette="props.ui.paletteFamily.value">
     <div class="management-gallery__content">
       <header class="project-manager__topbar management-gallery__header">
-        <h1>{{ locale.t('projects.title', 'Projects') }}</h1>
+        <h1>{{ locale.t('projects.workspace', 'My projects') }}</h1>
         <div class="project-manager__commands management-gallery__actions">
-          <WorkbenchCommandHint detached :label="locale.t('projects.aiCreate', 'AI form')">
-            <ElButton native-type="button" :aria-label="locale.t('projects.aiCreate', 'AI form')" @click="emit('assistant')">
-              <MessageSquare :size="16" aria-hidden="true" />
-            </ElButton>
-          </WorkbenchCommandHint>
-          <WorkbenchCommandHint detached :label="locale.t('projects.import', 'Import JSON')">
-            <ElButton
-              native-type="button"
-              class="project-manager__import"
-              data-create-trigger="project-manager-import"
-              :aria-label="locale.t('projects.import', 'Import JSON')"
-              @click="emit('create', 'json')"
-            >
-              <FileJson2 :size="16" aria-hidden="true" />
-            </ElButton>
-          </WorkbenchCommandHint>
-          <WorkbenchCommandHint detached :label="locale.t('projects.quickForm', 'Create a form')">
-            <ElButton native-type="button" data-quick-form-create :aria-label="locale.t('projects.quickForm', 'Create a form')" @click="emit('quickCreate')">
-              <PanelTop :size="16" aria-hidden="true" />
-            </ElButton>
-          </WorkbenchCommandHint>
-          <ElButton native-type="button" :aria-label="locale.t('projects.fromTemplate', 'From template')" @click="emit('browseTemplates')">
-            <LibraryBig :size="16" aria-hidden="true" />
-            <span class="project-manager__template-label">{{ locale.t('projects.fromTemplate', 'From template') }}</span>
+          <ElButton native-type="button" class="project-manager__import" data-create-trigger="project-manager-import" @click="emit('create', 'json')">
+            <FileJson2 :size="16" aria-hidden="true" />
+            {{ locale.t('projects.import', 'Import JSON') }}
           </ElButton>
           <ElButton native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
             <Plus :size="16" aria-hidden="true" />
@@ -344,6 +341,23 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
         </div>
       </header>
 
+      <div class="project-shortcuts">
+        <button
+          v-for="shortcut in shortcuts"
+          :key="shortcut.kind"
+          type="button"
+          :data-start="shortcut.kind"
+          :data-quick-form-create="shortcut.kind === 'form' ? '' : undefined"
+          :aria-label="shortcut.title"
+          @click="shortcut.open"
+        >
+          <span>
+            <strong>{{ shortcut.title }} <ArrowUpRight :size="15" aria-hidden="true" /></strong>
+            <small>{{ shortcut.hint }}</small>
+          </span>
+          <ProjectStartArt :kind="shortcut.kind" />
+        </button>
+      </div>
       <section class="project-manager__content" :aria-label="locale.t('projects.title', 'Projects')">
         <div v-if="props.controller.projects.value.length" class="project-manager__list-heading">
           <ElSegmented v-model="scope" class="project-manager__scope" :options="scopes" :aria-label="locale.t('projects.views', 'Project view')" />
@@ -353,7 +367,7 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
             </template>
           </ElInput>
           <ElSelect v-model="sort" class="project-manager__sort" :aria-label="locale.t('projects.sort', 'Sort projects')" append-to="#workbench-overlays">
-            <ElOption value="updated" :label="scope === 'recent' ? locale.t('projects.sortOpened', 'Last opened') : locale.t('projects.sortUpdated', 'Recently updated')" />
+            <ElOption value="updated" :label="scope === 'recent' ? locale.t('projects.sortOpened', 'Last opened') : locale.t('projects.sortUpdated', 'Last updated')" />
             <ElOption value="name" :label="locale.t('projects.sortName', 'Project name')" />
           </ElSelect>
           <p v-if="props.controller.initialized.value" class="sr-only" role="status">
@@ -369,19 +383,19 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
             <ControlHint class="project-card__open" :reason="busyReason">
               <button type="button" class="project-row__main project-card__main" :aria-label="project.name" :aria-busy="openingId === project.id" :disabled="!!busyReason" data-project-open @click="openProject(project)">
                 <span class="project-card__identity">
-                  <span v-project-cover="project.id" class="project-card__preview management-gallery__cover" :data-custom-cover="Boolean(project.projectImage)" aria-hidden="true">
+                  <span v-project-cover="project.id" class="project-card__preview management-gallery__cover" :data-adapter="project.registryLock.adapter" :data-custom-cover="Boolean(project.projectImage)" aria-hidden="true">
                     <img v-if="projectImageSource(project)" :src="projectImageSource(project)" alt="" loading="lazy" decoding="async">
                     <FolderOpen v-else :size="30" />
                   </span>
                   <span class="project-card__heading">
                     <strong :title="project.name">{{ project.name }}</strong>
-                    <small class="project-card__adapter">{{ adapterLabel(project.registryLock.adapter) }}</small>
                   </span>
                 </span>
                 <span class="project-row__counts project-card__counts">
-                  <span><Layers3 :size="14" aria-hidden="true" /><b>{{ project.surfaceCount }}</b> {{ locale.t('projects.surfaces', 'pages') }}</span>
-                  <span v-if="project.datasetCount"><Database :size="14" aria-hidden="true" /><b>{{ project.datasetCount }}</b> {{ locale.t('projects.datasets', 'datasets') }}</span>
-                  <span v-if="project.resourceCount"><Image :size="14" aria-hidden="true" /><b>{{ project.resourceCount }}</b> {{ locale.t('projects.resources', 'resources') }}</span>
+                  <span><Layers3 :size="14" aria-hidden="true" /><b>{{ project.surfaceCount }}</b> {{ project.surfaceCount === 1 ? locale.t('projects.singlePage', 'page') : locale.t('projects.surfaces', 'pages') }}</span>
+                  <span v-if="project.datasetCount"><Database :size="14" aria-hidden="true" /><b>{{ project.datasetCount }}</b> {{ project.datasetCount === 1 ? locale.t('projects.singleDataset', 'dataset') : locale.t('projects.datasets', 'datasets') }}</span>
+                  <span v-if="project.resourceCount"><Image :size="14" aria-hidden="true" /><b>{{ project.resourceCount }}</b> {{ project.resourceCount === 1 ? locale.t('projects.singleResource', 'resource') : locale.t('projects.resources', 'resources') }}</span>
+                  <small class="project-card__adapter">{{ adapterLabel(project.registryLock.adapter) }}</small>
                 </span>
                 <span v-if="openingId === project.id" class="project-card__open-state" role="status">
                   <LoaderCircle :size="15" class="is-loading" aria-hidden="true" />
@@ -446,7 +460,7 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
             </footer>
           </article>
         </div>
-        <div v-else class="project-manager__empty">
+        <div v-else-if="props.controller.projects.value.length || !$slots.starters" class="project-manager__empty">
           <div class="project-manager__empty-icon">
             <Search v-if="hasQuery" :size="26" aria-hidden="true" /><FolderOpen v-else :size="26" aria-hidden="true" />
           </div>
@@ -462,6 +476,7 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
           </ElButton>
         </div>
       </section>
+      <slot v-if="props.controller.initialized.value && !hasQuery && scope === 'all' && props.controller.projects.value.length < 4" name="starters" />
     </div>
 
     <ElDialog v-model="renameOpen" width="min(420px, calc(var(--wb-viewport-width) - 32px))" append-to="#workbench-overlays" :title="locale.t('projects.renameTitle', 'Rename project')" @opened="renameInput?.focus?.()">

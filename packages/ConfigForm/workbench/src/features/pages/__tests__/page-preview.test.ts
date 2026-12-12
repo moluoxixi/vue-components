@@ -24,6 +24,27 @@ describe('page preview', () => {
     expect(svg.querySelector('rect[width="38"]')?.getAttribute('fill')).toBe('#409eff')
   })
 
+  it('keeps required marks and top labels above their preview controls', () => {
+    const surface = structuredClone(createProjectDocumentFixture().surfacesById.home!)
+    surface.graph.form.labelPosition = 'top'
+    const first = surface.graph.nodesById[surface.graph.root[0]!.nodeId]!
+    if (first.kind !== 'field')
+      throw new Error('Fixture needs a field')
+    first.label = 'Department'
+    first.required = true
+    const svg = previewSvg(surface)
+    const labels = [...svg.querySelectorAll('text')]
+    const label = labels.find(item => item.querySelector('title')?.textContent === first.label)!
+    const mark = labels.find(item => item.querySelector('title')?.textContent === '*')!
+    const input = svg.querySelector('rect[height="30"]')!
+
+    expect(mark.lastChild?.textContent).toBe('*')
+    expect(label.lastChild?.textContent).toBe('Department')
+    expect(label.getAttribute('x')).toBe(input.getAttribute('x'))
+    expect(Number(label.getAttribute('y'))).toBeLessThan(Number(input.getAttribute('y')))
+    expect(svg.querySelector('rect[width="38"]')).not.toBeNull()
+  })
+
   it('escapes imported names and labels as text and keeps long labels within their controls', () => {
     const surface = structuredClone(createProjectDocumentFixture().surfacesById.home!)
     surface.name = '<script>alert("name")</script>'

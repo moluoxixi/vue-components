@@ -49,7 +49,8 @@ const catalogDrawerTrigger = useTemplateRef<{ $el?: HTMLButtonElement }>('catalo
 const drawerCatalog = useTemplateRef<{ focusSearch: () => void }>('drawerCatalog')
 const inlineCatalog = useTemplateRef<{ focusSearch: () => void, focusTemplate: (id: string) => void }>('inlineCatalog')
 const mobileActionsTrigger = useTemplateRef<{ $el?: HTMLButtonElement }>('mobileActionsTrigger')
-const { isDesktop, isMedium, isMobile } = useTemplateViewport()
+const { isMedium: mediumViewport, isMobile } = useTemplateViewport()
+const usesCatalogDrawer = computed(() => mediumViewport.value && !props.quickStart)
 const templates = shallowRef<ProjectTemplateCatalogEntry[]>([])
 const catalogDiagnostics = ref<string[]>([])
 const catalogFatalError = ref('')
@@ -72,6 +73,12 @@ let catalogRequest = 0
 let disposed = false
 
 const selectedTemplate = computed(() => templates.value.find(template => template.manifest.id === selectedId.value))
+const previewBreakpoint = computed(() => {
+  if (isMobile.value || (props.quickStart && mediumViewport.value))
+    return 'mobile'
+  const preferred = selectedTemplate.value?.manifest.preview.preferredViewport ?? 'desktop'
+  return mediumViewport.value && preferred === 'desktop' ? 'tablet' : preferred
+})
 const creationSurfaceKind = computed(() => props.surfaceKind ?? selectedTemplate.value?.surface.kind ?? 'page')
 const providerOptions = computed(() => [...new Set(templates.value.map(template => template.providerId))])
 const mobilePaneOptions = computed(() => [
@@ -150,7 +157,7 @@ function activateTemplate(id = selectedId.value): void {
   selectedId.value = id
   if (isMobile.value)
     mobilePane.value = 'details'
-  else if (isMedium.value)
+  else if (usesCatalogDrawer.value)
     closeCatalogDrawer()
 }
 
@@ -190,7 +197,7 @@ function closeCatalogDrawer(): void {
 }
 
 function restoreCatalogDrawerFocus(): void {
-  if (isMedium.value)
+  if (usesCatalogDrawer.value)
     void nextTick(() => catalogDrawerTrigger.value?.$el?.focus())
 }
 
@@ -200,7 +207,7 @@ function openCatalogDrawer(): void {
 }
 
 function showCatalog(): void {
-  if (isMedium.value) {
+  if (usesCatalogDrawer.value) {
     openCatalogDrawer()
     return
   }
@@ -394,7 +401,11 @@ async function loadCatalog(): Promise<void> {
       const preferredAdapter = props.target === 'surface'
         ? controller.currentProject.value?.registryLock.adapter
         : undefined
-      selectedId.value = (templates.value.find(template => template.manifest.adapter === preferredAdapter)
+      const starter = props.quickStart
+        ? templates.value.find(template => template.providerId === 'built-in' && template.surface.graph.root.length > 0)
+        : undefined
+      selectedId.value = (starter
+        ?? templates.value.find(template => template.manifest.adapter === preferredAdapter)
         ?? templates.value[0])?.manifest.id ?? ''
     }
   }
@@ -439,8 +450,8 @@ watch(ui.appearanceDrawerOpen, (open) => {
     catalogDrawerOpen.value = false
 })
 
-watch(isMedium, (medium) => {
-  if (!medium)
+watch(usesCatalogDrawer, (enabled) => {
+  if (!enabled)
     catalogDrawerOpen.value = false
 })
 
@@ -451,7 +462,7 @@ onMounted(async () => {
   if (disposed)
     return
   await nextTick()
-  if (isDesktop.value || isMobile.value)
+  if (!usesCatalogDrawer.value)
     inlineCatalog.value?.focusSearch()
 })
 
@@ -467,7 +478,7 @@ onBeforeUnmount(() => {
 <template>
   <main
     class="template-creation-workspace"
-    :class="[`is-mobile-${mobilePane}`, { 'is-json-mode': creationMode === 'json' }]"
+    :class="[`is-mobile-${mobilePane}`, { 'is-json-mode': creationMode === 'json', 'is-quick-start': props.quickStart }]"
     :data-theme="ui.resolvedTheme.value"
     :data-palette="ui.paletteFamily.value"
     :aria-label="creationTitle"
@@ -564,7 +575,7 @@ onBeforeUnmount(() => {
     />
 
     <section v-if="creationMode === 'template'" class="template-workspace-layout">
-      <nav class="template-category-rail" :aria-label="locale.t('template.categoryRail', 'Template categories')">
+      <nav v-if="!props.quickStart" class="template-category-rail" :aria-label="locale.t('template.categoryRail', 'Template categories')">
         <ElButton
           native-type="button"
           text
@@ -688,11 +699,11 @@ onBeforeUnmount(() => {
             <SurfacePresentationFrame
               v-else-if="preview"
               :surface="selectedTemplate.surface"
-              :breakpoint="selectedTemplate.manifest.preview.preferredViewport"
+              :breakpoint="previewBreakpoint"
             >
               <DesignRuntimeHostFrame
                 :adapter="preview.adapter"
-                :breakpoint="selectedTemplate?.manifest.preview.preferredViewport ?? 'desktop'"
+                :breakpoint="previewBreakpoint"
                 :camera-scale="1"
                 :locale="locale.locale"
                 :model-value="preview.values"

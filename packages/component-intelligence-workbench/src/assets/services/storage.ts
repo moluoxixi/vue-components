@@ -1,6 +1,6 @@
 import type { AssetLibrary, ExampleAsset, ExampleFile } from '../../shared/index.js'
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,14 +8,25 @@ import { atomicFile, existingDirectory, guardedPath, isMissing, sha256 } from '.
 import { ASSET_FORMAT, assetLibrary, exampleAsset, FILE_LIMIT } from '../../shared/index.js'
 
 type Library = AssetLibrary
+type Mutation = 'insert' | 'update' | 'delete'
 export interface AssetStore {
   read: () => Library
   replace: (library: Library, expected: string) => void
+  writeOne?: (asset: ExampleAsset, action: Mutation) => void
   close?: () => void
 }
 export const emptyLibrary = (): Library => ({ formatVersion: ASSET_FORMAT, assets: [] })
 export const canonical = (library: Library): Library => ({ formatVersion: ASSET_FORMAT, assets: [...library.assets].sort((a, b) => a.id.localeCompare(b.id)) })
-export const libraryHash = (library: Library) => sha256(JSON.stringify(canonical(library)))
+// Keep the v1 mirror digest byte-for-byte, without allocating one string for the entire library.
+export function libraryHash(library: Library) {
+  const hash = createHash('sha256').update(`{"formatVersion":${ASSET_FORMAT},"assets":[`)
+  for (const [index, asset] of canonical(library).assets.entries()) {
+    if (index)
+      hash.update(',')
+    hash.update(JSON.stringify(asset))
+  }
+  return hash.update(']}').digest('hex')
+}
 const changed = () => new Error('示例库在操作期间发生变化。请重新读取并重试。')
 export function bytes(file: ExampleFile) {
   return Buffer.from(file.content, file.encoding)
@@ -23,10 +34,12 @@ export function bytes(file: ExampleFile) {
 
 export class SqliteAssets implements AssetStore {
   private readonly db: DatabaseSync
+  private revision: number
   constructor(readonly path: string) {
     this.db = new DatabaseSync(path)
     try {
       this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; CREATE TABLE IF NOT EXISTS example_assets (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, document TEXT NOT NULL); CREATE INDEX IF NOT EXISTS example_assets_project ON example_assets(project_id);')
+      this.revision = this.dataVersion()
     }
     catch (error) {
       this.db.close()
@@ -34,14 +47,59 @@ export class SqliteAssets implements AssetStore {
     }
   }
 
+  private dataVersion() {
+    return Number(this.db.prepare('PRAGMA data_version').get()!.data_version)
+  }
+
   read() {
-    return assetLibrary.parse({ formatVersion: ASSET_FORMAT, assets: this.db.prepare('SELECT document FROM example_assets ORDER BY id').all().map(row => JSON.parse(String(row.document))) })
+    const assets = this.db.prepare('SELECT id, project_id, document FROM example_assets ORDER BY id').all().map((row) => {
+      const asset = JSON.parse(String(row.document))
+      if (asset?.id !== row.id || asset?.projectId !== row.project_id)
+        throw new Error('SQLite 示例标识与文档内容不一致。')
+      return asset
+    })
+    return assetLibrary.parse({ formatVersion: ASSET_FORMAT, assets })
+  }
+
+  private transaction(write: (revision: number) => void) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      // Only other connections change data_version. Check it after taking the write lock.
+      const revision = this.dataVersion()
+      write(revision)
+      this.db.exec('COMMIT')
+      this.revision = revision
+    }
+    catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  writeOne(asset: ExampleAsset, action: Mutation) {
+    const { id, projectId } = asset
+    const document = action === 'delete' ? undefined : JSON.stringify(asset)
+    this.transaction((revision) => {
+      if (revision !== this.revision)
+        throw changed()
+      const changes = this.db.prepare('SELECT total_changes() AS count')
+      const before = Number(changes.get()!.count)
+      if (document === undefined)
+        this.db.prepare('DELETE FROM example_assets WHERE id = ? AND project_id = ?').run(id, projectId)
+      else if (action === 'update')
+        this.db.prepare('UPDATE example_assets SET document = ? WHERE id = ? AND project_id = ?').run(document, id, projectId)
+      else
+        this.db.prepare('INSERT INTO example_assets (id, project_id, document) VALUES (?, ?, ?)').run(id, projectId, document)
+      const stored = this.db.prepare('SELECT project_id, document FROM example_assets WHERE id = ?').get(id)
+      // Count trigger side effects as well as checking the resulting document.
+      if (Number(changes.get()!.count) !== before + 1 || stored?.project_id !== (action === 'delete' ? undefined : projectId) || stored?.document !== document)
+        throw new Error('SQLite 单条示例写入后的完整性校验失败。')
+    })
   }
 
   replace(library: Library, expected: string) {
     const next = canonical(assetLibrary.parse(library))
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    this.transaction(() => {
       const current = this.read()
       if (libraryHash(current) !== expected)
         throw changed()
@@ -58,12 +116,7 @@ export class SqliteAssets implements AssetStore {
         remove.run(id)
       if (libraryHash(this.read()) !== libraryHash(next))
         throw new Error('SQLite 写入后的完整性校验失败。')
-      this.db.exec('COMMIT')
-    }
-    catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
 
   close() { this.db.close() }

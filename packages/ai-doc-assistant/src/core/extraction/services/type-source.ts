@@ -233,78 +233,24 @@ export function extractSfcScriptTypeDefs(sfcPath: string): TypeDefInfo[] {
   return defs
 }
 
-/**
- * Read the public member names declared by `defineExpose`.
- *
- * vue-component-meta may include props, listeners, and `$slots` in `meta.exposed`.
- * Those are component-instance members, but they are not declarations made through
- * `defineExpose`. Returning `null` means the macro exists but uses a dynamic shape
- * that cannot be resolved safely, so callers can retain the checker output.
- */
-export function extractDefineExposeNames(sfcPath: string): string[] | null {
-  let src: string
-  try {
-    src = readFileSync(sfcPath, 'utf8')
-  }
-  catch {
-    return null
-  }
-
-  const names = new Set<string>()
-  let found = false
-  let unresolved = false
-
-  function addPropertyName(name: ts.PropertyName | undefined): void {
-    if (!name) {
-      unresolved = true
-      return
-    }
-    if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
-      names.add(name.text)
-      return
-    }
-    if (ts.isComputedPropertyName(name) && ts.isStringLiteral(name.expression)) {
-      names.add(name.expression.text)
-      return
-    }
-    unresolved = true
-  }
-
-  function visit(node: ts.Node): void {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'defineExpose') {
-      found = true
-      const argument = node.arguments[0]
-      if (argument && ts.isObjectLiteralExpression(argument)) {
-        for (const property of argument.properties) {
-          if (ts.isSpreadAssignment(property)) {
-            unresolved = true
-            continue
-          }
-          addPropertyName(property.name)
-        }
-      }
-      else {
-        const typeArgument = node.typeArguments?.[0]
-        if (typeArgument && ts.isTypeLiteralNode(typeArgument)) {
-          for (const member of typeArgument.members)
-            addPropertyName(member.name)
-        }
-        else {
-          unresolved = true
-        }
+/** 只读插槽函数本身的首个参数，保留原始类型文本，避免手动分割泛型或嵌套函数。 */
+export function extractSlotScopeType(type: string): string | undefined {
+  const file = ts.createSourceFile('slot.ts', `type Slot = ${type}`, ts.ScriptTarget.Latest, true)
+  function scope(node: ts.TypeNode): string | undefined {
+    if (ts.isFunctionTypeNode(node))
+      return node.parameters[0]?.type?.getText(file)
+    if (ts.isParenthesizedTypeNode(node))
+      return scope(node.type)
+    if (ts.isUnionTypeNode(node)) {
+      for (const member of node.types) {
+        const parameter = scope(member)
+        if (parameter)
+          return parameter
       }
     }
-    ts.forEachChild(node, visit)
   }
-
-  for (const [index, match] of Array.from(src.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)).entries()) {
-    const sourceFile = ts.createSourceFile(`${sfcPath}.${index}.ts`, match[1], ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-    visit(sourceFile)
-  }
-
-  if (!found)
-    return []
-  return unresolved ? null : Array.from(names)
+  const alias = file.statements[0]
+  return ts.isTypeAliasDeclaration(alias) ? scope(alias.type) : undefined
 }
 
 /**

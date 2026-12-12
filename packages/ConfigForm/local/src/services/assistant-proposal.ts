@@ -8,6 +8,7 @@ import { applyProjectTransaction, parseProjectDocument } from '@moluoxixi/config
 import { createStudioNode, createStudioProject, enabledStudioLibraries, getStudioCatalog, getStudioComponentRegistry, isStudioPresetId, studioComponentLibrary } from '@moluoxixi/config-form-studio'
 import { generateText, isStepCount, streamText, tool } from 'ai'
 import { z } from 'zod'
+import { assistantRequestError } from './assistant-error'
 import { PreviewSessionError } from './preview-sessions'
 
 const layerReference = z.object({
@@ -462,13 +463,6 @@ export async function proposeStudioEdit(
   catch (error) {
     if (error instanceof PreviewSessionError)
       throw error
-    const cause = publicChatError(abortSignal.aborted ? abortSignal.reason : error)
-    if (cause === 'rate-limit')
-      throw new PreviewSessionError('AI_RATE_LIMIT', '模型请求达到限额。请稍后重试，或切换模型。', 429)
-    if (cause === 'timeout')
-      throw new PreviewSessionError('AI_TIMEOUT', '模型响应超时。你可以重试这条消息。', 504)
-    if (cause === 'network')
-      throw new PreviewSessionError('AI_NETWORK', '模型连接中断。请检查网络后重试。', 502)
-    throw new PreviewSessionError('AI_REQUEST_FAILED', '模型请求未完成。请检查本地服务的模型配置，或重新生成。', 502)
+    throw assistantRequestError(abortSignal.aborted ? abortSignal.reason : error)
   }
 }

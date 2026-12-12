@@ -1,3 +1,4 @@
+import type { ComponentRecord } from '@moluoxixi/ai-doc-assistant'
 import type { GraphEdge } from '../../shared'
 
 export const relationLabels = { 'imports': '导入', 'renders': '渲染', 'forwards-attrs': '属性转发', 'composition': '组件组合', 'exports': '导出', 'usage': '真实使用', 'type': '类型引用' } satisfies Record<GraphEdge['kind'], string>
@@ -11,6 +12,24 @@ export interface RelationLink {
 }
 
 export const isDirected = (link: RelationLink) => link.edges.some(edge => edge.kind !== 'composition')
+
+export function groupExportPaths(entries: ComponentRecord['exports']) {
+  type Binding = ComponentRecord['exports'][number] & { id: string }
+  const published = new Map<string, Binding[]>()
+  const local = new Map<string, Binding[]>()
+  for (const entry of entries) {
+    const paths = entry.importPath ? published : local
+    const path = entry.importPath ?? entry.entry
+    const bindings = paths.get(path) ?? []
+    const id = JSON.stringify([entry.importPath, entry.entry, entry.name, entry.conditions])
+    bindings.push({ ...entry, id })
+    paths.set(path, bindings)
+  }
+  return [
+    { id: 'exports', label: '公开入口', paths: [...published] },
+    { id: 'files', label: '源码导出', paths: [...local] },
+  ]
+}
 
 export function groupRelations(edges: GraphEdge[]) {
   const links = new Map<string, RelationLink>()

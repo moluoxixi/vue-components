@@ -59,24 +59,35 @@ export interface HeadlessTableModeApi<
   TRow = Record<string, any>,
   TColumn = unknown,
 > {
-  /** Effective table-wide mode after resolving the API override and mode prop. */
+  /** 整张表当前生效的模式。通过方法指定的模式优先于 mode 属性。 */
   mode: ComputedRef<HeadlessTableMode>
+  /** 设置整张表格的渲染模式。 */
   setMode: (mode: HeadlessTableMode) => void
+  /** 移除整表模式覆盖，恢复使用 mode 属性。 */
   clearMode: () => void
+  /** 按行标识或匹配函数设置行的渲染模式。 */
   setRowMode: {
     (rowId: HeadlessTableRowKey, mode: HeadlessTableMode): void
     (selector: HeadlessTableRowModeSelector<TRow>, mode: HeadlessTableMode): void
   }
+  /** 按行标识移除该行的模式覆盖。 */
   clearRowMode: (rowId: HeadlessTableRowKey) => void
+  /** 传入行标识和列标识，或使用匹配函数，设置单元格的渲染模式。 */
   setCellMode: {
     (rowId: HeadlessTableRowKey, columnId: string, mode: HeadlessTableMode): void
     (selector: HeadlessTableCellModeSelector<TRow, TColumn>, mode: HeadlessTableMode): void
   }
+  /** 按行标识和列标识移除单元格的模式覆盖。 */
   clearCellMode: (rowId: HeadlessTableRowKey, columnId: string) => void
+  /** 清除所有行级别的模式设置。 */
   clearAllRowModes: () => void
+  /** 清除所有单元格级别的模式设置。 */
   clearAllCellModes: () => void
+  /** 清除整表、行和单元格的所有模式覆盖。 */
   clearAllModes: () => void
+  /** 按行标识读取当前生效的行模式。 */
   getRowMode: (rowId: HeadlessTableRowKey) => HeadlessTableMode
+  /** 按行和列标识读取当前生效的单元格模式，依次采用单元格、行和整表的设置。 */
   getCellMode: (rowId: HeadlessTableRowKey, columnId: string) => HeadlessTableMode
 }
 

@@ -116,7 +116,7 @@ defineExpose({ focusSearch, focusTemplate })
           <Search :size="15" aria-hidden="true" />
         </template>
       </ElInput>
-      <div>
+      <div class="template-catalog-selects">
         <ElSelect
           :model-value="props.category"
           :aria-label="props.locale.t('template.category', 'Template category')"

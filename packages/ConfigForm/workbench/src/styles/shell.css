@@ -9,8 +9,8 @@
 }
 
 .workbench-app--design {
-  --wb-rail-width: 52px;
-  --wb-toolbar-height: 52px;
+  --wb-rail-width: 66px;
+  --wb-toolbar-height: 56px;
   grid-template: 'rail toolbar' var(--wb-toolbar-height) 'rail workspace' minmax(0, 1fr) / var(--wb-rail-width) minmax(0, 1fr);
 }
 

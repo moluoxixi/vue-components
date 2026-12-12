@@ -3,12 +3,19 @@ import { z } from 'zod'
 export const FILE_LIMIT = 2 * 1024 * 1024
 export const TRANSFER_LIMIT = 32 * 1024 * 1024
 export const EXAMPLE_FILE_COUNT_LIMIT = 64
+export const EXAMPLE_COMPONENT_LIMIT = 120
 export const ASSET_FORMAT = 1
 const id = z.uuid()
 const key = z.string().min(1).max(1200)
 const instant = z.iso.datetime()
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/)
-const base64 = /^(?:[\dA-Za-z+/]{4})*(?:[\dA-Za-z+/][AQgw]==|[\dA-Za-z+/]{2}[AEIMQUYcgkosw048]=)?$/
+// Repeating a four-character regex group can exhaust the JS stack on valid multi-MiB uploads.
+function base64(limit: number) {
+  return z.string().max(Math.ceil(limit / 3) * 4).regex(/^[\dA-Za-z+/]*(?:[AQgw]==|[AEIMQUYcgkosw048]=)?$/).refine((value) => {
+    const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0
+    return value.length % 4 === 0 && value.length * 3 / 4 - padding <= limit
+  }, 'Base64 编码或文件大小无效。')
+}
 const textExtension = /\.(?:vue|[cm]?[jt]sx?|json|css|scss|less|html?|md|txt|svg|ya?ml|csv|xml)$/i
 const textDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
@@ -30,9 +37,9 @@ export function isPortablePath(path: string, max = 400) {
 
 export const filePath = z.string().min(1).max(400).refine(isPortablePath, '文件路径必须是安全的相对路径。')
 export const sourceFile = z.discriminatedUnion('encoding', [
-  z.strictObject({ path: filePath, encoding: z.literal('utf8'), content: z.string().max(FILE_LIMIT).refine(value => value.isWellFormed(), '源码含有无效的 Unicode 字符。') }),
-  z.strictObject({ path: filePath, encoding: z.literal('base64'), content: z.string().max(Math.ceil(FILE_LIMIT / 3) * 4).regex(base64) }),
-]).refine(file => (file.encoding === 'utf8' ? new TextEncoder().encode(file.content).byteLength : file.content.length * 3 / 4 - (file.content.endsWith('==') ? 2 : file.content.endsWith('=') ? 1 : 0)) <= FILE_LIMIT, '单个文件最多 2 MiB。')
+  z.strictObject({ path: filePath, encoding: z.literal('utf8'), content: z.string().max(FILE_LIMIT).refine(value => value.isWellFormed(), '源码含有无效的 Unicode 字符。').refine(value => new TextEncoder().encode(value).byteLength <= FILE_LIMIT, '单个文件最多 2 MiB。') }),
+  z.strictObject({ path: filePath, encoding: z.literal('base64'), content: base64(FILE_LIMIT) }),
+])
 
 export function hasUniquePaths(paths: string[]) {
   const ordered = paths.map(path => path.normalize('NFC').toLowerCase()).sort()
@@ -66,7 +73,7 @@ export const exampleDraft = z.strictObject({
   name: z.string().trim().min(1).max(180),
   description: z.string().max(12_000),
   files: exampleFiles,
-  componentIds: z.array(key).max(120).refine(uniqueKeys),
+  componentIds: z.array(key).max(EXAMPLE_COMPONENT_LIMIT).refine(uniqueKeys),
   dependencies: z.array(z.string().trim().min(1).max(200)).max(100).refine(uniqueKeys),
   tags: z.array(z.string().trim().min(1).max(60)).max(40).refine(uniqueKeys),
   category: z.string().trim().max(100),
@@ -118,7 +125,7 @@ export const assetLibrary = z.strictObject({ formatVersion: z.literal(ASSET_FORM
 export const importStrategy = z.enum(['skip', 'version', 'new', 'overwrite'])
 export const exportFormat = z.enum(['json', 'zip', 'source'])
 export const transferInput = z.discriminatedUnion('format', [
-  z.strictObject({ format: z.enum(['json', 'zip']), filename: z.string().max(300), content: z.string().max(Math.ceil(TRANSFER_LIMIT / 3) * 4).regex(base64) }),
+  z.strictObject({ format: z.enum(['json', 'zip']), filename: z.string().max(300), content: base64(TRANSFER_LIMIT) }),
   z.strictObject({ format: z.literal('source'), filename: z.string().max(300), files: exampleFiles }),
 ])
 

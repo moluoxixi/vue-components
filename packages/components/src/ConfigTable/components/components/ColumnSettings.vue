@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ElTooltipProps } from 'element-plus'
 import type { HeadlessTableColumn } from '#components/HeadlessTable'
 import type {
   ConfigTableColumn,
@@ -27,23 +28,41 @@ interface ColumnSettingItem {
   width: number
 }
 
+/** 调整 ConfigTable 列的顺序、显示状态和宽度，确认后提交变更。 */
+defineOptions({ name: 'ColumnSettings' })
+
 const props = defineProps<{
+  /** 可供用户调整的源列配置。 */
   columns: ConfigTableColumn[]
+  /** 按列标识记录的当前顺序。 */
   columnOrder: string[]
+  /** 各列的显示状态，按列标识查找。 */
   columnVisibility: Record<string, boolean>
+  /** 用户已经设置的列宽。 */
   columnWidths: ConfigTableColumnWidthState
+  /** 列没有指定宽度时使用的默认像素值。 */
   defaultColumnWidth: number
+  /** 控制是否允许拖动、列宽范围等面板选项。 */
   pane: ConfigTablePaneConfig
 }>()
 
 const emit = defineEmits<{
+  /** 确认后返回新的顺序、显示状态和列宽。 */
   apply: [value: ConfigTableColumnSettingChange]
 }>()
+
+// Enter 和空格由按钮或复选框处理，提示只跟随悬停和焦点。
+const hintOptions = {
+  trigger: ['hover', 'focus'],
+  triggerKeys: [],
+  placement: 'top',
+} satisfies Pick<ElTooltipProps, 'trigger' | 'triggerKeys' | 'placement'>
 
 const dialogVisible = ref(false)
 const draftItems = ref<ColumnSettingItem[]>([])
 const listRef = useTemplateRef<HTMLElement>('listRef')
 const visibleCount = computed(() => draftItems.value.filter(item => item.visible).length)
+const isLastVisible = (item: ColumnSettingItem) => item.visible && visibleCount.value === 1
 const canApply = computed(() => draftItems.value.length === 0 || visibleCount.value > 0)
 let sortable: Sortable | null = null
 let sortableSetupVersion = 0
@@ -223,14 +242,22 @@ onBeforeUnmount(destroySortable)
           >
             <GripVertical :size="18" aria-hidden="true" />
           </button>
-          <ElCheckbox
-            class="mx-config-table-column-settings__checkbox"
-            :disabled="item.visible && visibleCount <= 1"
-            :model-value="item.visible"
-            @change="setVisible(index, Boolean($event))"
+          <ElTooltip
+            v-bind="hintOptions"
+            :disabled="!isLastVisible(item)"
+            content="至少保留一列。请先勾选其他列，再隐藏此列。"
           >
-            {{ item.label }}
-          </ElCheckbox>
+            <span class="control-target" :tabindex="isLastVisible(item) ? 0 : undefined">
+              <ElCheckbox
+                class="mx-config-table-column-settings__checkbox"
+                :disabled="isLastVisible(item)"
+                :model-value="item.visible"
+                @change="setVisible(index, Boolean($event))"
+              >
+                {{ item.label }}
+              </ElCheckbox>
+            </span>
+          </ElTooltip>
           <ElInputNumber
             v-model="item.width"
             class="mx-config-table-column-settings__width"
@@ -241,27 +268,31 @@ onBeforeUnmount(destroySortable)
             controls-position="right"
           />
           <div class="mx-config-table-column-settings__moves">
-            <ElTooltip content="上移" placement="top">
-              <ElButton
-                text
-                circle
-                :aria-label="`上移 ${item.label}`"
-                :disabled="index === 0"
-                @click="moveItem(index, index - 1)"
-              >
-                <ChevronUp :size="16" aria-hidden="true" />
-              </ElButton>
+            <ElTooltip v-bind="hintOptions" :content="index === 0 ? '已在第一行。移到其他位置后才能上移。' : '上移'">
+              <span class="control-target" :tabindex="index === 0 ? 0 : undefined">
+                <ElButton
+                  text
+                  circle
+                  :aria-label="`上移 ${item.label}`"
+                  :disabled="index === 0"
+                  @click="moveItem(index, index - 1)"
+                >
+                  <ChevronUp :size="16" aria-hidden="true" />
+                </ElButton>
+              </span>
             </ElTooltip>
-            <ElTooltip content="下移" placement="top">
-              <ElButton
-                text
-                circle
-                :aria-label="`下移 ${item.label}`"
-                :disabled="index === draftItems.length - 1"
-                @click="moveItem(index, index + 1)"
-              >
-                <ChevronDown :size="16" aria-hidden="true" />
-              </ElButton>
+            <ElTooltip v-bind="hintOptions" :content="index === draftItems.length - 1 ? '已在最后一行。移到其他位置后才能下移。' : '下移'">
+              <span class="control-target" :tabindex="index === draftItems.length - 1 ? 0 : undefined">
+                <ElButton
+                  text
+                  circle
+                  :aria-label="`下移 ${item.label}`"
+                  :disabled="index === draftItems.length - 1"
+                  @click="moveItem(index, index + 1)"
+                >
+                  <ChevronDown :size="16" aria-hidden="true" />
+                </ElButton>
+              </span>
             </ElTooltip>
           </div>
         </div>
@@ -275,9 +306,13 @@ onBeforeUnmount(destroySortable)
         <ElButton @click="dialogVisible = false">
           取消
         </ElButton>
-        <ElButton type="primary" :disabled="!canApply" @click="applySettings">
-          确定
-        </ElButton>
+        <ElTooltip v-bind="hintOptions" :disabled="canApply" content="请至少勾选一列，再确认设置。">
+          <span class="control-target confirm-target" :tabindex="canApply ? undefined : 0">
+            <ElButton type="primary" :disabled="!canApply" @click="applySettings">
+              确定
+            </ElButton>
+          </span>
+        </ElTooltip>
       </template>
     </ElDialog>
   </div>
@@ -340,9 +375,27 @@ onBeforeUnmount(destroySortable)
   cursor: grabbing;
 }
 
-.mx-config-table-column-settings__drag:focus-visible {
+.mx-config-table-column-settings__drag:focus-visible,
+.control-target:focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: 1px;
+}
+
+.control-target {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.control-target:has(> :disabled, > .is-disabled) {
+  cursor: not-allowed;
+}
+
+.control-target:has(> :disabled, > .is-disabled) > * {
+  pointer-events: none;
+}
+
+.confirm-target {
+  margin-inline-start: 12px;
 }
 
 .mx-config-table-column-settings__checkbox {
@@ -379,20 +432,28 @@ onBeforeUnmount(destroySortable)
   }
 
   .mx-config-table-column-settings__item {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-columns: 32px minmax(0, 1fr) max-content;
+    row-gap: 4px;
   }
 
   .mx-config-table-column-settings__item--static {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) max-content;
   }
 
   .mx-config-table-column-settings__width {
-    grid-column: 2 / 4;
+    grid-row: 2;
+    grid-column: 2 / -1;
     width: 100%;
   }
 
   .mx-config-table-column-settings__item--static .mx-config-table-column-settings__width {
-    grid-column: 1 / 3;
+    grid-column: 1 / -1;
+  }
+
+  .mx-config-table-column-settings__moves {
+    grid-row: 1;
+    grid-column: -2 / -1;
+    gap: 6px;
   }
 }
 </style>

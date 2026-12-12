@@ -34,9 +34,11 @@ export class DatabaseStorageAdapter implements StorageAdapter {
   readonly mode = 'database'
   readonly records: WorkspaceRecords
   readonly name: string
+  readonly workspaceId: string
 
   private constructor(readonly projects: HttpProjectRepository, readonly endpoint: string) {
     this.name = projects.workspaceName
+    this.workspaceId = projects.workspaceId
     this.records = {
       get: (bucket, key) => this.request('get', { bucket, key }),
       list: (bucket, query) => this.request('list', { bucket, ...query }),
@@ -49,7 +51,7 @@ export class DatabaseStorageAdapter implements StorageAdapter {
       url: endpoint,
       fetch: (url, init) => connectDatabase(() => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) })),
     }))
-    if (projects.storage !== 'database') {
+    if (projects.storage !== 'database' || !projects.workspaceId) {
       projects.close()
       throw new WorkspaceStorageError('STORAGE_UNAVAILABLE', 'This workspace service does not expose a database. Start the updated ConfigForm service and retry.')
     }
@@ -57,7 +59,7 @@ export class DatabaseStorageAdapter implements StorageAdapter {
   }
 
   private request<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
-    return connectDatabase(() => workspaceRequest(`${this.endpoint}${WORKSPACE_API_PATH}/storage`, { action, ...data }, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(120_000) })))
+    return connectDatabase(() => workspaceRequest(`${this.endpoint}${WORKSPACE_API_PATH}/storage`, { action, ...data }, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(120_000) }), this.workspaceId))
   }
 
   check(): Promise<void> { return this.request('check') }

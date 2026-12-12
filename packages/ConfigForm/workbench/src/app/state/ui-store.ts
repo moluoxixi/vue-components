@@ -123,11 +123,15 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
     creationOrigin.value = undefined
   }
 
+  function fitPreviewViewport(width: number): void {
+    if (previewViewportPinned.value)
+      return
+    previewViewport.value = width < 768 ? 'mobile' : width <= 1000 ? 'tablet' : 'desktop'
+  }
+
   function togglePreview(preferred?: PreviewViewport): void {
-    if (!previewOpen.value && !previewViewportPinned.value) {
-      const width = typeof window === 'undefined' ? 1280 : window.innerWidth
-      previewViewport.value = preferred ?? (width < 768 ? 'mobile' : 'desktop')
-    }
+    if (!previewOpen.value && !previewViewportPinned.value && preferred)
+      previewViewport.value = preferred
     workspaceView.value = previewOpen.value ? 'design' : 'experience'
   }
 
@@ -259,6 +263,7 @@ export function createWorkbenchUiStore(options: Readonly<WorkbenchUiStoreOptions
     paletteFamily,
     previewOpen,
     previewViewport,
+    fitPreviewViewport,
     resolvedTheme,
     setAgentApprovalMode,
     setCreationOrigin,

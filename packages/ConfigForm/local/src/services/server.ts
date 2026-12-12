@@ -12,9 +12,9 @@ import { createServer } from 'node:http'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
-import { applyProjectTransaction, ProjectRepositoryError, WorkspaceStorageError } from '@moluoxixi/config-form-model'
+import { applyProjectTransaction, ProjectRepositoryError, WORKSPACE_REQUEST_MIB, WorkspaceStorageError } from '@moluoxixi/config-form-model'
 import { createStudioNode, createStudioProject, generateProjectSource, getStudioCatalog, getStudioComponentRegistry, isStudioPresetId } from '@moluoxixi/config-form-studio'
-import { mapRepositoryArguments, mapRepositoryResult, WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, WORKSPACE_STREAM_TYPE } from '@moluoxixi/config-form-studio/client'
+import { mapRepositoryArguments, mapRepositoryResult, WORKSPACE_API_PATH, WORKSPACE_ID_HEADER, WORKSPACE_REQUEST_HEADER, WORKSPACE_STREAM_TYPE } from '@moluoxixi/config-form-studio/client'
 import { z } from 'zod'
 import { createWorkspaceAssistant } from './assistant'
 import { modelChoiceSchema, proposeStudioEdit, studioProposalGuidanceListSchema, studioProposalGuidanceSchema } from './assistant-proposal'
@@ -90,6 +90,7 @@ export async function startLocalWorkspace(options: {
 }) {
   const storage = await openSqliteWorkspace(options.directory)
   const { projects: repository, directory: root } = storage
+  const workspaceId = createHash('sha256').update(root).digest('hex')
   const workspaceStorageRequest = createWorkspaceStorageApi(storage)
   const staticRoot = options.staticDirectory ? await realpath(options.staticDirectory).catch(() => undefined) : undefined
   const subscribers = new Set<ServerResponse>()
@@ -139,7 +140,7 @@ export async function startLocalWorkspace(options: {
     }
     if (path === '/health') {
       await storage.store.check()
-      return { protocol: 1, storage: 'database', workspaceName: basename(root), workspaceId: createHash('sha256').update(root).digest('hex'), persistence: 'durable' }
+      return { protocol: 1, storage: 'database', workspaceName: basename(root), workspaceId, persistence: 'durable' }
     }
     if (path === '/storage') {
       const result = await workspaceStorageRequest(input)
@@ -257,16 +258,22 @@ export async function startLocalWorkspace(options: {
       if (origin && allowOrigins.has(origin)) {
         response.setHeader('Access-Control-Allow-Origin', origin)
         response.setHeader('Vary', 'Origin')
-        response.setHeader('Access-Control-Allow-Headers', `Content-Type, ${WORKSPACE_REQUEST_HEADER}`)
+        response.setHeader('Access-Control-Allow-Headers', `Content-Type, ${WORKSPACE_REQUEST_HEADER}, ${WORKSPACE_ID_HEADER}`)
         response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
       }
       response.setHeader('X-Content-Type-Options', 'nosniff')
-      const path = new URL(request.url ?? '/', url).pathname
+      const requestUrl = new URL(request.url ?? '/', url)
+      const path = requestUrl.pathname
       if (request.method === 'OPTIONS') {
         response.writeHead(204)
         response.end()
         return
       }
+      const expectedWorkspace = path === `${WORKSPACE_API_PATH}/events`
+        ? requestUrl.searchParams.get('workspaceId')
+        : request.headers[WORKSPACE_ID_HEADER.toLowerCase()]
+      if (expectedWorkspace && expectedWorkspace !== workspaceId)
+        throw new WorkspaceStorageError('STORAGE_CONFLICT', 'The workspace at this address has changed. Confirm the connection again.')
       if (request.method === 'GET' && path === '/config-form-workspace.json') {
         json(response, { protocol: 1, url: localOrigin, workspaceName: basename(root) })
         return
@@ -288,7 +295,7 @@ export async function startLocalWorkspace(options: {
       if (path.startsWith(`${WORKSPACE_API_PATH}/`) && request.method === 'POST') {
         if (request.headers[WORKSPACE_REQUEST_HEADER.toLowerCase()] !== '1')
           throw new WorkspaceError('WORKSPACE_HEADER_REQUIRED', 'Workspace API requests require X-Config-Form: 1.', undefined, 403)
-        const input = await body(request, path === `${WORKSPACE_API_PATH}/storage` ? 128 : undefined)
+        const input = await body(request, path === `${WORKSPACE_API_PATH}/storage` ? WORKSPACE_REQUEST_MIB : undefined)
         if (path === `${WORKSPACE_API_PATH}/ai/propose/steer`) {
           const runId = studioRunId.safeParse(input.runId)
           const note = studioProposalGuidanceSchema.safeParse(input)

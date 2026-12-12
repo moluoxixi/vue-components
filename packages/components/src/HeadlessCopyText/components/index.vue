@@ -9,6 +9,7 @@ import type {
 import { computed } from 'vue'
 import { useClipboardCopy } from '#components/composables'
 
+/** 管理剪贴板写入和复制状态，通过默认插槽自定义复制按钮和反馈。 */
 defineOptions({ name: 'HeadlessCopyText' })
 
 const props = withDefaults(defineProps<HeadlessCopyTextProps>(), {

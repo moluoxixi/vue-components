@@ -7,6 +7,10 @@ import { uniqueSnapshots } from './repository'
 import { WorkspaceStorageError } from './storage-error'
 import { assertWorkspaceRecordValue, parseWorkspaceRecordKey, WORKSPACE_RECORD_PREFIX } from './workspace-records'
 
+export const WORKSPACE_REQUEST_MIB = 128
+export const WORKSPACE_MAX_RECORDS = 150_000
+export const WORKSPACE_MAX_BYTES = WORKSPACE_REQUEST_MIB * 1024 * 1024
+
 const selection = { prefixes: ['project-document:', 'project-recovery-draft:', WORKSPACE_RECORD_PREFIX] }
 
 export function encodeWorkspaceBytes(bytes: Uint8Array): string {
@@ -163,9 +167,31 @@ export async function readWorkspaceArchive(store: WorkspaceRecordStore): Promise
   return await createArchive(archiveEntries(values))
 }
 
+function jsonBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength
+}
+
+// The same backup must fit the HTTP request even when restored to a database later.
+export function workspaceImportBytes(archive: WorkspaceArchive, options?: WorkspaceImportOptions): number {
+  return jsonBytes({ action: 'import', archive, expectedTarget: archive.checksum, replaceConflicts: false, ...options })
+}
+
+function sizeError(): never {
+  throw new WorkspaceStorageError('STORAGE_TOO_LARGE', 'A workspace backup part must fit 150,000 records and a 128 MiB import request.')
+}
+
 export async function validateWorkspaceArchive(input: unknown): Promise<WorkspaceArchive> {
+  if (isStoredRecord(input) && Array.isArray(input.records)
+    && (input.records.length > WORKSPACE_MAX_RECORDS || workspaceImportBytes(input as unknown as WorkspaceArchive) > WORKSPACE_MAX_BYTES)) {
+    sizeError()
+  }
+  return validateWorkspaceSnapshot(input)
+}
+
+// A live database may be larger than an individual, independently restorable backup.
+export async function validateWorkspaceSnapshot(input: unknown): Promise<WorkspaceArchive> {
   if (!isStoredRecord(input) || input.format !== 'config-form-workspace' || input.version !== 1
-    || typeof input.checksum !== 'string' || !Array.isArray(input.records) || input.records.length > 150_000) {
+    || typeof input.checksum !== 'string' || !Array.isArray(input.records)) {
     invalid('Unsupported or incomplete ConfigForm workspace backup.')
   }
   const result = input as unknown as WorkspaceArchive
@@ -197,6 +223,83 @@ export function conflictingWorkspaceGroups(source: WorkspaceArchive, target: Wor
     : [])
 }
 
+function backupGroup(entry: ArchiveEntry): string {
+  if (entry.key.startsWith(WORKSPACE_RECORD_PREFIX)) {
+    const { bucket, id } = parseWorkspaceRecordKey(entry.key)
+    if (bucket === 'conversations')
+      return storageGroup(projectManifestKey(id))
+  }
+  return storageGroup(entry.key)
+}
+
+export async function createWorkspaceBackupParts(
+  archive: WorkspaceArchive,
+  limits = { records: WORKSPACE_MAX_RECORDS, bytes: WORKSPACE_MAX_BYTES },
+): Promise<WorkspaceArchive[]> {
+  const maxRecords = Math.min(WORKSPACE_MAX_RECORDS, limits.records)
+  const maxBytes = Math.min(WORKSPACE_MAX_BYTES, limits.bytes)
+  if (archive.records.length <= maxRecords && workspaceImportBytes(archive) <= maxBytes)
+    return [await validateWorkspaceArchive(archive)]
+  await validateWorkspaceSnapshot(archive)
+  const units = new Map<string, ArchiveEntry[]>()
+  for (const entry of archive.records) {
+    const id = backupGroup(entry)
+    const unit = units.get(id) ?? []
+    unit.push(entry)
+    units.set(id, unit)
+  }
+  const parts: WorkspaceArchive[] = []
+  const overhead = workspaceImportBytes({ ...archive, records: [] })
+  let records: ArchiveEntry[] = []
+  let bytes = overhead
+  async function finish(): Promise<void> {
+    if (records.length) {
+      records.sort((a, b) => a.key < b.key ? -1 : Number(a.key > b.key))
+      parts.push(await validateWorkspaceArchive(await createArchive(records)))
+      records = []
+      bytes = overhead
+    }
+  }
+  for (const unit of units.values()) {
+    const length = jsonBytes(unit) - 2
+    if (unit.length > maxRecords || overhead + length > maxBytes)
+      sizeError()
+    if (records.length + unit.length > maxRecords || bytes + length + Number(records.length > 0) > maxBytes)
+      await finish()
+    bytes += length + Number(records.length > 0)
+    for (const entry of unit)
+      records.push(entry)
+  }
+  await finish()
+  return parts
+}
+
+export async function prepareWorkspaceRollback(source: WorkspaceArchive, target: WorkspaceArchive, expectedTarget: string) {
+  const incoming = groups(source)
+  const existing = groups(target)
+  const addedGroups = [...incoming.keys()].filter(name => !existing.has(name))
+  // A conversation needs its owning project in the standalone restore payload.
+  const owners = new Set(source.records.map(backupGroup))
+  const archive = await createArchive(target.records.filter(entry => owners.has(storageGroup(entry.key)) || incoming.has(storageGroup(entry.key))))
+  const options = { expectedTarget, replaceConflicts: true, rollback: { addedGroups, previousChecksum: target.checksum } }
+  if (archive.records.length > WORKSPACE_MAX_RECORDS || workspaceImportBytes(archive, options) > WORKSPACE_MAX_BYTES)
+    sizeError()
+  return { archive, options }
+}
+
+function mergeRecords(source: WorkspaceArchive, target: WorkspaceArchive, removed = new Set<string>()): ArchiveEntry[] {
+  const imported = groups(source)
+  return target.records.filter((entry) => {
+    const group = storageGroup(entry.key)
+    return !imported.has(group) && !removed.has(group)
+  }).concat(source.records)
+}
+
+export async function previewWorkspaceImport(source: WorkspaceArchive, target: WorkspaceArchive): Promise<WorkspaceArchiveResult> {
+  const result = await createArchive(archiveEntries(toStoredMap(mergeRecords(source, target))))
+  return { checksum: result.checksum, counts: countWorkspaceArchive(result) }
+}
+
 export async function importWorkspaceArchive(
   store: WorkspaceRecordStore,
   input: unknown,
@@ -208,10 +311,16 @@ export async function importWorkspaceArchive(
     throw new WorkspaceStorageError('STORAGE_CONFLICT', 'The target workspace changed. Review its data and try again.')
   if (!options.replaceConflicts && conflictingWorkspaceGroups(source, target).length)
     throw new WorkspaceStorageError('STORAGE_CONFLICT', 'The target contains a different copy of the same data.')
-  const imported = groups(source)
-  const merged = toStoredMap(target.records.filter(entry => !imported.has(storageGroup(entry.key))).concat(source.records))
+  const rollback = options.rollback
+  if (rollback && (!options.replaceConflicts || !Array.isArray(rollback.addedGroups)
+    || !rollback.addedGroups.every(name => typeof name === 'string') || typeof rollback.previousChecksum !== 'string')) {
+    invalid('Invalid workspace restore request.')
+  }
+  const merged = toStoredMap(mergeRecords(source, target, new Set(rollback?.addedGroups)))
   await verifyRecords(merged)
   const result = await createArchive(archiveEntries(merged))
+  if (rollback && result.checksum !== rollback.previousChecksum)
+    throw new WorkspaceStorageError('STORAGE_CONFLICT', 'Restoring this transfer would change other workspace data.')
   const old = new Map(target.records.map(entry => [entry.key, JSON.stringify(entry)]))
   const next = new Map(result.records.map(entry => [entry.key, JSON.stringify(entry)]))
   await store.updatePrefix(selection, (current) => {

@@ -29,10 +29,8 @@
   },
   "devDependencies": {
     "@playwright/test": "catalog:dev",
-    "@types/markdown-it": "catalog:",
     "@types/node": "catalog:type",
     "@vitejs/plugin-vue": "catalog:dev",
-    "markdown-it": "catalog:",
     "vite": "catalog:dev",
     "vitest": "catalog:dev",
     "vue-tsc": "catalog:dev"

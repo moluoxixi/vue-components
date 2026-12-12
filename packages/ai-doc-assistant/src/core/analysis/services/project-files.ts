@@ -1,6 +1,7 @@
 import type { Diagnostic, SourceRange } from '../schemas/manifest'
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, constants, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
@@ -35,6 +36,10 @@ export function directory(path: string): string {
   throw new Error(`Not a project directory: ${path}`)
 }
 
+export function distinctSources(sources: SourceRange[]) {
+  return Array.from(new Map(sources.map(source => [`${source.path}:${source.start.offset}:${source.end.offset}`, source])).values())
+}
+
 export class SourceText {
   readonly hash: string
   private readonly lineStarts = [0]
@@ -62,13 +67,47 @@ export class SourceText {
   }
 }
 
+// The workbench stores generated examples in objects/<asset>/<version>-<hash>.
+// A directory name or a neighboring library.json alone is not enough evidence.
+function exampleObjects(path: string) {
+  const metadata = join(dirname(path), 'library.json')
+  try {
+    if (!lstatSync(metadata).isFile())
+      return false
+    // A library may contain many versions. Only inspect its fixed-format header.
+    const file = openSync(metadata, constants.O_RDONLY | constants.O_NOFOLLOW)
+    const buffer = Buffer.alloc(4096)
+    let header: string
+    try {
+      header = buffer.toString('utf8', 0, readSync(file, buffer, 0, buffer.length, 0))
+    }
+    finally {
+      closeSync(file)
+    }
+    const asset = /^\s*\{\s*"formatVersion"\s*:\s*1\s*,\s*"assets"\s*:\s*\[\s*\{\s*"id"\s*:\s*"([a-f0-9-]{36})"\s*,\s*"projectId"\s*:\s*"[a-f0-9-]{36}"/i.exec(header)
+    const version = /"versions"\s*:\s*\[\s*\{\s*"id"\s*:\s*"([a-f0-9-]{36})"/i.exec(header)
+    if (!asset || !version)
+      return false
+    const folder = join(path, asset[1])
+    if (!lstatSync(folder).isDirectory())
+      return false
+    return readdirSync(folder, { withFileTypes: true }).some(entry =>
+      entry.isDirectory() && entry.name.startsWith(version[1]) && /^-[a-f0-9]{20}$/.test(entry.name.slice(36)),
+    )
+  }
+  catch {
+    return false
+  }
+}
+
 export function inventory(root: string, excluded: string[] = []): Map<string, SourceText> {
   const files = new Map<string, SourceText>()
   const directories = new Set(excluded.map(path => resolve(root, path)))
   function visit(dir: string) {
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => byName(a.name, b.name))) {
       const path = join(dir, entry.name)
-      if (entry.isDirectory() && !entry.name.startsWith('.') && !ignored.has(entry.name) && !directories.has(path)) {
+      if (entry.isDirectory() && !entry.name.startsWith('.') && !ignored.has(entry.name) && !directories.has(path)
+        && !(entry.name === 'objects' && exampleObjects(path))) {
         visit(path)
       }
       if (entry.isFile() && !entry.name.startsWith('.') && (
@@ -91,6 +130,24 @@ export function scopedSystem(root: string, boundary: string, files: Map<string, 
   const known = new Map<string, string | undefined>()
   const privatePath = (path: string) => relative(boundary, path).split(sep).some(segment => segment.startsWith('.') && segment !== '.pnpm' && segment !== '.vue-global-types')
   const directories = excluded.map(path => resolve(root, path))
+  const stores = new Map<string, boolean>()
+  // Imports and tsconfig globs also need the exclusion. Only inspect canonical
+  // paths within the authorized workspace, including targets of symlinks.
+  function generatedExample(path: string) {
+    if (!path.includes('objects') || !within(boundary, path))
+      return false
+    let current = boundary
+    for (const part of relative(boundary, path).split(sep)) {
+      current = join(current, part)
+      if (part !== 'objects')
+        continue
+      if (!stores.has(current))
+        stores.set(current, exampleObjects(current))
+      if (stores.get(current))
+        return true
+    }
+    return false
+  }
   const allowed = (path: string) => (within(boundary, path) && !privatePath(path) && !directories.some(directory => within(directory, path)))
     || within(helperDirectory, path) || within(builtinsDirectory, path)
 
@@ -100,7 +157,7 @@ export function scopedSystem(root: string, boundary: string, files: Map<string, 
       return undefined
     try {
       const actual = realpathSync(absolute)
-      return allowed(actual) ? actual : undefined
+      return allowed(actual) && !generatedExample(actual) ? actual : undefined
     }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && /[\\/]node_modules[\\/].*package\.json$/.test(absolute))
@@ -138,7 +195,7 @@ export function scopedSystem(root: string, boundary: string, files: Map<string, 
     if (!actual || !statSync(actual).isDirectory())
       return result
     for (const entry of readdirSync(actual, { withFileTypes: true })) {
-      if (entry.isDirectory() && !entry.name.startsWith('.') && !ignored.has(entry.name) && allowed(join(actual, entry.name)))
+      if (entry.isDirectory() && !entry.name.startsWith('.') && !ignored.has(entry.name) && allowed(join(actual, entry.name)) && !generatedExample(join(actual, entry.name)))
         result.directories.push(entry.name)
       if (entry.isFile() && !entry.name.startsWith('.'))
         result.files.push(entry.name)

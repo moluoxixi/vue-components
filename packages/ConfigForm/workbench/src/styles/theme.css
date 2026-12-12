@@ -3,29 +3,29 @@
 .workbench-overlays,
 :root {
   --wb-bg: #ffffff;
-  --wb-border: #8b939c;
-  --wb-control-border: #8b939c;
-  --wb-control-bg: #f3f5f7;
-  --wb-field-border: #e5e9ee;
-  --wb-field-hover: #bdc6d0;
-  --wb-workspace-bg: #f5f6f8;
-  --wb-separator: #dfe3e8;
+  --wb-border: #8690a1;
+  --wb-control-border: #8690a1;
+  --wb-control-bg: #f4f5f8;
+  --wb-field-border: #e1e4eb;
+  --wb-field-hover: #b4bdcd;
+  --wb-workspace-bg: #f5f6fa;
+  --wb-separator: #dfe3eb;
   --wb-elevated: #ffffff;
-  --wb-hover: #f5f6f7;
-  --wb-muted: #5c6673;
-  --wb-small-text: #5c6673;
+  --wb-hover: #f3f5fa;
+  --wb-muted: #60697c;
+  --wb-small-text: #60697c;
   --wb-surface: #ffffff;
   --wb-surface-raised: #ffffff;
-  --wb-text: #343b44;
-  --wb-text-strong: #21262e;
-  --wb-accent: #27665b;
-  --wb-accent-text: #27665b;
-  --wb-action-bg: #27665b;
+  --wb-text: #353c4d;
+  --wb-text-strong: #181c27;
+  --wb-accent: #365ce5;
+  --wb-accent-text: #2949bf;
+  --wb-action-bg: #3557da;
   --wb-action-text: #ffffff;
-  --wb-accent-soft: #eaf3f0;
-  --wb-accent-line: #27665b;
-  --wb-focus: #27665b;
-  --wb-positive: #227b55;
+  --wb-accent-soft: #edf1ff;
+  --wb-accent-line: #5674dc;
+  --wb-focus: #365ce5;
+  --wb-positive: #426198;
   --wb-warning: #93630b;
   --wb-danger: #c84048;
   --wb-danger-soft: #fcebed;
@@ -42,10 +42,10 @@
 
   /* The canvas paper is intentionally light in every palette, so these
      tokens are fixed instead of palette-scoped. */
-  --wb-canvas-backdrop: #fafafa;
+  --wb-canvas-backdrop: #f2f3f6;
   --wb-canvas-sheet: #fff;
   --wb-canvas-ink: #17202a;
-  --wb-canvas-frame: #d1d6dc;
+  --wb-canvas-frame: #dce0e8;
   --wb-canvas-danger-ink: #7b241c;
   --wb-canvas-danger-line: #efb5af;
   --wb-canvas-danger-soft: #fff1ef;
@@ -73,10 +73,15 @@
   --el-radio-input-border: 1px solid var(--wb-control-border);
 }
 
+:is(.management-shell, .workbench-app, .workbench-overlays) .el-input:has(.el-input__clear) input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+}
+
 .workbench-app,
 .management-shell,
 .template-creation-workspace,
 .workbench-overlays {
+  --el-overlay-color-lighter: rgb(13 22 43 / 34%);
   --el-color-primary: var(--wb-accent);
   --el-color-primary-light-3: color-mix(in srgb, var(--wb-accent) 70%, var(--wb-surface));
   --el-color-primary-light-5: color-mix(in srgb, var(--wb-accent) 50%, var(--wb-surface));
@@ -126,6 +131,7 @@
   --el-border-radius-base: 6px;
   --el-bg-color: var(--wb-surface-raised);
   --el-bg-color-overlay: var(--wb-surface-raised);
+  --el-border-radius-small: 8px;
   --el-fill-color: var(--wb-hover);
   --el-fill-color-light: var(--wb-hover);
   --el-fill-color-blank: var(--wb-surface-raised);
@@ -167,36 +173,36 @@
   --el-segmented-item-disabled-color: var(--wb-disabled);
 }
 
-/* White work surfaces, neutral chrome, and a restrained green accent. */
+/* Ink blue */
 :root[data-palette='ink'][data-theme='light'],
 .workbench-app[data-palette='ink'][data-theme='light'],
 .management-shell[data-palette='ink'][data-theme='light'],
 .template-creation-workspace[data-palette='ink'][data-theme='light'],
 .workbench-overlays[data-palette='ink'][data-theme='light'] {
   --wb-bg: #ffffff;
-  --wb-border: #8b939c;
-  --wb-control-border: #8b939c;
-  --wb-control-bg: #f3f5f7;
-  --wb-field-border: #e5e9ee;
-  --wb-field-hover: #bdc6d0;
-  --wb-workspace-bg: #f5f6f8;
-  --wb-separator: #dfe3e8;
+  --wb-border: #8690a1;
+  --wb-control-border: #8690a1;
+  --wb-control-bg: #f4f5f8;
+  --wb-field-border: #e1e4eb;
+  --wb-field-hover: #b4bdcd;
+  --wb-workspace-bg: #f5f6fa;
+  --wb-separator: #dfe3eb;
   --wb-elevated: #ffffff;
-  --wb-hover: #f5f6f7;
-  --wb-muted: #5c6673;
-  --wb-small-text: #5c6673;
+  --wb-hover: #f3f5fa;
+  --wb-muted: #60697c;
+  --wb-small-text: #60697c;
   --wb-surface: #ffffff;
   --wb-surface-raised: #ffffff;
-  --wb-text: #343b44;
-  --wb-text-strong: #21262e;
-  --wb-accent: #27665b;
-  --wb-accent-text: #27665b;
-  --wb-action-bg: #27665b;
+  --wb-text: #353c4d;
+  --wb-text-strong: #181c27;
+  --wb-accent: #365ce5;
+  --wb-accent-text: #2949bf;
+  --wb-action-bg: #3557da;
   --wb-action-text: #ffffff;
-  --wb-accent-soft: #eaf3f0;
-  --wb-accent-line: #27665b;
-  --wb-focus: #27665b;
-  --wb-positive: #227b55;
+  --wb-accent-soft: #edf1ff;
+  --wb-accent-line: #5674dc;
+  --wb-focus: #365ce5;
+  --wb-positive: #426198;
   --wb-warning: #93630b;
   --wb-danger: #c84048;
   --wb-danger-soft: #fcebed;
@@ -216,35 +222,35 @@
 .management-shell[data-palette='ink'][data-theme='dark'],
 .template-creation-workspace[data-palette='ink'][data-theme='dark'],
 .workbench-overlays[data-palette='ink'][data-theme='dark'] {
-  --wb-bg: #191b1f;
+  --wb-bg: #16181e;
   --wb-border: #818c98;
   --wb-control-border: #818c98;
-  --wb-control-bg: #30343b;
-  --wb-field-border: #414752;
-  --wb-field-hover: #687382;
-  --wb-workspace-bg: #191b1f;
-  --wb-separator: #414750;
-  --wb-elevated: #22252a;
-  --wb-hover: #2e3339;
-  --wb-muted: #adb6c2;
-  --wb-small-text: #adb6c2;
-  --wb-surface: #22252a;
-  --wb-surface-raised: #282c31;
-  --wb-text: #e1e5eb;
-  --wb-text-strong: #f3f5f7;
-  --wb-accent: #91c5ad;
-  --wb-accent-text: #a3d4be;
-  --wb-action-bg: #93c6ad;
-  --wb-action-text: #16271f;
-  --wb-accent-soft: #253b31;
-  --wb-accent-line: #91c5ad;
-  --wb-focus: #a3d4be;
-  --wb-positive: #70c4a0;
+  --wb-control-bg: #2c303c;
+  --wb-field-border: #3c4250;
+  --wb-field-hover: #626c83;
+  --wb-workspace-bg: #14161c;
+  --wb-separator: #404553;
+  --wb-elevated: #21242e;
+  --wb-hover: #2a2e3a;
+  --wb-muted: #abb3c5;
+  --wb-small-text: #abb3c5;
+  --wb-surface: #1e212a;
+  --wb-surface-raised: #252934;
+  --wb-text: #dfe4f1;
+  --wb-text-strong: #f3f5fb;
+  --wb-accent: #9cb4ff;
+  --wb-accent-text: #b1c4ff;
+  --wb-action-bg: #a6bcff;
+  --wb-action-text: #101936;
+  --wb-accent-soft: #2a3553;
+  --wb-accent-line: #859fe9;
+  --wb-focus: #a4baff;
+  --wb-positive: #a6bfeb;
   --wb-warning: #e1b36a;
   --wb-danger: #ee8791;
   --wb-danger-soft: #492d35;
   --wb-disabled: #737a87;
-  --wb-editor-surface: #191b1f;
+  --wb-editor-surface: #16181e;
   --wb-shadow-overlay: none;
   --wb-shadow-drawer: none;
   --wb-shadow-float: none;

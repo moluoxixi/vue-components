@@ -1,41 +1,37 @@
 <script setup lang="ts">
 import type { ChatTurn } from '@moluoxixi/ai-chat'
 import type { StudioPresetId } from '@moluoxixi/config-form-studio'
-import type { AssistantChatEvent, AssistantStatus, LivePreviewSession } from '@moluoxixi/config-form-studio/client'
+import type { AssistantChatEvent, AssistantStatus, LivePreviewSession, WorkspaceChange } from '@moluoxixi/config-form-studio/client'
 import type { RevisionPreviewCapture } from '../../../types/revision-preview'
-import { ArrowLeft, Check, MessageSquare, Monitor, Smartphone, Undo2, X } from '@lucide/vue'
+import { ArrowLeft, Check, Link2, MessageSquare, Monitor, Settings2, Smartphone, Undo2, X } from '@lucide/vue'
 import { ChatComposer, ChatThread, readChatEvents } from '@moluoxixi/ai-chat'
-import { WORKSPACE_API_PATH, WORKSPACE_REQUEST_HEADER, workspaceRequest } from '@moluoxixi/config-form-studio/client'
+import { WORKSPACE_API_PATH, workspaceRequest, workspaceRequestHeaders } from '@moluoxixi/config-form-studio/client'
 import { ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import WorkbenchCommandHint from '../../../../components/WorkbenchCommandHint/index.vue'
 import { createWorkbenchPreviewSession } from '../../../../session'
 import { useWorkspaceStorage } from '../../../../storage'
-import { PreviewRuntimeHostFrame } from '../../../components'
-import { useWorkbenchUiStore } from '../../../composables'
+import { ModelSetupDialog, PreviewRuntimeHostFrame } from '../../../components'
+import { useWorkbenchController, useWorkbenchUiStore } from '../../../composables'
 import { pageDesignPath } from '../../../navigation'
-import { discoverWorkspaceUrl, loadPreviewResourceUrls, prepareRevisionPreview } from '../../../services'
+import { discoverWorkspaceUrl, isHttpWorkbenchRepository, loadPreviewResourceUrls, prepareRevisionPreview } from '../../../services'
 import ManagementShell from '../ManagementShell.vue'
+import { WorkspaceConnection } from './components'
 import '@moluoxixi/ai-chat/style.css'
 
 const route = useRoute()
 const router = useRouter()
 const ui = useWorkbenchUiStore()
+const locale = useWorkbenchController().workbenchLocale
 const storage = useWorkspaceStorage()
 const preview = createWorkbenchPreviewSession()
 const capture = shallowRef<RevisionPreviewCapture>()
 const state = shallowRef<LivePreviewSession>()
 const status = ref<AssistantStatus>({ configured: false })
+const showModelSetup = ref(false)
+const projectId = computed(() => route.params.sessionId === 'new' && typeof route.query.projectId === 'string' ? route.query.projectId : undefined)
 const workspace = ref<string>()
-const serviceAddress = ref('http://127.0.0.1:4332')
-const serviceLink = computed(() => {
-  try {
-    const url = new URL(serviceAddress.value)
-    return url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !url.username && !url.password ? `${url.origin}/#/assistant/new` : undefined
-  }
-  catch { return undefined }
-})
 const connected = ref(false)
 const loading = ref(true)
 const pending = ref(false)
@@ -71,7 +67,7 @@ const turns = computed(() => {
   return result
 })
 const turnStatus = (turn: ChatTurn) => turn.state === 'working' ? '正在生成…' : ''
-let events: EventSource | undefined
+let unsubscribe: (() => void) | undefined
 let chatAbort: AbortController | undefined
 let disposed = false
 let ending = false
@@ -81,13 +77,13 @@ let resourceUrls: Record<string, string> = {}
 let resourceSignature = ''
 let loadedCapture = ''
 const busy = computed(() => pending.value || sending.value || Boolean(state.value?.busy))
-const blocked = computed(() => loading.value ? '正在连接工作区，连接成功后即可操作。' : !connected.value ? '工作区连接已断开，恢复连接后即可操作。' : busy.value ? '正在生成或保存，完成后即可操作。' : undefined)
+const blocked = computed(() => loading.value ? '正在连接工作区，连接成功后即可操作。' : !connected.value ? '工作区连接已断开，恢复连接后即可操作。' : busy.value ? '正在生成或保存，完成后即可操作。' : (projectId.value || route.params.sessionId !== 'new') && !state.value ? '请打开可用的项目或预览会话后再操作。' : undefined)
 const sendReason = computed(() => blocked.value || (!status.value.configured ? '本地服务尚未配置 AI。配置服务商、模型和密钥并重启后即可对话。' : !text.value.trim() ? '输入你的表单需求后即可发送。' : undefined))
 const saveReason = computed(() => blocked.value || (!state.value?.dirty ? '当前没有待保存的修改。' : undefined))
 const undoReason = computed(() => blocked.value || (!state.value?.canUndo ? '生成第一批修改后即可撤销。' : undefined))
 
 function request<T>(path: string, input: unknown): Promise<T> {
-  return workspaceRequest<T>(`${workspace.value}${WORKSPACE_API_PATH}${path}`, input)
+  return workspaceRequest<T>(`${workspace.value}${WORKSPACE_API_PATH}${path}`, input, fetch, storage.adapter.value?.workspaceId)
 }
 async function accept(next: LivePreviewSession): Promise<void> {
   if (disposed || ending || next.id !== String(route.params.sessionId))
@@ -95,7 +91,7 @@ async function accept(next: LivePreviewSession): Promise<void> {
   if (state.value?.id === next.id && next.revision < state.value.revision)
     return
   state.value = next
-  const captureId = `${next.id}:${next.revision}`
+  const captureId = `${next.id}:${next.document.id}:${next.savedRevision}:${next.revision}`
   if (loadedCapture === captureId)
     return
   const resources = Object.values(next.document.resources).filter(resource => resource.kind === 'embedded')
@@ -105,7 +101,7 @@ async function accept(next: LivePreviewSession): Promise<void> {
     const { projects } = await storage.ensureStorage()
     urls = await loadPreviewResourceUrls(next.document.id, resources, request => projects.readEmbedded(request))
   }
-  if (disposed || next.id !== state.value?.id || next.revision !== state.value.revision)
+  if (disposed || next !== state.value)
     return
   resourceUrls = urls
   resourceSignature = signature
@@ -116,29 +112,93 @@ async function accept(next: LivePreviewSession): Promise<void> {
 }
 async function refresh(): Promise<void> {
   const id = String(route.params.sessionId)
-  if (id === 'new' || !workspace.value || ending)
+  if (!workspace.value || ending || disposed || creating)
     return
   const requestId = ++loadRequest
   try {
+    if (id === 'new') {
+      // Browsing a saved project should not consume one of the server's live sessions.
+      const key = projectId.value
+      if (!key)
+        return
+      const storageAdapter = await storage.ensureStorage()
+      if (storageAdapter.mode !== 'database')
+        throw new Error('请在数据库工作区打开要修改的项目。')
+      const project = await storageAdapter.projects.get(key)
+      if (requestId !== loadRequest)
+        return
+      if (!project)
+        throw new Error('未找到项目，请返回项目中心重新打开。')
+      await accept({
+        id,
+        document: project.document,
+        surfaceId: project.document.homeSurfaceId,
+        revision: 0,
+        savedRevision: project.repositoryRevision,
+        busy: false,
+        dirty: false,
+        canUndo: false,
+        messages: [],
+      })
+      return
+    }
     const next = await request<LivePreviewSession>('/preview-session/read', { sessionId: id })
     if (requestId === loadRequest)
       await accept(next)
   }
   catch (reason) {
-    if (!disposed && !ending)
+    if (!disposed && !ending && requestId === loadRequest) {
+      if (id === 'new') {
+        state.value = undefined
+        capture.value = undefined
+        loadedCapture = ''
+      }
       error.value = (reason as Error).message
+    }
   }
 }
 async function createSession(): Promise<void> {
-  const projectId = typeof route.query.projectId === 'string' ? route.query.projectId : undefined
-  const project = projectId ? await request<{ repositoryRevision: number }>('/repository', { method: 'get', args: [projectId] }) : undefined
-  const created = await request<LivePreviewSession>('/preview-session/create', { preset: preset.value, name: 'AI 表单', ...(projectId ? { projectId, expectedRepositoryRevision: project?.repositoryRevision } : {}) })
+  const input = projectId.value
+    ? { projectId: projectId.value, expectedRepositoryRevision: state.value?.savedRevision }
+    : { name: 'AI 表单', preset: preset.value }
+  const originalRoute = route.fullPath
+  const created = await request<LivePreviewSession>('/preview-session/create', input)
+  if (disposed || route.fullPath !== originalRoute) {
+    await request('/preview-session/close', { sessionId: created.id })
+    return
+  }
   creating = true
   try {
     await router.replace(`/assistant/${created.id}`)
     await accept(created)
   }
   finally { creating = false }
+}
+async function createLink(): Promise<void> {
+  if (blocked.value || route.params.sessionId !== 'new')
+    return
+  pending.value = true
+  error.value = ''
+  try {
+    await createSession()
+  }
+  catch (reason) {
+    error.value = (reason as Error).message
+  }
+  finally {
+    pending.value = false
+  }
+}
+async function checkModel(): Promise<boolean> {
+  error.value = ''
+  try {
+    status.value = await request<AssistantStatus>('/ai/status', {})
+    return status.value.configured === true
+  }
+  catch {
+    error.value = '模型配置检查失败，请确认工作区服务已启动。'
+    return false
+  }
 }
 async function action(kind: 'undo' | 'save'): Promise<void> {
   if (!state.value || blocked.value)
@@ -160,21 +220,23 @@ async function send(): Promise<void> {
   const abort = new AbortController()
   chatAbort = abort
   try {
-    if (!state.value)
+    if (route.params.sessionId === 'new')
       await createSession()
     const current = state.value
-    if (!current)
+    if (!current || current.id === 'new' || disposed || abort.signal.aborted)
       throw new Error('无法打开 Agent 会话，请重试。')
     text.value = ''
     const response = await fetch(`${workspace.value}${WORKSPACE_API_PATH}/ai/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', [WORKSPACE_REQUEST_HEADER]: '1' },
+      headers: workspaceRequestHeaders(storage.adapter.value?.workspaceId),
       body: JSON.stringify({ sessionId: current.id, expectedSessionRevision: current.revision, message }),
       signal: abort.signal,
     })
     if (!response.ok) {
-      const failure = await response.json()
-      throw new Error(failure.error?.message || '无法发送消息，请重试。')
+      const failure = await response.json().catch(() => undefined)
+      if (response.status === 429 && !['AI_QUOTA', 'AI_RATE_LIMIT'].includes(failure?.error?.code))
+        throw new Error('服务商限制了本次请求，未说明具体原因。请检查额度和请求频率。')
+      throw new Error(failure?.error?.message || '无法发送消息，请重试。')
     }
     if (!response.body)
       throw new Error('本地服务没有返回对话内容，请重试。')
@@ -192,8 +254,10 @@ async function send(): Promise<void> {
         const messages = state.value.messages.map(item => item.id === answerId && answerText.length > item.text.length ? { ...item, text: answerText } : item)
         state.value = { ...state.value, messages }
       }
-      if (event.type === 'error')
+      if (event.type === 'error') {
         error.value = event.message
+        text.value ||= message
+      }
     }
   }
   catch (reason) {
@@ -210,14 +274,18 @@ async function send(): Promise<void> {
 }
 async function stop(): Promise<void> {
   chatAbort?.abort()
-  if (state.value)
+  if (state.value && state.value.id !== 'new')
     await request('/preview-session/stop', { sessionId: state.value.id }).catch((reason) => { error.value = reason.message })
 }
 async function confirmLeave(): Promise<boolean> {
-  if (ending || creating || (!state.value?.dirty && !busy.value))
+  if (ending || creating || (!text.value.trim() && !state.value?.dirty && !busy.value))
     return true
   try {
-    await ElMessageBox.confirm('预览尚未保存。离开后可通过本会话链接继续；关闭本地服务会丢失草稿。', '离开预览草稿？', {
+    const warning = [
+      text.value.trim() && '输入框还有未发送的文字，离开后会丢失。',
+      (state.value?.dirty || busy.value) && (state.value && state.value.id !== 'new' ? '暂存的修改可通过当前链接找回，关闭服务会丢失草稿。' : '预览正在准备中，离开会中止本次操作。'),
+    ].filter(Boolean).join('')
+    await ElMessageBox.confirm(warning, '离开预览草稿？', {
       confirmButtonText: '离开',
       cancelButtonText: '继续编辑',
       appendTo: '#workbench-overlays',
@@ -230,9 +298,9 @@ async function confirmLeave(): Promise<boolean> {
 async function endSession(): Promise<void> {
   if (!state.value || blocked.value)
     return
-  if (state.value.dirty) {
+  if (state.value.dirty || text.value.trim()) {
     try {
-      await ElMessageBox.confirm('结束后将丢弃本会话中尚未保存的修改。已保存的项目会保留。', '结束会话？', {
+      await ElMessageBox.confirm('结束后将丢弃未发送的文字和未保存的修改。已保存的项目会保留。', '结束会话？', {
         confirmButtonText: '结束并丢弃草稿',
         cancelButtonText: '继续编辑',
         type: 'warning',
@@ -257,15 +325,17 @@ async function endSession(): Promise<void> {
   finally { pending.value = false }
 }
 function leave(event: BeforeUnloadEvent): void {
-  if (state.value?.dirty || busy.value) {
+  if (text.value.trim() || state.value?.dirty || busy.value) {
     event.preventDefault()
     event.returnValue = ''
   }
 }
 onBeforeRouteLeave(confirmLeave)
 onBeforeRouteUpdate(confirmLeave)
-watch(() => route.params.sessionId, () => {
+watch([() => route.params.sessionId, projectId], () => {
   loadRequest++
+  if (!creating)
+    text.value = ''
   state.value = undefined
   capture.value = undefined
   resourceUrls = {}
@@ -274,38 +344,58 @@ watch(() => route.params.sessionId, () => {
   error.value = ''
   void refresh()
 })
-void (async () => {
+function onWorkspaceChange(change: WorkspaceChange): void {
+  if (change.kind === 'reset' || change.sessionId === route.params.sessionId || (projectId.value && change.projectId === projectId.value))
+    void refresh()
+}
+
+async function connectWorkspace(): Promise<void> {
   try {
-    workspace.value = await discoverWorkspaceUrl()
-    if (!workspace.value)
+    const adapter = await storage.ensureStorage()
+    if (disposed)
+      return
+    workspace.value = adapter.endpoint ?? await discoverWorkspaceUrl()
+    if (!workspace.value || disposed)
       return
     status.value = await request<AssistantStatus>('/ai/status', {})
-    events = new EventSource(`${workspace.value}${WORKSPACE_API_PATH}/events`)
-    events.onopen = () => {
+    if (disposed)
+      return
+    if (isHttpWorkbenchRepository(adapter.projects)) {
+      const offChanges = adapter.projects.subscribeChanges(onWorkspaceChange)
+      const offConnection = adapter.projects.subscribeConnection((value) => {
+        connected.value = value
+      })
+      unsubscribe = () => {
+        offChanges()
+        offConnection()
+      }
+    }
+    else {
+      // A local IndexedDB project can still use a separate service for Agent previews.
+      const events = new EventSource(`${workspace.value}${WORKSPACE_API_PATH}/events`)
+      events.onopen = () => {
+        connected.value = true
+      }
+      events.onerror = () => {
+        connected.value = false
+      }
+      events.onmessage = event => onWorkspaceChange(JSON.parse(event.data))
+      unsubscribe = () => events.close()
       connected.value = true
-      void refresh()
     }
-    events.onerror = () => {
-      connected.value = false
-    }
-    events.onmessage = (event) => {
-      const change = JSON.parse(event.data)
-      if (change.kind === 'reset' || change.sessionId === route.params.sessionId)
-        void refresh()
-    }
-    connected.value = true
-    if (route.params.sessionId === 'new' && route.query.projectId)
-      await createSession()
-    else
-      await refresh()
+    await refresh()
   }
-  catch (reason) { error.value = (reason as Error).message }
+  catch {
+    error.value = '无法连接当前工作区，请返回项目中心检查存储连接。'
+  }
   finally { loading.value = false }
-})()
+}
+
+void connectWorkspace()
 window.addEventListener('beforeunload', leave)
 onBeforeUnmount(() => {
   disposed = true
-  events?.close()
+  unsubscribe?.()
   chatAbort?.abort()
   preview.dispose()
   window.removeEventListener('beforeunload', leave)
@@ -316,15 +406,16 @@ onBeforeUnmount(() => {
   <ManagementShell :palette="ui.paletteFamily.value" :theme="ui.resolvedTheme.value">
     <main class="assistant-workspace" aria-label="AI 表单工作区">
       <header class="assistant-heading">
-        <RouterLink to="/projects" class="assistant-back" aria-label="返回项目">
+        <RouterLink to="/projects" class="assistant-back" :aria-label="locale.t('pageManager.backToProjects', 'Back to projects')">
           <ArrowLeft :size="18" />
         </RouterLink>
         <div class="min-w-0">
           <h1 class="truncate">
-            {{ state?.document.name || 'AI 表单' }}
-          </h1><p>{{ state ? (state.dirty ? '预览草稿 · 保存后保留到项目' : '已保存到本地项目') : '描述需求，边对话边预览' }}</p>
+            {{ state?.document.name || locale.t('assistant.form', 'AI form') }}
+          </h1>
+          <p>{{ state?.dirty ? '有未保存的修改，保存后会更新项目' : state?.savedRevision !== undefined ? '已保存到工作区项目' : locale.t('assistant.subtitle', 'Describe a form and preview it as you chat') }}</p>
         </div>
-        <div v-if="workspace" class="flex items-center gap-2 ml-auto">
+        <div v-if="workspace" class="assistant-actions flex flex-wrap items-center gap-2 ml-auto">
           <WorkbenchCommandHint detached label="撤销上一批修改" :disabled-reason="undoReason">
             <ElButton :disabled="Boolean(undoReason)" aria-label="撤销上一批修改" @click="action('undo')">
               <Undo2 :size="16" />
@@ -338,61 +429,61 @@ onBeforeUnmount(() => {
           <RouterLink v-if="state?.savedRevision !== undefined && !state.dirty && !busy" :to="pageDesignPath(state.document.id, state.surfaceId)" class="assistant-edit">
             继续设计
           </RouterLink>
-          <WorkbenchCommandHint v-if="state" detached label="结束会话；已保存的项目会保留" :disabled-reason="blocked">
+          <WorkbenchCommandHint v-if="route.params.sessionId === 'new'" detached label="创建预览链接，可从地址栏复制。工作区服务重启后失效" :disabled-reason="blocked">
+            <ElButton :disabled="Boolean(blocked)" aria-label="创建预览链接" @click="createLink">
+              <Link2 :size="16" aria-hidden="true" /><span class="assistant-link-label">创建预览链接</span>
+            </ElButton>
+          </WorkbenchCommandHint>
+          <WorkbenchCommandHint v-else-if="state" detached label="结束会话；已保存的项目会保留" :disabled-reason="blocked">
             <ElButton :disabled="Boolean(blocked)" aria-label="结束会话" @click="endSession">
               <X :size="16" />
             </ElButton>
           </WorkbenchCommandHint>
         </div>
       </header>
+      <ModelSetupDialog v-if="showModelSetup" chinese :check="checkModel" @close="showModelSetup = false" />
       <p v-if="error" role="alert" class="assistant-error">
         {{ error }}
       </p>
       <div v-if="loading" class="assistant-empty" role="status">
-        正在连接工作区…
+        {{ locale.t('assistant.connecting', 'Connecting to workspace…') }}
       </div>
-      <section v-else-if="!workspace" class="assistant-connect">
-        <MessageSquare :size="28" aria-hidden="true" /><h2>打开 AI 工作区</h2>
-        <p>AI 对话和 MCP 共用本地工作区。表单文件保存在你指定的目录，模型密钥由本地服务管理。</p>
-        <code>config-form serve --workspace ./config-form-workspace</code>
-        <label for="assistant-service">本地服务地址</label><ElInput id="assistant-service" v-model="serviceAddress" placeholder="http://127.0.0.1:4332" />
-        <a v-if="serviceLink" :href="serviceLink" class="assistant-connect-link">打开工作区</a><p v-else role="alert">
-          请输入 localhost 或 127.0.0.1 的 HTTP 地址。
-        </p>
-        <p class="text-xs">
-          浏览器里的项目会保留；需要继续编辑时，可先导出项目 JSON，再导入本地工作区。
-        </p>
-      </section>
+      <WorkspaceConnection v-else-if="!workspace" />
       <template v-else>
         <div class="assistant-mobile-tabs" role="tablist" aria-label="对话与预览">
           <button v-for="tab in (['chat', 'preview'] as const)" :key="tab" role="tab" :aria-selected="mobileTab === tab" @click="mobileTab = tab">
-            {{ tab === 'chat' ? '对话' : '实时预览' }}<span v-if="tab === 'preview' && state" class="ml-1">{{ state.revision }}</span>
+            {{ tab === 'chat' ? '对话' : '实时预览' }}<span v-if="tab === 'preview' && state?.revision" class="ml-1">{{ state.revision }}</span>
           </button>
         </div>
         <div class="assistant-body" :data-mobile-tab="mobileTab">
           <section class="assistant-chat" aria-label="AI 对话">
             <div class="assistant-chat-heading">
-              <MessageSquare :size="16" /><strong>对话</strong><span class="ml-auto truncate">{{ status.configured ? status.model : 'MCP 可用' }}</span>
+              <MessageSquare :size="16" /><strong>对话</strong>
+              <span v-if="status.configured" class="ml-auto truncate">{{ status.model }}</span>
+              <ElButton v-else text size="small" class="assistant-setup ml-auto" @click="showModelSetup = true">
+                <Settings2 :size="14" aria-hidden="true" />配置模型
+              </ElButton>
             </div>
             <ChatThread class="assistant-messages" :turns="turns" chinese actions :status-label="turnStatus">
               <template #empty>
                 <div class="assistant-welcome">
-                  <h2>先描述你的表单</h2><p>字段、校验、布局都可以继续调整，每批修改会显示在右侧。</p>
+                  <h2>{{ projectId || state?.savedRevision !== undefined ? '想调整哪些地方？' : '想做一张什么表单？' }}</h2>
+                  <p>{{ status.configured ? '描述你需要的字段、校验或布局。可以先试用预览，满意后再保存。' : '配置模型后就能对话。你也可以先在设计中心添加字段、调整布局。' }}</p>
                 </div>
               </template>
             </ChatThread>
             <div class="assistant-composer">
-              <label v-if="!state" class="flex items-center justify-between gap-2 text-xs">组件库<ElSelect v-model="preset" aria-label="组件库" class="max-w-48"><ElOption value="studio" label="内置组件" /><ElOption value="element-plus" label="Element Plus" /><ElOption value="antd-vue" label="Ant Design Vue" /></ElSelect></label>
+              <label v-if="!state && !projectId" class="flex items-center justify-between gap-2 text-xs">组件库<ElSelect v-model="preset" aria-label="组件库" class="max-w-48"><ElOption value="studio" label="内置组件" /><ElOption value="element-plus" label="Element Plus" /><ElOption value="antd-vue" label="Ant Design Vue" /></ElSelect></label>
               <ChatComposer v-model="text" label="描述表单需求" placeholder="描述表单，或继续提出修改…" chinese :busy="sending || state?.busy" :disabled-reason="sendReason" @submit="send" @stop="stop">
                 <template #start>
-                  <span class="text-xs text-[var(--wb-muted)]">{{ connected ? '草稿可撤销' : '连接中断，正在重连…' }}</span>
+                  <span class="text-xs text-[var(--wb-muted)]">{{ !connected ? '连接中断，正在重连…' : state?.canUndo ? '可撤销上次修改' : '保存前仅影响预览' }}</span>
                 </template>
               </ChatComposer>
             </div>
           </section>
           <section class="assistant-preview" aria-label="实时表单预览">
             <div class="assistant-preview-heading">
-              <strong>实时预览</strong><span class="text-xs text-[var(--wb-muted)]">{{ state ? `第 ${state.revision} 次更新` : '等待生成' }}</span><div class="flex gap-1 ml-auto">
+              <strong>实时预览</strong><span class="text-xs text-[var(--wb-muted)]">{{ state?.revision ? `第 ${state.revision} 次更新` : state ? '当前版本' : '等待生成' }}</span><div class="flex gap-1 ml-auto">
                 <WorkbenchCommandHint v-for="device in (['desktop', 'mobile'] as const)" :key="device" :label="device === 'desktop' ? '桌面预览' : '手机预览'">
                   <button :aria-label="device === 'desktop' ? '桌面预览' : '手机预览'" :aria-pressed="breakpoint === device" class="assistant-device" @click="breakpoint = device">
                     <component :is="device === 'desktop' ? Monitor : Smartphone" :size="16" />

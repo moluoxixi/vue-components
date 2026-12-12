@@ -1,4 +1,4 @@
-import type { ProjectRecoveryDraftCapture, ProjectRecoveryDraftStore, WorkspaceBucket, WorkspaceRecords, WorkspaceRecordStore } from '@moluoxixi/config-form-model'
+import type { ProjectRecoveryDraftCapture, ProjectRecoveryDraftStore, WorkspaceBucket, WorkspaceImportOptions, WorkspaceRecords, WorkspaceRecordStore } from '@moluoxixi/config-form-model'
 import { importWorkspaceArchive, readWorkspaceArchive, WorkspaceStorageError } from '@moluoxixi/config-form-model'
 import { mapRepositoryArguments } from '@moluoxixi/config-form-studio/client'
 
@@ -33,6 +33,7 @@ export function createWorkspaceStorageApi(storage: { store: WorkspaceRecordStore
         return await importWorkspaceArchive(storage.store, input.archive, {
           expectedTarget: text(input.expectedTarget),
           replaceConflicts: input.replaceConflicts === true,
+          rollback: input.rollback as WorkspaceImportOptions['rollback'],
         })
       case 'draft-list':
         return await storage.drafts.list(input.projectId === undefined ? undefined : text(input.projectId))

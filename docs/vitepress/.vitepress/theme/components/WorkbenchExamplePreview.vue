@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DocumentationExample } from '../../../../../packages/component-intelligence-workbench/src/shared/services/documentation-feed'
+import type { DocumentationExample } from '@moluoxixi/ai-doc-assistant/api-contract'
 import { useData } from 'vitepress'
 import { computed, reactive } from 'vue'
 

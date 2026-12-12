@@ -7,9 +7,9 @@ import { extname } from 'node:path'
 import { NodeTypes } from '@vue/compiler-dom'
 import ts from 'typescript'
 import { createCheckerByJsonConfigBase } from 'vue-component-meta/lib/base.js'
-import { decodeUnicodeEscapes } from '../../extraction'
+import { decodeUnicodeEscapes, documentation, modelName, readVueMacros } from '../../extraction'
 import { nodeRange, objectProperty, propertyName, unwrap, walk } from './modules'
-import { messageOf, slash } from './project-files'
+import { distinctSources, messageOf, slash } from './project-files'
 import { createTypeGraph } from './type-graph'
 
 type Bodies = Pick<ComponentRecord, 'description' | 'tags' | 'typeParameters' | 'props' | 'events' | 'slots' | 'exposed' | 'extraction'>
@@ -32,11 +32,6 @@ function optionsLiteral(node: ts.Node): ts.ObjectLiteralExpression | undefined {
     return expr
   if (ts.isCallExpression(expr) && expr.arguments[0] && ts.isObjectLiteralExpression(expr.arguments[0]))
     return expr.arguments[0]
-}
-
-function documentation(node: ts.Node) {
-  const comment = ts.getJSDocCommentsAndTags(node).find(ts.isJSDoc)?.comment
-  return typeof comment === 'string' ? comment : null
 }
 
 function vueDeclarations(candidate: Candidate, source: SourceText) {
@@ -120,8 +115,8 @@ function vueDeclarations(candidate: Candidate, source: SourceText) {
         }
         if (call === 'defineModel') {
           const first = node.arguments[0]
-          if (!first || ts.isObjectLiteralExpression(first) || ts.isStringLiteralLike(first)) {
-            const name = first && ts.isStringLiteralLike(first) ? first.text : 'modelValue'
+          const name = modelName(first)
+          if (name !== undefined) {
             const source = nodeRange(unit, node)
             props.set(name, { source, raw: node.typeArguments?.[0]?.getText() ?? null })
             props.set(`${name === 'modelValue' ? 'model' : name}Modifiers`, { source, raw: null })
@@ -304,10 +299,6 @@ function fallbackType(text: string): TypeUse {
   return { raw: null, shape: { kind: 'other', text }, references: [] }
 }
 
-function distinctSources(sources: SourceRange[]) {
-  return Array.from(new Map(sources.map(source => [`${source.path}:${source.start.offset}:${source.end.offset}`, source])).values())
-}
-
 const { serializeCompilerOptions } = ts as typeof ts & {
   serializeCompilerOptions: (options: ts.CompilerOptions) => Map<string, unknown>
 }
@@ -394,7 +385,6 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
       const program = checker.getProgram()!
       const tsChecker = program.getTypeChecker()
       const types = createTypeGraph(tsChecker, project.host)
-      const authoredEvents = new Map<string, { source: SourceRange, description: string | null }[]>()
       const sourceFile = program.getSourceFile(file)
       const module = sourceFile && tsChecker.getSymbolAtLocation(sourceFile)
       const exported = module && tsChecker.getExportsOfModule(module).find(symbol => symbol.name === candidate.exportName)
@@ -403,46 +393,8 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
       const genericProps = signature?.typeParameters?.length && signature.parameters[0]
         ? tsChecker.getTypeOfSymbol(signature.parameters[0])
         : undefined
-      let compiledExpose: ts.Type | undefined
-      if (sourceFile && candidate.format === 'sfc') {
-        function eventDeclaration(name: string, node: ts.Node, description: string | null) {
-          const source = types.location(node)
-          if (!source)
-            return
-          const entries = authoredEvents.get(name) ?? []
-          entries.push({ source, description })
-          authoredEvents.set(name, entries)
-        }
-        walk(sourceFile, (node) => {
-          if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
-            && ['defineProps', 'defineEmits', 'defineSlots', 'defineExpose', 'defineModel'].includes(node.expression.text)) {
-            node.typeArguments?.forEach(types.captureAnnotation)
-            const annotation = node.typeArguments?.[0]
-            if (annotation && node.expression.text === 'defineEmits') {
-              const emissions = tsChecker.getTypeAtLocation(annotation)
-              for (const symbol of emissions.getProperties()) {
-                const description = ts.displayPartsToString(symbol.getDocumentationComment(tsChecker)) || null
-                for (const declaration of symbol.declarations ?? [])
-                  eventDeclaration(symbol.name, declaration, description)
-              }
-              for (const signature of emissions.getCallSignatures()) {
-                const declaration = signature.declaration
-                const parameter = signature.parameters[0]
-                if (!declaration || !parameter)
-                  continue
-                const names = tsChecker.getTypeOfSymbol(parameter)
-                for (const name of names.isUnion() ? names.types : [names]) {
-                  if (name.isStringLiteral())
-                    eventDeclaration(name.value, declaration, ts.displayPartsToString(signature.getDocumentationComment(tsChecker)) || null)
-                }
-              }
-            }
-          }
-          // Volar gives the expose argument its own type before combining it with public instance members.
-          if (details.exposeCall && ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === '__VLS_exposed')
-            compiledExpose = tsChecker.getTypeAtLocation(node)
-        })
-      }
+      const macros = candidate.format === 'sfc' ? readVueMacros(program, file) : undefined
+      macros?.annotations.forEach(types.captureAnnotation)
 
       function sourceFor(declarations: Declaration[], explicit?: SourceRange) {
         const result = memberSource(project, declarations).filter(item => !/\/node_modules\/@vue\/(?:runtime-core|runtime-dom)\//.test(item.path))
@@ -486,15 +438,16 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
         const parameters = call && last?.valueDeclaration && ts.isParameter(last.valueDeclaration) && last.valueDeclaration.dotDotDotToken
           ? types.tupleParameters(tsChecker.getTypeOfSymbol(last)) ?? types.signatureParameters(call, 1)
           : call ? types.signatureParameters(call, 1) : []
-        const declared = authoredEvents.get(event.name) ?? []
-        const authored = details.events.get(event.name) ?? declared[0]
+        const declared = macros?.events.get(event.name)
+        const sources = declared?.declarations.map(types.location).filter(source => source !== undefined) ?? []
+        const authored = details.events.get(event.name)
         const projected = member(event, {
           raw: null,
           shape: { kind: 'tuple', text: event.type, members: parameters.map(parameter => parameter.type.shape) },
           references: parameters.flatMap(parameter => parameter.type.references),
-        }, authored?.source)
-        projected.description ??= authored?.description ?? null
-        projected.source = distinctSources([...projected.source, ...declared.map(item => item.source)])
+        }, authored?.source ?? sources[0])
+        projected.description ??= authored?.description ?? declared?.description ?? null
+        projected.source = distinctSources([...projected.source, ...sources])
         const original = events.get(event.name)
         if (original) {
           original.signatures.push(parameters)
@@ -530,15 +483,19 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
         const projected = member(slot, type, slot.declarations.length ? undefined : authored?.source)
         return { ...projected, description: projected.description ?? authored?.description ?? null, parameters, dynamic: false }
       })
-      for (const index of slotType ? tsChecker.getIndexInfosOfType(slotType) : []) {
+      // The projected slots may keep named members while losing the original index signature.
+      const indexedSlots = macros?.slots ?? slotType
+      for (const index of indexedSlots ? tsChecker.getIndexInfosOfType(indexedSlots) : []) {
+        if (!index.declaration)
+          continue
         const call = tsChecker.getNonNullableType(index.type).getCallSignatures()[0]
-        const source = index.declaration && types.location(index.declaration)
+        const source = types.location(index.declaration)
         if (!call || !source)
           continue
         const parameters = types.signatureParameters(call)
         slots.push({
           name: `[${tsChecker.typeToString(index.keyType)}]`,
-          description: null,
+          description: documentation(index.declaration),
           dynamic: true,
           parameters,
           type: parameters[0]?.type ?? fallbackType('void'),
@@ -564,13 +521,12 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
       if (missing.has('slots'))
         report('SLOT_SCOPE_INCOMPLETE', 'Some slot declarations had no confirmed parameter type.')
 
-      const provenExpose = compiledExpose && !(compiledExpose.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))
-      const confirmed = new Set([...details.exposeNames.keys(), ...provenExpose ? compiledExpose!.getProperties().map(item => item.name) : []])
+      const confirmed = new Set([...details.exposeNames.keys(), ...macros?.exposed ?? []])
       const exposed = meta.exposed.filter(item => confirmed.has(item.name)).map((item) => {
         const projected = member(item, types.use(item.getTypeObject()), details.exposeNames.get(item.name) ?? details.exposeCall)
         return { ...projected, origin: 'direct' as const }
       })
-      if ((details.hasDynamicExpose && !provenExpose) || exposed.length < confirmed.size) {
+      if ((details.hasDynamicExpose && !macros?.exposed) || exposed.length < confirmed.size) {
         missing.add('exposed')
         report('EXPOSE_INCOMPLETE', 'Some exposed members could not be confirmed from the Vue checker and static expose declarations.')
       }
@@ -611,9 +567,28 @@ export function createVueAnalyzer(project: Project, candidates: Iterable<Candida
         missing.add('types')
         report('TYPE_REFERENCE_UNRESOLVED', `Unresolved types: ${types.unresolved().join(', ')}.`)
       }
-      if (types.limited()) {
+      if (types.limited.size) {
         missing.add('types')
-        report('TYPE_STRUCTURE_LIMIT', 'Large inferred types retain their display text and declaration references; inline expansion was limited.')
+        // Name only declarations whose own expansion hit the budget. A separate
+        // referenced declaration may be limited while the member itself is complete.
+        const affected = new Map<string, SourceRange | undefined>()
+        for (const [group, members] of [['props', props], ['events', [...events.values()]], ['slots', slots], ['exposed', exposed]] as const) {
+          for (const item of members) {
+            const parameters = 'signatures' in item ? item.signatures.flat() : 'parameters' in item ? item.parameters : []
+            if (types.limited.has(item.type) || parameters.some(parameter => types.limited.has(parameter.type)))
+              affected.set(`${group}.${item.name}`, item.source[0])
+          }
+        }
+        for (const definition of definitions) {
+          for (const field of definition.fields) {
+            if (types.limited.has(field.type))
+              affected.set(`${definition.name}.${field.name}`, field.source)
+          }
+        }
+        const names = [...affected.keys()].slice(0, 12)
+        const more = affected.size > names.length ? ` (+${affected.size - names.length})` : ''
+        const locations = names.length ? ` Affected declarations: ${names.join(', ')}${more}.` : ''
+        report('TYPE_STRUCTURE_LIMIT', `Large inferred types retain their display text and declaration references; inline expansion was limited.${locations}`, affected.values().next().value)
       }
       if (missing.has('sources')) {
         // Expose source is supplied by the explicit macro even if the generated member had no map.

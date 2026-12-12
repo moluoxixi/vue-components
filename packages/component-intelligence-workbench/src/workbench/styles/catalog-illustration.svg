@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 368 152" fill="none">
+  <defs>
+    <pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".85" fill="#7690CE" opacity=".34"/>
+    </pattern>
+    <linearGradient id="sheet" x2=".7" y2="1">
+      <stop stop-color="#FFF"/>
+      <stop offset="1" stop-color="#E4EDFF"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".1" y2="1">
+      <stop stop-color="#789EFF"/>
+      <stop offset="1" stop-color="#345EEE"/>
+    </linearGradient>
+    <path id="tile" d="m0-13 24 12v3L0 15-24 2v-3z"/>
+    <g id="spark" stroke="#89AAFF" stroke-width="1.5" stroke-linecap="round">
+      <path d="M-4 0h8m-4-4v8"/>
+    </g>
+  </defs>
+  <path fill="url(#dots)" d="M22 10h327v134H22z"/>
+  <g stroke="#98B0EC" stroke-linejoin="round">
+    <path d="m52 49 161 85 133-73M90 125l213-111M28 96l135-73" opacity=".58" stroke-dasharray="3 4"/>
+    <path d="m96 88 122-62 97 49-121 62z" fill="#789BFF" fill-opacity=".12"/>
+    <circle cx="91" cy="125" r="3" fill="#DCE7FF"/>
+    <circle cx="52" cy="49" r="3" fill="#DCE7FF"/>
+  </g>
+  <g transform="matrix(.91 -.47 .89 .46 96 82)">
+    <rect width="134" height="110" y="3" x="-4" rx="10" fill="#A6BFFF"/>
+    <rect width="134" height="110" rx="10" fill="url(#sheet)" stroke="#8CA5EC" stroke-width="1.6"/>
+    <rect x="12" y="12" width="52" height="8" rx="4" fill="#638AFF"/>
+    <rect x="102" y="11" width="20" height="10" rx="4" fill="#CEDDFF"/>
+    <rect x="12" y="31" width="110" height="67" rx="6" fill="#FFF" stroke="#C1D3FF" stroke-width="1.5"/>
+    <path d="M12 39q0-8 8-8h94q8 0 8 8v9H12z" fill="#CADAFF"/>
+    <path d="M12 65h110M12 81h110M54 31v67m35-67v67" stroke="#DBE6FF" stroke-width="2"/>
+    <path d="M20 56h19M20 73h23M20 89h16M62 56h14M62 73h18M62 89h11" stroke="#ACC4FF" stroke-linecap="round" stroke-width="4"/>
+    <path d="M100 56h10M100 73h10M100 89h10" stroke="#648BFF" stroke-linecap="round" stroke-width="5"/>
+  </g>
+  <g transform="matrix(1 -.49 0 1 80 64)">
+    <rect x="-4" y="-3" width="68" height="54" rx="8" fill="#234ED1"/>
+    <rect width="68" height="54" rx="8" fill="url(#blue)" stroke="#7499FF"/>
+    <path d="m23 20-8 7 8 7m22-14 8 7-8 7M38 15l-8 24" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(293 75)">
+    <use href="#tile" y="13" fill="#325ADF"/>
+    <use href="#tile" y="8" fill="#80A5FF"/>
+    <use href="#tile" y="2" fill="#C6DBFF"/>
+    <path d="m0-16 24 12L0 9-24-4z" fill="url(#blue)" stroke="#8AABFF"/>
+    <path d="M-8-4h16M0-9V1" stroke="white" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <use href="#spark" x="158" y="19"/>
+  <use href="#spark" x="49" y="112"/>
+  <use href="#spark" x="326" y="32"/>
+</svg>

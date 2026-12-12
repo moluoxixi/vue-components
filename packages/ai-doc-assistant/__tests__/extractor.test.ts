@@ -132,6 +132,7 @@ describe('extractContract — vue-component-meta 引擎', () => {
     expect(slotNames).toContain('default')
     expect(slotNames).toContain('[dynamic]')
     const dynamicSlot = c.slots.find(s => s.name === '[dynamic]')!
+    expect(dynamicSlot.description).toBe('按列名动态声明的单元格插槽')
     expect(dynamicSlot.scopeType).toBe('{ row: { id: string }, columnIndex: number }')
     expect(dynamicSlot.typeRefs).toEqual([])
     // 不出现 vue-docgen 旧引擎误判的伪插槽 name
@@ -309,6 +310,11 @@ describe('extractContracts — real workspace package types', () => {
     const componentContracts = await extractContracts(
       [
         {
+          exportName: 'ConfigTable',
+          filePath: component('ConfigTable/components/index.vue'),
+          packageName: '@moluoxixi/components',
+        },
+        {
           exportName: 'PopoverTableSelect',
           filePath: component('PopoverTableSelect/components/index.vue'),
           packageName: '@moluoxixi/components',
@@ -318,6 +324,31 @@ describe('extractContracts — real workspace package types', () => {
     )
     contracts = [...antdContracts, ...componentContracts]
   }, 30_000)
+
+  it('保留导入的事件重载和 defineModel 各自的源码说明', () => {
+    const table = contracts.find(item => item.name === 'ConfigTable')!
+    expect(table.emits.find(event => event.name === 'cellClick')?.description).toContain('单击单元格')
+    expect(table.emits.find(event => event.name === 'update:currentPage')?.description).toContain('翻页')
+  })
+
+  it('展开 defineExpose 的对象展开项，排除实例自带的属性、监听器和插槽', () => {
+    const table = contracts.find(item => item.name === 'ConfigTable')!
+    expect(table.exposed?.map(member => member.name).sort()).toEqual([
+      'mode',
+      'setMode',
+      'clearMode',
+      'setRowMode',
+      'clearRowMode',
+      'getRowMode',
+      'setCellMode',
+      'clearCellMode',
+      'getCellMode',
+      'clearAllRowModes',
+      'clearAllCellModes',
+      'clearAllModes',
+    ].sort())
+    expect(table.slots.find(slot => slot.name === '[dynamic]')?.description).toContain('自定义单元格')
+  })
 
   it('展开 ConfigForm 泛型 emit payload 的字段与依赖定义', () => {
     const contract = contracts.find(item => item.name === 'AntdConfigForm')!

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChatWorkspaceLayout } from '../types'
 import { ChevronDown, ChevronUp, LoaderCircle, Maximize2, MessageCircle, Minus, PanelBottom } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch, watchEffect } from 'vue'
 
 const props = withDefaults(defineProps<{
   layout?: ChatWorkspaceLayout
@@ -11,6 +11,8 @@ const props = withDefaults(defineProps<{
   busy?: boolean
   status?: string
   hasHistory?: boolean
+  /** 首次显示对话记录时才挂载默认插槽，之后收起仍保留内容和滚动位置。 */
+  lazyHistory?: boolean
 }>(), { layout: 'bottom', label: 'Agent', hasHistory: true })
 const emit = defineEmits<{
   'update:layout': [layout: ChatWorkspaceLayout]
@@ -27,6 +29,7 @@ const historyHeight = ref(280)
 const panelLayout = ref(props.layout)
 const bottom = computed(() => panelLayout.value === 'bottom')
 const historyOpen = computed(() => !bottom.value || (props.hasHistory && historyExpanded.value))
+const historyMounted = ref(false)
 const expandLabel = computed(() => props.chinese ? `展开 ${props.label}` : `Expand ${props.label}`)
 const minimizeLabel = computed(() => props.chinese ? `收起 ${props.label}` : `Collapse ${props.label}`)
 const layoutLabel = computed(() => bottom.value
@@ -88,6 +91,10 @@ function resizeWithKeyboard(event: KeyboardEvent): void {
   setHistoryHeight((history.value?.offsetHeight ?? historyHeight.value) + (event.key === 'ArrowUp' ? 24 : -24))
 }
 
+watchEffect(() => {
+  if (!props.lazyHistory || (historyOpen.value && !props.collapsed))
+    historyMounted.value = true
+})
 watch(() => props.busy, (busy) => {
   if (busy)
     historyExpanded.value = true
@@ -176,7 +183,7 @@ defineExpose({ showHistory: () => historyExpanded.value = true })
           </div>
         </header>
         <div v-show="historyOpen" :id="historyId" ref="history" class="ai-chat-workspace__body">
-          <slot />
+          <slot v-if="historyMounted" />
         </div>
         <footer class="ai-chat-workspace__footer">
           <slot name="footer" />

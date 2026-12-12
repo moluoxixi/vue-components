@@ -59,17 +59,29 @@
   display: grid;
   width: 100%;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  @apply gap-3;
+  @apply gap-2;
 }
 
 .project-creation-adapter.el-radio.is-bordered {
   min-width: 0;
-  min-height: 56px;
+  position: relative;
+  min-height: 84px;
   height: auto;
-  @apply m-0 p-3;
-  border-color: var(--wb-control-border);
-  border-radius: 6px;
+  justify-content: center;
+  @apply m-0 py-3 px-2;
+  border-color: var(--wb-field-border);
+  border-radius: 10px;
   background: var(--wb-surface);
+}
+
+.project-creation-adapter.el-radio.is-bordered:not(.is-disabled):hover {
+  border-color: var(--wb-accent-line);
+}
+
+.project-creation-adapter .el-radio__input {
+  position: absolute;
+  top: 8px;
+  right: 8px;
 }
 
 .project-creation-adapter.el-radio.is-bordered.is-checked {
@@ -77,24 +89,43 @@
   background: var(--wb-accent-soft);
 }
 
-.project-creation-adapter .el-radio__label {
+.project-creation-adapter.el-radio.is-bordered .el-radio__label {
   display: flex;
+  flex-direction: column;
+  @apply p-0;
   min-width: 0;
   align-items: center;
   @apply gap-2;
   color: var(--wb-text-strong);
   font-size: 13px;
   line-height: 1.4;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .project-creation-adapter .el-radio__label svg {
   flex: none;
-  color: var(--wb-accent-text);
+  color: inherit;
 }
 
 .project-creation-adapter.el-radio.is-bordered.is-checked .el-radio__label {
   color: var(--wb-accent-text);
+}
+
+.project-creation-help {
+  @apply m-0;
+  color: var(--wb-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.project-creation-field .el-input__wrapper {
+  min-height: 38px;
+  border-radius: 9px;
+}
+
+.project-creation-footer .el-button {
+  min-height: 36px;
+  border-radius: 9px;
 }
 
 .project-creation-footer {
@@ -125,20 +156,24 @@
 .project-creation-dialog.el-dialog {
   @apply p-0;
   overflow: hidden;
-  border: 1px solid var(--wb-control-border);
-  border-radius: 8px;
+  border: 1px solid var(--wb-field-border);
+  border-radius: 16px;
   background: var(--wb-surface);
   letter-spacing: 0;
 }
 
 .project-creation-dialog .el-dialog__header {
-  @apply m-0 py-4 px-4;
-  border-bottom: 1px solid var(--wb-separator);
+  @apply m-0 pt-4 px-4 pb-0;
+}
+
+.project-creation-dialog .el-dialog__headerbtn {
+  top: 6px;
+  right: 4px;
 }
 
 .project-creation-dialog .el-dialog__title {
   color: var(--wb-text-strong);
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
 }
 
@@ -148,7 +183,14 @@
   overflow: auto;
 }
 
-@media (max-width: 440px) {
+@media (max-width: 520px) {
+  .project-creation-adapter.el-radio.is-bordered {
+    justify-content: flex-start;
+    min-height: 44px;
+    @apply py-2 px-3;
+  }
+  .project-creation-adapter.el-radio.is-bordered .el-radio__label { flex-direction: row; }
+  .project-creation-adapter .el-radio__input { top: 50%; right: 12px; transform: translateY(-50%); }
   .project-creation-header { @apply px-3; }
   .project-creation-adapters { grid-template-columns: minmax(0, 1fr); }
   .project-creation-dialog .el-dialog__header { @apply px-4; }

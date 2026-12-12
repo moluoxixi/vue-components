@@ -232,9 +232,6 @@ function cssBackend(): SourceStyleBackend {
     classes: CSS_CLASSES,
     themeSource,
     stylesSource: theme => `${themeSource(theme) ? '@import \'./theme.css\';\n\n' : ''}${PROJECT_STYLES}`,
-    rawEntrySource({ imports, styleImports, libraryUses }) {
-      return `import { createApp } from 'vue'\nimport App from './App.vue'\nimport { router } from './router'\n${imports.join('\n')}${imports.length ? '\n' : ''}${styleImports.join('\n')}${styleImports.length ? '\n' : ''}import './styles.css'\n\ncreateApp(App)${libraryUses.map(item => `.use(${item})`).join('')}.mount('#app')\n`
-    },
     bindingEntrySource(styleImports) {
       return `${styleImports.join('\n')}${styleImports.length ? '\n' : ''}import './styles.css'\nexport type * from './host.ts'\n`
     },
@@ -271,9 +268,6 @@ ${themeSource(theme) ? '@import \'./theme.css\';\n' : ''}
   button, input, select, textarea { font: inherit; }
 }
 `,
-    rawEntrySource({ imports, styleImports, libraryUses }) {
-      return `import { createApp } from 'vue'\nimport App from './App.vue'\nimport { router } from './router'\n${imports.join('\n')}${imports.length ? '\n' : ''}${styleImports.join('\n')}${styleImports.length ? '\n' : ''}import './styles.css'\n\ncreateApp(App)${libraryUses.map(item => `.use(${item})`).join('')}.mount('#app')\n`
-    },
     bindingEntrySource(styleImports) {
       return `${styleImports.join('\n')}${styleImports.length ? '\n' : ''}import './styles.css'\nexport type * from './host.ts'\n`
     },

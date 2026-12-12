@@ -97,7 +97,7 @@ export type SourceSemanticListenerMap = Readonly<Partial<Record<
 >>>
 
 export interface SourceComponentResolution {
-  /** Empty for native HTML elements. Library plugins are installed once from `library`. */
+  /** Empty for native HTML elements. Built-in UI components are registered once in the Vue entry. */
   moduleSpecifier: string
   /** Empty for native HTML elements. */
   importName: string

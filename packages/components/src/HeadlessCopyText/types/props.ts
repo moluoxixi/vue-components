@@ -1,8 +1,8 @@
 export interface HeadlessCopyTextProps {
-  /** Plain text written to the clipboard. */
+  /** 要写入剪贴板的纯文本。 */
   text: string
-  /** Prevent copy commands while preserving the slot state. */
+  /** 禁用复制操作，插槽仍能读取组件状态。 */
   disabled?: boolean
-  /** Time before the copied state resets. Set to 0 to keep it until the next command. */
+  /** 复制成功后保留提示的毫秒数。设为 0 时保留至下一次操作。 */
   resetDelay?: number
 }

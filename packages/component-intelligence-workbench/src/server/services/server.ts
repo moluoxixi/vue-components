@@ -10,12 +10,12 @@ import { openSourceInEditor } from '@moluoxixi/open-in-editor'
 import { z } from 'zod'
 import { ExampleAssets } from '../../assets/index.js'
 import { atomicFile, errorMessage, existingDirectory, guardedPath, inside, isMissing, lockFile } from '../../local/index.js'
-import { assetJsonSchema, exampleDraft, exportFormat, importStrategy, isPortablePath, TRANSFER_LIMIT, transferInput } from '../../shared/index.js'
+import { assetJsonSchema, diagnosticTitle, EXAMPLE_COMPONENT_LIMIT, exampleDraft, exportFormat, importStrategy, isPortablePath, page, TRANSFER_LIMIT, transferInput } from '../../shared/index.js'
 import { assistantInput, ComponentAssistant } from './assistant.js'
 import { canDeliver, deliveryChange, exportSelectedManifests, selectedComponentExport, syncDocumentation } from './delivery.js'
 import { readEditorPreferences, saveEditorPreferences, sourceReference } from './editor-preferences.js'
 import { buildGraph } from './graph.js'
-import { page, Projects, projectSettings, recentComponents } from './projects.js'
+import { Projects, projectSettings, recentComponents } from './projects.js'
 
 export interface WorkbenchOptions {
   root: string
@@ -36,8 +36,10 @@ const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js
 const uuid = z.uuid()
 const assetAction = z.strictObject({ expected: uuid })
 const saveAsset = z.strictObject({ draft: exampleDraft, id: uuid.optional(), expected: uuid.optional(), note: z.string().max(500).optional(), token: uuid.optional(), base: uuid.optional() })
-const transfer = z.strictObject({ input: transferInput, fingerprint: z.string().length(64).optional(), strategy: importStrategy.optional(), associations: z.record(z.string().regex(/^\d+$/), z.array(z.string().max(1200)).max(120)).optional() })
-const backup = z.strictObject({ input: transferInput, fingerprint: z.string().length(64).optional(), commit: z.boolean().default(false) })
+const transfer = z.strictObject({ input: transferInput, fingerprint: z.string().length(64).optional(), strategy: importStrategy.optional(), associations: z.record(z.string().regex(/^\d+$/), z.array(z.string().max(1200)).max(EXAMPLE_COMPONENT_LIMIT)).optional() })
+const recovery = z.strictObject({ fingerprint: z.string().length(64).optional(), commit: z.boolean().default(false) })
+const backup = recovery.extend({ input: transferInput })
+const localBackup = recovery.extend({ id: uuid })
 const exportBody = z.strictObject({ ids: z.array(uuid).max(2000).optional(), format: exportFormat, saveTo: z.string().max(500).optional() })
 const modelError = new HttpError(503, '本地服务尚未配置 AI。请设置模型环境变量后重启。')
 const storageFailureCodes = new Set(['EACCES', 'EPERM', 'EISDIR', 'ENOTDIR', 'EIO', 'ENOSPC', 'EROFS', 'ERR_SQLITE_ERROR'])
@@ -108,10 +110,14 @@ export async function startWorkbench(options: WorkbenchOptions) {
         unlock()
       }
     }
+    const updateScanDirectories = () => projects.setFileDirectories([join(data, 'files'), ...assets.fileDirectories()])
+    updateScanDirectories()
     const assistant = new ComponentAssistant(options.env ?? process.env, projects, (id, asset) => assets.get(id, asset))
     const origins = (host: string, origin?: string) => /^(?:127\.0\.0\.1|localhost):\d+$/.test(host) && (!origin || origin === `http://${host}`)
     const web = fileURLToPath(new URL('../../../web/', import.meta.url))
-    const index = readFileSync(join(web, 'index.html'))
+    const entryFile = () => guardedPath(web, 'index.html', false)
+    if (!statSync(entryFile()).isFile())
+      throw new Error('工作台前端入口不存在，请重新构建。')
 
     function fileTarget(path: string) {
       const destination = resolve(data, path)
@@ -171,8 +177,19 @@ export async function startWorkbench(options: WorkbenchOptions) {
               createReadStream(file).on('error', () => response.destroy()).pipe(response)
           }
           else {
+            // A running server can outlive a Vite build. Re-read the small entry
+            // document on navigation so it always points to the current hashed files.
+            let entry: Buffer
+            try {
+              entry = readFileSync(entryFile())
+            }
+            catch (error) {
+              if (isMissing(error))
+                throw new HttpError(503, '工作台资源暂时不可用，请在构建完成后刷新页面。')
+              throw error
+            }
             response.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' })
-            response.end(method === 'HEAD' ? undefined : index)
+            response.end(method === 'HEAD' ? undefined : entry)
           }
           return
         }
@@ -193,18 +210,30 @@ export async function startWorkbench(options: WorkbenchOptions) {
           if (method === 'POST')
             return sendJson(response, saveEditorPreferences(data, await readJson(request)))
         }
-        if (section === 'storage') {
+        if (section === 'storage' && action === undefined) {
           if (!key && method === 'GET')
             return sendJson(response, { ...assets.storage(), exportDirectory, aiConfigured: assistant.configured() })
           if (!key && method === 'POST') {
             const body = z.strictObject({ mode: z.enum(['sqlite', 'files']), path: z.string().trim().min(1).max(800).optional() }).parse(await readJson(request))
-            return sendJson(response, assets.switch(body.mode, body.path ? fileTarget(body.path) : undefined))
+            const storage = assets.switch(body.mode, body.path ? fileTarget(body.path) : undefined)
+            updateScanDirectories()
+            return sendJson(response, storage)
           }
           if (key === 'backup' && method === 'GET')
             return exported(response, assets.backup())
-          if (key === 'restore' && method === 'POST') {
+          if (key === 'backup-local' && method === 'GET')
+            return sendJson(response, assets.localBackups(exportDirectory))
+          if (key === 'backup-local' && method === 'POST') {
+            z.strictObject({}).parse(await readJson(request))
+            return sendJson(response, assets.backupLocal(exportDirectory), 201)
+          }
+          if ((key === 'restore' || key === 'restore-local') && method === 'POST') {
+            if (key === 'restore-local') {
+              const { id, fingerprint, commit } = localBackup.parse(await readJson(request))
+              return sendJson(response, assets.restoreLocal(exportDirectory, id, projects.registeredIds(), fingerprint ?? '', commit))
+            }
             const { input, fingerprint, commit } = backup.parse(await readJson(request, bodyLimit))
-            return sendJson(response, assets.restoreBackup(input, new Set(projects.list().projects.map(item => item.id)), fingerprint ?? '', commit))
+            return sendJson(response, assets.restoreBackup(input, projects.registeredIds(), fingerprint ?? '', commit))
           }
         }
         if (section !== 'projects')
@@ -213,7 +242,15 @@ export async function startWorkbench(options: WorkbenchOptions) {
           return sendJson(response, projects.list())
         if (!key && method === 'POST')
           return sendJson(response, projects.upsert(projectSettings.parse(await readJson(request))), 201)
+        if (key === 'preflight' && !action && method === 'POST') {
+          const { directory } = projectSettings.parse(await readJson(request))
+          return sendJson(response, projects.preflight(directory))
+        }
         const registered = projects.byId(key)
+        if (action === 'components' && arg === 'names' && !extra && method === 'POST') {
+          const ids = exampleDraft.shape.componentIds.parse(await readJson(request))
+          return sendJson(response, projects.componentNames(key, ids))
+        }
         if (action === 'settings' && !arg && method === 'POST')
           return sendJson(response, projects.upsert(projectSettings.parse(await readJson(request)), key))
         if (action === 'open-editor' && !arg && method === 'POST') {
@@ -231,16 +268,14 @@ export async function startWorkbench(options: WorkbenchOptions) {
           const info = projects.info(key)
           const manifest = info ? projects.view(key).manifest : undefined
           const history = projects.history(key)
-          const recentAssets = assets.list(key)
           const value: ProjectOverview = {
             registration: registered,
+            preflight: projects.indexError(key) ? undefined : projects.preflight(registered.directory, manifest),
             indexError: projects.indexError(key),
             info,
             history,
-            assetCount: recentAssets.length,
+            ...assets.overview(key, manifest),
             publicComponents: manifest?.components.filter(item => item.visibility === 'public').length ?? 0,
-            aiAssetCount: recentAssets.filter(asset => asset.origin === 'ai').length,
-            recentAssets: recentAssets.slice(0, 5),
             diagnostics: manifest?.diagnostics.slice(0, 5) ?? [],
             recentComponents: recentComponents(history.find(job => job.result && job.result.changes.mode !== 'unchanged'), manifest?.components ?? []),
             delivery: { ...projects.delivery(key), connected: Boolean(documentationDirectory) },
@@ -283,14 +318,7 @@ export async function startWorkbench(options: WorkbenchOptions) {
           if (method === 'GET') {
             if (arg)
               return sendJson(response, assets.get(key, uuid.parse(arg)))
-            const { items, componentNames, ...facets } = assets.search(key, query)
-            const result = page(items, query)
-            const ids = new Set(result.items.flatMap(item => item.componentIds))
-            const names = Object.fromEntries([...ids].flatMap((id) => {
-              const name = componentNames.get(id)
-              return name ? [[id, name]] : []
-            }))
-            return sendJson(response, { ...facets, ...result, componentNames: names })
+            return sendJson(response, assets.search(key, query))
           }
           if (method === 'POST' && arg === 'export') {
             const { ids, format, saveTo } = exportBody.parse(await readJson(request))
@@ -347,24 +375,44 @@ export async function startWorkbench(options: WorkbenchOptions) {
         if (method !== 'GET')
           throw new HttpError(404, '接口不存在。')
         const { core, directory } = projects.service(key)
-        const manifest = () => projects.view(key).manifest
         const matches = textMatcher(query.get('q'))
         switch (action) {
-          case 'components': return sendJson(response, projects.components(key, query))
-          case 'component': return sendJson(response, core.getComponent(arg, directory))
+          case 'components': {
+            const selections = assets.selectedVersions(key, projects.delivery(key).exampleVersions)
+            return sendJson(response, projects.components(key, query, assets.componentCounts(key), selections))
+          }
+          case 'component': {
+            const detail = core.getComponent(arg, directory)
+            const selected = assets.selectedVersions(key, projects.delivery(key).exampleVersions).get(detail.component.id)
+            return sendJson(response, {
+              ...detail,
+              diagnostics: projects.view(key).diagnostics.filter(issue => issue.componentId === detail.component.id),
+              savedExamples: assets.componentCounts(key).get(detail.component.id) ?? 0,
+              selectedVersions: selected?.map(({ id, version }) => ({
+                id,
+                version: version.id,
+                number: version.number,
+                name: version.draft.name,
+              })) ?? [],
+            })
+          }
           case 'type': return sendJson(response, core.getTypeDefinition(arg, directory))
           case 'relations': {
             const relationships = core.getRelations(arg, directory)
-            const ids = new Set([...relationships.dependencies.map(link => link.to), ...relationships.referencedBy.map(link => link.from)])
-            const componentNames = Object.fromEntries(projects.view(key).summaries.filter(item => ids.has(item.id)).map(item => [item.id, item.name]))
-            return sendJson(response, { ...relationships, componentNames })
+            const ids = [...relationships.dependencies.map(link => link.to), ...relationships.referencedBy.map(link => link.from)]
+            return sendJson(response, { ...relationships, componentNames: projects.componentNames(key, ids) })
           }
           case 'example': return sendJson(response, core.getExample(arg, extra, directory))
           case 'evidence': return sendJson(response, projects.evidence(key, { path: query.get('path') ?? '', start: Number(query.get('start')), end: Number(query.get('end')) }).evidence)
           case 'types': return sendJson(response, page(projects.view(key).types.filter(item => (!query.get('kind') || query.get('kind') === item.kind) && matches([item.name, item.description ?? '', item.source.path])), query))
           case 'examples': return sendJson(response, page(projects.view(key).examples.filter(item => (!query.get('kind') || query.get('kind') === item.kind) && (!query.get('component') || query.get('component') === item.componentId) && (!query.get('composition') || item.composedWith.length) && matches([item.binding, item.componentName, item.source.path])), query))
-          case 'graph': return sendJson(response, buildGraph(manifest(), query.get('root'), new Set(query.getAll('kind')), query.get('depth') === '2' ? 2 : 1, query.get('scope') === 'components'))
-          case 'diagnostics': return sendJson(response, page(manifest().diagnostics.filter(item => (!query.get('severity') || query.get('severity') === item.severity) && matches([item.code, item.message, item.source?.path ?? ''])), query))
+          case 'graph': return sendJson(response, buildGraph(projects.view(key).manifest, query.get('root'), new Set(query.getAll('kind')), query.get('depth') === '2' ? 2 : 1, query.get('scope') === 'components'))
+          case 'diagnostics': {
+            const severity = query.get('severity')
+            const issues = projects.view(key).diagnostics.filter(item => (!severity || item.severity === severity)
+              && matches([item.code, item.message, diagnosticTitle(item.code) ?? '', item.componentName ?? '', item.declaration ?? '', item.source?.path ?? '']))
+            return sendJson(response, page(issues, query))
+          }
           case 'manifest': {
             const exported = core.exportManifest(directory, arg)
             return response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${exported.filename}"`, 'Cache-Control': 'no-store' }).end(exported.json)
@@ -408,7 +456,7 @@ export async function startWorkbench(options: WorkbenchOptions) {
     try {
       for (const directory of options.initialProjects ?? []) {
         const project = projects.upsert({ directory, excludes: [] })
-        if (options.scan && !projects.info(project.id))
+        if (options.scan && !projects.busy(project.id) && !projects.info(project.id))
           projects.scan(project.id, true)
       }
     }

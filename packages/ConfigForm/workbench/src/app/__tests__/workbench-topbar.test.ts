@@ -34,10 +34,11 @@ describe('workbench topbar', () => {
 
   afterEach(() => document.body.replaceChildren())
 
-  it('places source handoff on the right and keeps design and preview as icon buttons', async () => {
+  it('places handoff on the right and labels design and preview alongside their icons', async () => {
     const wrapper = mountTopbar()
     const modes = wrapper.get('.workbench-view-switch')
-    expect(modes.findAll('button').map(button => button.text())).toEqual(['', ''])
+    expect(modes.findAll('button').map(button => button.text())).toEqual(['Design', 'Preview'])
+    expect(modes.findAll('button svg')).toHaveLength(2)
     expect(modes.get('button[aria-label="Design"]').attributes('aria-pressed')).toBe('true')
     await modes.get('button[aria-label="Show preview"]').trigger('click')
     expect(wrapper.emitted('togglePreview')).toHaveLength(1)

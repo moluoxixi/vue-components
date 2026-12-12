@@ -15,6 +15,7 @@ import {
 } from '../composables'
 import { PopoverTableSelectBase } from './components'
 
+/** 用输入框触发弹出表格，支持远程筛选、分页和选中行回填。 */
 defineOptions({
   name: 'PopoverTableSelect',
   inheritAttrs: false,
@@ -45,9 +46,13 @@ const emit = defineEmits<PopoverTableSelectEmits>()
 
 const slots = defineSlots<PopoverTableSelectSlots>()
 
+/** 控制表格弹层的显示状态，打开时为 true。 */
 const popoverModel = defineModel<boolean>({ default: false })
+/** 与输入框双向绑定的文本，输入或清空时更新。 */
 const inputValue = defineModel<string>('inputValue', { default: '' })
+/** 翻页时同步更新当前页码。 */
 const currentPage = defineModel<number>('currentPage', { default: 1 })
+/** 调整分页大小时同步更新每页条数。 */
 const pageSize = defineModel<number>('pageSize', { default: 10 })
 
 const inputRef = useTemplateRef<InputInstance>('inputRef')

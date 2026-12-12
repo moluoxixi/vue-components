@@ -51,6 +51,7 @@ function render(projects: ProjectSummary[], readProjectHome?: (id: string) => Pr
   const wrapper = mount(ProjectManager, {
     attachTo: document.body,
     props: { controller, readProjectHome, ui: { message: ref(''), clearMessage: vi.fn(), paletteFamily: ref('ink'), resolvedTheme: ref('light') } },
+    slots: { starters: '<section data-starters>Starter templates</section>' },
     global: { stubs: { ElDialog: true } },
   })
   wrappers.push(wrapper)
@@ -58,6 +59,17 @@ function render(projects: ProjectSummary[], readProjectHome?: (id: string) => Pr
 }
 
 describe('project discovery and opening', () => {
+  it('shows starter templates for new workspaces and hides them during project searches', async () => {
+    const start = render([])
+    expect(start.wrapper.find('[data-starters]').exists()).toBe(true)
+    const { wrapper } = render([project('New', '2026-10-09T10:00:00Z')])
+    expect(wrapper.find('[data-starters]').exists()).toBe(true)
+    await wrapper.get('.project-manager__search input').setValue('New')
+    expect(wrapper.find('[data-starters]').exists()).toBe(false)
+    await wrapper.get('.project-manager__search input').setValue('')
+    expect(wrapper.find('[data-starters]').exists()).toBe(true)
+  })
+
   it('loads covers when their cards enter the viewport', async () => {
     const disconnect = vi.fn()
     let notify!: IntersectionObserverCallback

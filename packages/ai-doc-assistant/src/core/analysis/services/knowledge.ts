@@ -92,7 +92,7 @@ export function statistics(manifest: ComponentManifest) {
   }
 }
 
-const cacheVersion = 3
+const cacheVersion = 4
 
 export class ComponentKnowledge {
   readonly root: string

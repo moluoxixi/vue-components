@@ -17,6 +17,7 @@ import {
 } from '../composables'
 import { ConfigTableColumnSettings, ConfigTableRenderNode } from './components'
 
+/** 基于 Element Plus ElTableV2 的高性能虚拟滚动配置式表格，支持远程请求、分页、自定义渲染与插槽。 */
 defineOptions({ name: 'ConfigTable' })
 
 const props = withDefaults(defineProps<ConfigTableProps>(), {
@@ -46,7 +47,9 @@ const props = withDefaults(defineProps<ConfigTableProps>(), {
 
 const emit = defineEmits<ConfigTableEmits>()
 const slots = defineSlots<ConfigTableSlots>()
+/** 翻页时同步更新当前页码。 */
 const currentPage = defineModel<number>('currentPage', { default: 1 })
+/** 调整分页大小时同步更新每页条数。 */
 const pageSize = defineModel<number>('pageSize', { default: 10 })
 
 function getRowId(row: ConfigTableRow, rowIndex: number): HeadlessTableRowKey | undefined {

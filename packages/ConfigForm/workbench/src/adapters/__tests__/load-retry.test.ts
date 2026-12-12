@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { loadWorkbenchAdapter, loadWorkbenchRuntimeAdapter } from '../services/load'
 
-const registry = vi.hoisted(() => ({ beforeCreate: vi.fn() }))
+const registry = vi.hoisted(() => ({ beforeCreate: vi.fn(), antdStyles: vi.fn() }))
+
+vi.mock('@moluoxixi/config-form-designer-antd-vue/styles', () => {
+  registry.antdStyles()
+  return {}
+})
+
 vi.mock('@moluoxixi/config-form-designer-element-plus', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@moluoxixi/config-form-designer-element-plus')>()
   return {
@@ -13,7 +19,13 @@ vi.mock('@moluoxixi/config-form-designer-element-plus', async (importOriginal) =
   }
 })
 
-describe('workbench adapter retry cache', () => {
+describe('workbench adapter loading', () => {
+  it('loads the Ant Design material styles in a standalone runtime frame', async () => {
+    expect(registry.antdStyles).not.toHaveBeenCalled()
+    await loadWorkbenchRuntimeAdapter('antd-vue')
+    expect(registry.antdStyles).toHaveBeenCalledOnce()
+  })
+
   it.each([
     ['designer', loadWorkbenchAdapter],
     ['runtime', loadWorkbenchRuntimeAdapter],

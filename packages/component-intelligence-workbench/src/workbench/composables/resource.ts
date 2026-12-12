@@ -1,4 +1,4 @@
-import { ref, shallowRef, watchEffect } from 'vue'
+import { computed, ref, shallowRef, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '../services/api'
 
@@ -44,5 +44,8 @@ export function useFilters() {
   function set(key: string, next: string) {
     void router.replace({ query: { ...route.query, ...(key === 'page' ? {} : { page: undefined }), [key]: next || undefined } })
   }
-  return { value, set, offset: (size: number) => Math.max(0, (Number(value('page', '1')) || 1) - 1) * size }
+  function model(key: string) {
+    return computed({ get: () => value(key), set: next => set(key, next) })
+  }
+  return { value, set, model, offset: (size: number) => Math.max(0, (Number(value('page', '1')) || 1) - 1) * size }
 }
