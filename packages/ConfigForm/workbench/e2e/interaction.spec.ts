@@ -222,6 +222,8 @@ async function pointerDrop(
   await source.scrollIntoViewIfNeeded()
   const sourceBox = await visibleBox(source)
   const targetBox = await attachedBox(target)
+  const canvasPanel = page.locator('[data-workspace-panel="canvas"]')
+  const initialBounds = await visibleBox(canvasPanel)
 
   await page.mouse.move(
     sourceBox.x + Math.min(24, sourceBox.width / 2),
@@ -235,6 +237,7 @@ async function pointerDrop(
 
   const candidate = designRuntime(page).locator('[data-config-node-state~="candidate"]')
   const candidateBox = await attachedBox(candidate)
+  expectSameRect(await visibleBox(canvasPanel), initialBounds)
   const nodeId = await candidate.getAttribute('data-config-node-id')
   expect(nodeId).toBeTruthy()
 
@@ -262,6 +265,7 @@ async function pointerDrop(
   await page.mouse.up()
   const committed = designRuntime(page).locator(`[data-config-node-id="${nodeId}"]`)
   const committedBox = collapsed ? await attachedBox(committed) : await visibleBox(committed)
+  expectSameRect(await visibleBox(canvasPanel), initialBounds)
   if (options.verifyCommitGeometry !== false)
     expectSameSize(committedBox, candidateBox)
   await expect(designRuntime(page).locator('[data-config-node-state~="candidate"]')).toHaveCount(0)
@@ -999,7 +1003,9 @@ test('keeps pointer candidates, drag visuals, committed nodes, and Preview on th
   ).toBeVisible()
 
   await page.getByRole('button', { name: 'Show preview' }).click()
-  const previewInput = previewRuntime(page).locator(`[data-config-node-id="${input.nodeId}"]`)
+  const previewInput = previewRuntime(page).locator(
+    `[data-config-node-id="${section.nodeId}"] [data-config-node-id="${flex.nodeId}"] [data-config-node-id="${input.nodeId}"]`,
+  )
   await expect(previewInput.locator('.el-input')).toBeVisible()
 })
 

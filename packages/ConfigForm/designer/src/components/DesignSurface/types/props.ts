@@ -16,7 +16,14 @@ import type { DesignerCommandControl, DesignerHistoryControl } from './domain'
 
 export interface DesignSurfaceProps {
   compactPanels?: boolean
-  panelLayout?: { reversed: boolean, companionLabel: string, externalControls?: boolean, overlay?: boolean }
+  panelLayout?: {
+    reversed: boolean
+    companionLabel: string
+    externalControls?: boolean
+    overlay?: boolean
+    /** Reserve space beside the canvas for repeated drops when the workspace is wide enough. */
+    dockPalette?: boolean
+  }
   panelsHidden?: boolean
   previewMode?: 'inline' | 'full'
   showInspector?: boolean
