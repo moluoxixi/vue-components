@@ -149,3 +149,57 @@ pnpm --filter @config-form/workbench test:e2e
 ## AI 对话与 MCP 实时预览
 
 设计页顶部的「AI 编辑」通过 ConfigForm 本地服务生成当前草稿的修改提议，项目列表的「AI 生成」用于从描述创建项目。模型服务通过 `CONFIG_FORM_AI_API_FORMAT`、`CONFIG_FORM_AI_MODEL` 和 `CONFIG_FORM_AI_API_KEY` 配置。支持的 API 格式、启动命令及 MCP 接入见 [本地工作区说明](../local/README.md#对话与实时预览)。
+
+## 浏览器性能验收（独立执行）
+
+这组测试在生产构建上运行，使用已有 Workbench 的 desktop-chromium 配置、1440 × 1000 视口、英文界面和
+768 px 平板画板。它不属于普通功能 E2E 或 `pnpm test:performance`，不使用后者的 CI 倍率。
+
+从仓库根目录执行（Node、pnpm 与仓库 CI 一致）：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm --filter '@config-form/workbench...' build
+pnpm exec tsc --noEmit --strict --skipLibCheck --module ESNext --moduleResolution Bundler --target ES2022 --types node packages/ConfigForm/workbench/playwright.performance.config.ts packages/ConfigForm/workbench/e2e/workbench-performance.spec.ts
+pnpm --filter @config-form/workbench test:performance:browser --list
+CF_PERF_SAMPLES=1 pnpm --filter @config-form/workbench test:performance:browser
+pnpm --filter @config-form/workbench test:performance:browser
+CF_PERF_STRICT=1 pnpm --filter @config-form/workbench test:performance:browser
+```
+
+`--list` 只列用例。单轮只检查链路，默认采集 1 轮预热 + 20 轮正式数据，严格模式至少 20 轮。可加
+`--grep '2000 nodes'` 定向复跑。使用根路径构建，独占本机端口 4331（可设 `CONFIG_FORM_WORKBENCH_E2E_PORT`）。
+重测同一构建不要重新 build；每次运行后先保存
+`packages/ConfigForm/workbench/dist/test-results/config-form-performance/**/workbench-*.json`，下次执行会清理结果目录。
+
+| 指标（ms）                        | 100 节点 | 500 节点 | 2000 节点 |
+| --------------------------------- | -------- | -------- | --------- |
+| 空工作区冷启 projects，单次       | 2500     | 2500     | 2500      |
+| 持久化项目冷开 reopen，单次       | 3000     | 4000     | 6500      |
+| 首次打开只读 Monaco handoff，单次 | 2500     | 3500     | 5000      |
+| 拖拽期间 rAF 间隔 dragFrame，P95  | 34       | 34       | 50        |
+| 首次移动至候选重排 candidate，P95 | 100      | 150      | 250       |
+| 松手后重排完成 drop，P95          | 100      | 150      | 250       |
+| 画板缩放 zoom，P95                | 100      | 100      | 150       |
+| 物料插入 insert，P95              | 150      | 200      | 350       |
+| 属性修改提交 edit，P95            | 150      | 200      | 350       |
+| 打开预览 preview，P95             | 500      | 1000     | 2000      |
+
+以上是**建议上限，不是已有实测值**。默认记录超标项，严格模式写出 JSON 后再判定超标失败。交互无效、
+节点不匹配、提前加载 Monaco、只出现纯文本回退或脚本异常在任何模式下都失败。每次测试独立创建浏览器
+上下文，串行、不重试。报告保留入口 HTML SHA-256、浏览器版本、CPU、视口、预热、各轮耗时、帧间隔、
+编辑器资源和超标项。`complete` 只表示采样及正确性检查走完，仍需检查 `overBudget` 与实际进程退出码。
+
+- 经 Studio SDK 和正式 JSON 导入界面建立单页项目，每档为 4 个标题及其余可编辑输入框。交叉核验导入
+  模型统计、画布节点数量、唯一 ID 和预览顺序；不是虚拟列表、模型微基准，也不代表嵌套布局或所有组件库。
+- 冷启从导航开始至项目列表的导入按钮可用。冷开将测试项目的 IndexedDB 和本地设置复制到新上下文，
+  从项目 URL 导航开始至预览显示全部节点和首标题。不包含浏览器启动和状态复制，不清操作系统缓存。
+- 从真实事件时间戳到目标 DOM 连续两次 rAF 可见，计的是渲染就绪代理值，不是显示器呈现时间或 FPS。
+  拖动第 4 个标题至第 2 个之后，分别记录首次移动至候选态、松手至提交，并验证撤销；另统计同次拖动中横向 24 步连续移动
+  首末指针事件间的 rAF 间隔，跨轮汇总，不包含等待候选和松手的停顿。
+- 缩放验证 100% → 80% 与实际几何变化；插入验证点击后节点数加一及标题出现，再撤销；编辑从 Tab
+  提交到标题刷新；预览从点击到新标题及完整节点就绪，随后验证真实输入。首开 Handoff 需要同时有
+  触发前零 Monaco JS 请求、触发后的浏览器资源计时和已渲染的 Monaco 代码行。
+- 热操作按升序最近秩 `ceil(0.95 × n)` 取 P95，不足 20 轮只报最大值。原模型测试的拖拽与插入草稿
+  目标 16 ms、增量编译目标 16.7 ms 在 CI 倍率 2 下分别为 32 ms 和 33.4 ms，均不代表浏览器帧耗时。
