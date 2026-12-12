@@ -327,7 +327,34 @@
   .project-manager__commands { justify-content: flex-start; }
   .project-manager__commands .el-button { @apply px-2; }
   .project-manager__commands .el-button > span { @apply gap-1; }
-  .project-manager__import svg { display: none; }
   .project-shortcuts strong { font-size: 12px; }
   .project-manager__empty { min-height: 220px; }
+}
+
+@media (width < 400px) {
+  .project-manager__topbar h1 { font-size: 19px; }
+  .project-manager__import-label { @apply sr-only; }
+  .project-manager__commands .project-manager__import { width: 36px; }
+}
+
+@media (height < 680px) {
+  .project-manager.management-gallery { @apply pt-0; }
+  .project-shortcuts { @apply pb-0 mb-3; }
+  .project-shortcuts button { @apply py-2; min-height: 48px; }
+  .project-shortcuts button > span { @apply gap-1; }
+  .project-shortcuts strong { font-size: 14px; }
+  .project-shortcuts small { font-size: 12px; }
+  .project-start-art { width: 74px; }
+  .project-card__preview { max-height: 25vh; grid-template-rows: minmax(0, 1fr); }
+  .project-card__preview[data-custom-cover='false'] img {
+    width: auto;
+    max-width: 84%;
+    max-height: 84%;
+  }
+}
+
+@media (height < 680px) and (width < 768px) {
+  .project-start-art { display: none; }
+  .project-shortcuts strong { font-size: 12px; }
+  .project-shortcuts button { @apply py-1; }
 }

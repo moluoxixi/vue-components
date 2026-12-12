@@ -111,7 +111,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  @apply py-4;
+  @apply pt-2 pb-4;
 }
 
 .management-gallery__content {
@@ -123,7 +123,7 @@
 .management-gallery__header {
   display: flex;
   min-width: 0;
-  @apply gap-4 mb-4 pb-2;
+  @apply gap-4 mb-4;
   align-items: center;
   justify-content: space-between;
 }

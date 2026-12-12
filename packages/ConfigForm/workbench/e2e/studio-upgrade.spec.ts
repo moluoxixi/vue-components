@@ -80,7 +80,7 @@ test('keeps Agent drafts from both tabs and ignores exits without edits', async 
   const field = (tab: Page) => tab.getByRole('textbox', { name: 'Message Agent' })
   const exit = async (tab: Page) => {
     await tab.goto('/#/projects')
-    await expect(tab.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+    await expect(tab.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible()
   }
   const other = await context.newPage()
   await field(page).fill('Original draft')
@@ -1178,7 +1178,7 @@ test('manages Agent conversations without visible scrollbars or clipped actions'
   const designUrl = page.url()
   const projectId = decodeURIComponent(new URL(designUrl).hash.split('/')[2]!)
   await page.goto('/#/projects')
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible()
   await page.evaluate(async ({ id, modulePath }) => {
     const { LocalStorageAdapter } = await import(modulePath) as typeof import('../src/storage')
     const storage = await LocalStorageAdapter.open()
@@ -1344,7 +1344,7 @@ test('restores a virtualized conversation, retries once and reloads the saved co
   const designUrl = page.url()
   const projectId = decodeURIComponent(new URL(designUrl).hash.split('/')[2]!)
   await page.goto('/#/projects')
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible()
   await page.evaluate(async ({ id, modulePath }) => {
     const { LocalStorageAdapter } = await import(modulePath) as typeof import('../src/storage')
     const storage = await LocalStorageAdapter.open()

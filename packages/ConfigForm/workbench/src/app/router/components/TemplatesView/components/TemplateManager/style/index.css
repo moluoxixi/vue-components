@@ -14,9 +14,9 @@
 }
 .template-manager__controls {
   position: sticky;
-  top: -16px;
+  top: -8px;
   z-index: 2;
-  @apply mb-2 pt-4 pb-3;
+  @apply pt-2 pb-4;
   background: var(--wb-workspace-bg);
 }
 .template-manager__filters {
@@ -207,7 +207,7 @@
   .template-manager__grid[data-view='list'] footer { @apply p-0; }
 }
 @media (max-width: 768px) {
-  .template-manager__controls { position: static; @apply pt-2; }
+  .template-manager__controls { position: static; }
 }
 @media (max-width: 640px) {
   .template-manager__heading {
@@ -254,10 +254,6 @@
 }
 /* Keep management actions reachable without spending the phone viewport on
    wrapped labels. Accessible names and command hints remain available. */
-@media (max-width: 370px) {
-  .template-manager__count { @apply sr-only; }
-}
-
 @media (max-width: 760px) {
   .template-manager__heading {
     flex-wrap: nowrap;
@@ -269,6 +265,10 @@
     @apply size-8 m-0 p-0;
   }
   .template-manager__action-label { @apply sr-only; }
+}
+@media (max-width: 370px) {
+  .template-manager__heading h1 { font-size: 18px; }
+  .template-manager__count { @apply sr-only; }
 }
 @media (pointer: coarse) {
   .template-manager__filters :deep(.el-input__wrapper),

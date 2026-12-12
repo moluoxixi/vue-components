@@ -330,10 +330,12 @@ async function uploadProjectImage(project: ProjectSummary, uploadFile: UploadFil
       <header class="project-manager__topbar management-gallery__header">
         <h1>{{ locale.t('projects.workspace', 'My projects') }}</h1>
         <div class="project-manager__commands management-gallery__actions">
-          <ElButton native-type="button" class="project-manager__import" data-create-trigger="project-manager-import" @click="emit('create', 'json')">
-            <FileJson2 :size="16" aria-hidden="true" />
-            {{ locale.t('projects.import', 'Import JSON') }}
-          </ElButton>
+          <ControlHint :label="locale.t('projects.import', 'Import JSON')">
+            <ElButton native-type="button" class="project-manager__import" data-create-trigger="project-manager-import" @click="emit('create', 'json')">
+              <FileJson2 :size="16" aria-hidden="true" />
+              <span class="project-manager__import-label">{{ locale.t('projects.import', 'Import JSON') }}</span>
+            </ElButton>
+          </ControlHint>
           <ElButton native-type="button" type="primary" data-project-create data-create-trigger="project-manager-create" @click="emit('create', 'template')">
             <Plus :size="16" aria-hidden="true" />
             {{ locale.t('projects.create', 'New project') }}
