@@ -114,7 +114,7 @@ describe('gitHub documentation metadata', () => {
         expect(contributor.contributions).toBeGreaterThan(0)
       })
       component.commits.forEach((commit) => {
-        expect(commit.author).toEqual(profiles[commit.author.login])
+        expect(Object.values(profiles)).toContainEqual(commit.author)
       })
     }
   })
@@ -182,18 +182,47 @@ describe('gitHub documentation metadata', () => {
     expect(requests.filter(url => url.includes('commits-page-2'))).toHaveLength(1)
   })
 
-  it('rejects commits without a provider-associated GitHub account', async () => {
-    const { fetchImpl } = createGithubFetch(true)
-    await expect(createGithubMetadata({
+  it('retains unlinked Git authors in history without fetching or crediting a GitHub profile', async () => {
+    const { fetchImpl, requests } = createGithubFetch(true)
+    const expected = {
       owner: 'owner',
       repository: 'repository',
       defaultBranch: 'main',
       components: [{ name: 'CopyText', path: fixtureComponentPathByName.CopyText! }],
+    }
+    const metadata = await createGithubMetadata({
+      ...expected,
       issueTitlePrefix: name => `[${name}]`,
       excludeBotsFromContributors: true,
       userAgent: 'docs-metadata-test',
       fetchImpl,
-    })).rejects.toThrow('has no associated GitHub account')
+    })
+
+    assertGithubMetadataSnapshot(metadata, expected)
+    const component = metadata.components.CopyText!
+    expect(component.commits).toHaveLength(3)
+    expect(component.commits[2]).toEqual({
+      author: { source: 'git', name: 'Local Author' },
+      date: '2026-08-03T00:00:00Z',
+      message: 'docs: anonymous',
+      sha: '3'.repeat(40),
+      shortSha: '3333333',
+      url: `https://github.com/owner/repository/commit/${'3'.repeat(40)}`,
+    })
+    expect(component.contributors).toEqual([{ login: 'alice', contributions: 1 }])
+    expect(Object.keys(metadata.profiles).sort()).toEqual(['alice', 'release[bot]'])
+    expect(requests.filter(url => url.includes('/users/'))).toHaveLength(2)
+  })
+
+  it.each([
+    { source: 'git', name: '  ' },
+    { source: 'git', name: 'Local Author', profileUrl: 'https://github.com/alice' },
+    { source: 'git', name: 'Local Author', login: 'alice' },
+    { name: 'Local Author' },
+  ])('rejects malformed or mixed author identities %j', (author) => {
+    const invalid = structuredClone(snapshot)
+    Object.assign(invalid.components.CopyText!.commits[0]!, { author })
+    expect(() => assertGithubMetadataSnapshot(invalid, fixtureExpectations.github)).toThrow(/author/)
   })
 
   it('rejects a GitHub user profile without a provider display name', async () => {

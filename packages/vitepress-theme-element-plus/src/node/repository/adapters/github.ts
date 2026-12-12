@@ -246,13 +246,22 @@ function createComponentMetadata(
   const contributionCounts = new Map<string, number>()
   const commits: GithubCommit[] = rawCommits.map((rawCommit) => {
     const githubAuthor = rawCommit.author
-    if (!githubAuthor || !githubAuthor.login.trim())
-      throw new TypeError(`GitHub commit ${rawCommit.sha} has no associated GitHub account`)
-    const profile = profiles[githubAuthor.login]
-    if (!profile)
-      throw new TypeError(`GitHub commit ${rawCommit.sha} has no verified profile for ${githubAuthor.login}`)
-    if (!excludeBotsFromContributors || !isBot(githubAuthor))
-      contributionCounts.set(githubAuthor.login, (contributionCounts.get(githubAuthor.login) ?? 0) + 1)
+    let author: GithubCommit['author']
+    if (githubAuthor === null) {
+      // Unlinked Git author names are only for display in the commit timeline.
+      const name = rawCommit.commit.author?.name?.trim()
+      if (!name)
+        throw new TypeError(`GitHub commit ${rawCommit.sha} is missing its Git author name`)
+      author = { source: 'git', name }
+    }
+    else {
+      const profile = profiles[githubAuthor.login]
+      if (!profile)
+        throw new TypeError(`GitHub commit ${rawCommit.sha} has no verified profile for ${githubAuthor.login}`)
+      author = { ...profile }
+      if (!excludeBotsFromContributors || !isBot(githubAuthor))
+        contributionCounts.set(githubAuthor.login, (contributionCounts.get(githubAuthor.login) ?? 0) + 1)
+    }
 
     const commitDate = rawCommit.commit.author?.date ?? rawCommit.commit.committer?.date ?? ''
     return {
@@ -261,7 +270,7 @@ function createComponentMetadata(
       message: firstLine(rawCommit.commit.message),
       date: commitDate,
       url: rawCommit.html_url,
-      author: { ...profile },
+      author,
     }
   })
 
@@ -301,8 +310,10 @@ export async function createGithubMetadata(options: CreateGithubMetadataOptions)
     const commits = await client.paginate<GithubCommitResponse>(`${repositoryPath}/commits?${query}`)
     commitsByComponent.set(component.name, commits)
     for (const commit of commits) {
-      if (!commit.author || !commit.author.login.trim())
-        throw new TypeError(`GitHub commit ${commit.sha} has no associated GitHub account`)
+      if (commit.author === null)
+        continue
+      if (!commit.author?.login?.trim())
+        throw new TypeError(`GitHub commit ${commit.sha} has an invalid account login`)
       githubUsers.set(commit.author.login, commit.author)
     }
   }

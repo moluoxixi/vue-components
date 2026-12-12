@@ -10,11 +10,12 @@ export interface GithubComponentContributor {
   contributions: number
 }
 
-export interface GithubCommitAuthor {
-  login: string
+export type GithubCommitAuthor = GithubContributorProfile | {
+  source: 'git'
   name: string
-  avatarUrl: string
-  profileUrl: string
+  login?: never
+  avatarUrl?: never
+  profileUrl?: never
 }
 
 export interface GithubCommit {
@@ -252,6 +253,11 @@ export function assertGithubMetadataSnapshot(
         `${expectedComponent.name} commit URL must belong to the configured GitHub repository and SHA`,
       )
       assertMetadata(isRecord(rawCommit.author), `${expectedComponent.name} commit author must be an object`)
+      if (rawCommit.author.source === 'git') {
+        assertExactKeys(rawCommit.author, ['name', 'source'], `${expectedComponent.name} Git author`)
+        assertMetadata(isNonEmptyString(rawCommit.author.name), `${expectedComponent.name} Git author name is required`)
+        continue
+      }
       assertExactKeys(
         rawCommit.author,
         ['avatarUrl', 'login', 'name', 'profileUrl'],
