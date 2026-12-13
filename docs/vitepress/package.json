@@ -23,9 +23,9 @@
     "generate-utility-routes": "node scripts/generate-utility-routes.mts",
     "preextract-api": "pnpm build:workspace-components && pnpm --filter @moluoxixi/ai-doc-assistant build",
     "extract-api": "node scripts/extract-api.mts",
-    "pretest": "pnpm build:workspace-packages",
+    "pretest": "node scripts/build-workspace-packages-if-standalone.mjs",
     "test": "vitest run",
-    "pretypecheck": "pnpm build:workspace-packages",
+    "pretypecheck": "node scripts/build-workspace-packages-if-standalone.mjs",
     "typecheck": "vue-tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
