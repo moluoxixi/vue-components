@@ -1,5 +1,11 @@
 # @moluoxixi/i18n-tool
 
+## 1.0.3
+
+### Patch Changes
+
+- Automatically release packages changed in f9e8801fcdaf.
+
 ## 1.0.2
 
 ### Patch Changes

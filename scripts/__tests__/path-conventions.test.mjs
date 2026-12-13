@@ -116,6 +116,29 @@ describe('repository path conventions', () => {
     expect(turboConfig.tasks['@moluoxixi/docs#typecheck'].dependsOn).toEqual(['^build'])
   })
 
+  it('reuses Turbo dependency builds and still builds for standalone docs checks', () => {
+    const script = 'scripts/build-workspace-packages-if-standalone.mjs'
+    expect(docsManifest.scripts.pretypecheck).toBe(`node ${script}`)
+    expect(docsManifest.scripts.pretest).toBe(`node ${script}`)
+
+    const fixture = mkdtempSync(join(tmpdir(), 'docs-workspace-build-'))
+    try {
+      const cli = join(fixture, 'pnpm.cjs')
+      writeFileSync(cli, 'process.stdout.write(process.argv.slice(2).join(" "))')
+      for (const hash of ['abc123', '']) {
+        const result = spawnSync(process.execPath, [resolve(repositoryRoot, 'docs/vitepress', script)], {
+          encoding: 'utf8',
+          env: { ...process.env, npm_execpath: cli, TURBO_HASH: hash },
+        })
+        expect(result.status, result.stderr).toBe(0)
+        expect(result.stdout).toBe(hash ? '' : 'run build:workspace-packages')
+      }
+    }
+    finally {
+      rmSync(fixture, { recursive: true, force: true })
+    }
+  })
+
   it('keeps generated documentation artifacts in one ignored lifecycle directory', () => {
     expect(gitignore).toContain('**/.generated/')
     expect(gitignore).not.toContain('/docs/vitepress/.vitepress/api/')
