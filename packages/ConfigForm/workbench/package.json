@@ -7,6 +7,7 @@
     "dev": "vite",
     "test": "vitest run --config vitest.config.ts",
     "test:e2e": "playwright test --config playwright.config.ts",
+    "test:performance:browser": "playwright test --config playwright.performance.config.ts",
     "bench:storage": "node scripts/bench-storage.mjs",
     "bench:storage:limits": "node scripts/bench-storage-limits.mjs",
     "typecheck": "vue-tsc -p tsconfig.app.json --noEmit",
