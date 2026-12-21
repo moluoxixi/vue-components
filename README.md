@@ -53,6 +53,9 @@ ConfigForm runtime adapter 包不单独提供 playground，也不是 Vue `app.us
 # 安装依赖
 pnpm install
 
+# 检查工作区依赖和运行时循环引用
+pnpm check:dependencies
+
 # 启动组件聚合 playground
 pnpm dev:components
 
@@ -68,6 +71,15 @@ pnpm test
 # 类型检查（含 defineField 推导测试）
 pnpm typecheck
 ```
+
+### 依赖检查
+
+CI 在安装依赖后运行 `pnpm check:dependencies`。本地可在构建前运行同一命令，也可以单独运行以下检查。
+
+- `pnpm check:knip` 用 Knip 检查各工作区未使用、未声明或无法解析的依赖，以及 pnpm catalog 引用。
+- `pnpm check:depcruise` 用 dependency-cruiser 检查 `packages`、`playgrounds` 和 `docs/vitepress` 中的运行时循环引用、未声明依赖和无法解析的导入。仅由类型引用形成的环可以通过检查。
+
+两个命令只报告问题。处理未使用的依赖前，请核对动态加载、生成的示例工程和对外类型声明。需要补充入口或例外时，尽量在 [Knip 配置](./knip.config.ts) 中限定到具体工作区，或在 [dependency-cruiser 配置](./.dependency-cruiser.mjs) 中限定到具体导入路径。
 
 ## 已发布 npm 制品验收
 

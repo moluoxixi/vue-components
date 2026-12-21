@@ -50,6 +50,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check workspace dependencies
+        run: pnpm check:dependencies
+
       - name: Lint
         run: pnpm lint
 

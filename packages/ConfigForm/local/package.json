@@ -52,7 +52,6 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "catalog:",
     "@moluoxixi/ai-chat": "workspace:*",
-    "@moluoxixi/config-form-compiler": "workspace:*",
     "@moluoxixi/config-form-model": "workspace:*",
     "@moluoxixi/config-form-source": "workspace:*",
     "@moluoxixi/config-form-studio": "workspace:*",

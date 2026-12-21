@@ -18,7 +18,6 @@
     "@moluoxixi/ai-chat": "workspace:*",
     "@moluoxixi/ai-doc-assistant": "workspace:*",
     "@moluoxixi/open-in-editor": "workspace:*",
-    "@tanstack/vue-query": "catalog:data",
     "@vue/compiler-dom": "catalog:dev",
     "@vue/compiler-sfc": "catalog:dev",
     "ai": "catalog:",
