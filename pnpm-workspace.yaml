@@ -147,6 +147,7 @@ catalogs:
     '@vue/language-core': ~3.1.8
     '@vue/server-renderer': 3.5.33
     '@vue/test-utils': ^2.4.10
+    dependency-cruiser: 18.9.1
     esbuild: ^0.25.12
     eslint: ^9.5.0
     eslint-plugin-format: ^2.0.1
@@ -155,6 +156,7 @@ catalogs:
     happy-dom: ^20.9.0
     husky: ^9.1.7
     jiti: ^2.7.0
+    knip: 6.56.0
     launch-editor: ^2.13.2
     lint-staged: ^17.0.5
     magic-string: ^0.30.17
