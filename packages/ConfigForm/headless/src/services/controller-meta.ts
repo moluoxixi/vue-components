@@ -5,6 +5,7 @@ import type {
   ConfigFormValues,
 } from '../types'
 import type { ControllerMetaService } from '../types/controller-internal'
+import { createControllerState } from './controller-state'
 import { cloneControllerValue, equalControllerValues } from './controller-values'
 
 interface CreateControllerMetaServiceOptions<TValues extends ConfigFormValues> {
@@ -22,15 +23,12 @@ interface BaselineEntry {
 
 export function createControllerMetaService<TValues extends ConfigFormValues>(
   options: CreateControllerMetaServiceOptions<TValues>,
+  state = createControllerState(),
 ): ControllerMetaService {
-  const touchedFields = new Set<string>()
+  const touchedFields = state.touched
   const baselineByInstance = new Map<string, BaselineEntry>()
   recaptureBaseline()
-  let lastMeta = createMeta()
-
-  function getMeta(): ConfigFormMeta {
-    return cloneMeta(createMeta())
-  }
+  state.meta = createMeta()
 
   function getFieldMeta(instanceKey: string, instance?: ConfigFormFieldInstance): ConfigFormFieldMeta {
     const touched = touchedFields.has(instanceKey)
@@ -43,19 +41,27 @@ export function createControllerMetaService<TValues extends ConfigFormValues>(
     }
     const path = instance?.valuePath ?? [instanceKey]
     return {
-      dirty: isValueDirty(readPath(options.readValues(), path), baseline ?? readPath(options.readResetValues(), path)),
+      dirty: isValueDirty(readPath(options.readValues(), path), baseline?.hasValue ? baseline : readPath(options.readResetValues(), path)),
       touched,
     }
-  }
-
-  function refreshMeta(): ConfigFormMeta {
-    return commitMeta()
   }
 
   function setTouched(instanceKeys: readonly string[], touched = true): void {
     instanceKeys.forEach(instanceKey => touched
       ? touchedFields.add(instanceKey)
       : touchedFields.delete(instanceKey))
+    // Touching existing fields leaves their dirty baselines unchanged. Avoid rebuilding
+    // every instance between the two submit policy evaluations.
+    if (touched && instanceKeys.every(key => Object.hasOwn(state.meta.fields, key))) {
+      const changed = instanceKeys.filter(key => !state.meta.fields[key]!.touched)
+      if (changed.length) {
+        const fields = { ...state.meta.fields }
+        for (const key of changed)
+          fields[key] = { ...fields[key]!, touched: true }
+        publish({ ...state.meta, fields, touched: true })
+      }
+      return
+    }
     commitMeta()
   }
 
@@ -120,7 +126,7 @@ export function createControllerMetaService<TValues extends ConfigFormValues>(
     baselineByInstance.clear()
     const values = options.readValues()
     options.listInstances().forEach((instance) => {
-      baselineByInstance.set(instance.instanceKey, readPath(values, instance.valuePath))
+      baselineByInstance.set(instance.instanceKey, cloneControllerValue(readPath(values, instance.valuePath)))
     })
   }
 
@@ -158,40 +164,36 @@ export function createControllerMetaService<TValues extends ConfigFormValues>(
   ): boolean {
     const current = readPath(values, instance.valuePath)
     const baseline = baselineByInstance.get(instance.instanceKey)
-      ?? (options.scoped ? undefined : readPath(resetValues, instance.valuePath))
-    return isValueDirty(current, baseline)
+    return isValueDirty(current, options.scoped || baseline?.hasValue ? baseline : readPath(resetValues, instance.valuePath))
   }
 
   function isValueDirty(current: BaselineEntry, baseline: BaselineEntry | undefined): boolean {
-    if (!baseline)
-      return current.hasValue
-    if (current.hasValue !== baseline.hasValue)
-      return true
-    if (!current.hasValue)
-      return false
-    return !equalControllerValues(
-      { value: current.value },
-      { value: baseline.value },
-    )
+    return current.hasValue !== (baseline?.hasValue ?? false)
+      || (current.hasValue && !equalControllerValues(current.value, baseline?.value))
   }
 
-  function commitMeta(): ConfigFormMeta {
-    const nextMeta = createMeta()
-    if (!equalMeta(lastMeta, nextMeta)) {
-      lastMeta = nextMeta
-      options.onMetaChange?.(cloneMeta(nextMeta))
-    }
-    return cloneMeta(nextMeta)
+  function publish(next: ConfigFormMeta): void {
+    state.meta = next
+    options.onMetaChange?.(cloneControllerValue(next))
+  }
+
+  function commitMeta(): void {
+    const next = createMeta()
+    if (!equalControllerValues(state.meta, next))
+      publish(next)
   }
 
   return {
     clearTouched,
     commitMeta,
     getFieldMeta,
-    getMeta,
+    getMeta: createMeta,
     recaptureBaseline,
     reconcileInstances,
-    refreshMeta,
+    refreshMeta() {
+      commitMeta()
+      return cloneControllerValue(state.meta)
+    },
     refreshSchema,
     setTouched,
   }
@@ -204,36 +206,5 @@ function readPath(values: ConfigFormValues, path: readonly (number | string)[]):
       return { hasValue: false, value: undefined }
     current = (current as Record<number | string, unknown>)[segment]
   }
-  return { hasValue: true, value: cloneControllerValue(current) }
-}
-
-function cloneFieldMeta(meta: ConfigFormFieldMeta): ConfigFormFieldMeta {
-  return { dirty: meta.dirty, touched: meta.touched }
-}
-
-function cloneMeta(meta: ConfigFormMeta): ConfigFormMeta {
-  return {
-    dirty: meta.dirty,
-    fields: Object.fromEntries(
-      Object.entries(meta.fields).map(([field, fieldMeta]) => [
-        field,
-        cloneFieldMeta(fieldMeta),
-      ]),
-    ),
-    touched: meta.touched,
-  }
-}
-
-function equalMeta(left: ConfigFormMeta, right: ConfigFormMeta): boolean {
-  const leftFields = Object.keys(left.fields)
-  const rightFields = Object.keys(right.fields)
-  return left.dirty === right.dirty
-    && left.touched === right.touched
-    && leftFields.length === rightFields.length
-    && leftFields.every((field) => {
-      const leftMeta = left.fields[field]
-      const rightMeta = right.fields[field]
-      return leftMeta?.dirty === rightMeta?.dirty
-        && leftMeta?.touched === rightMeta?.touched
-    })
+  return { hasValue: true, value: current }
 }

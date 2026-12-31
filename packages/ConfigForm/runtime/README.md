@@ -1,6 +1,8 @@
 # @moluoxixi/config-form
 
-Vue 3 配置化表单。所有表单只通过 Headless controller 和 ConfigFormRenderer 执行；ConfigForm 是带字段预处理的薄组件。生产 Runtime 保持独立，Studio UI 设计工具的定位见 [产品文档](../docs/product.md)。
+Vue 3 配置化表单。ConfigForm 负责预处理字段，ConfigFormRenderer 和手写模板共享同一个 `useForm` 实例。生产 Runtime 保持独立，Studio UI 设计工具的定位见 [产品文档](../docs/product.md)。
+
+手写模板可直接从本包导入 `useForm`。用 `defineField` 配合 `v-model`，或用 `bindField` 提供完整控件绑定。详见 [Headless 组合式 API 示例](../headless/README.md#在手写模板里使用-useform)。
 
 ## 使用
 
@@ -11,43 +13,47 @@ Renderer 及两个 UI adapter 支持 `errorSummary`、`errorSummaryLabel`、`foc
 适用于重复字段；expose 的 `scrollToFirstError()` 也可由宿主主动调用。
 
 `actions` 插槽提供 `model`、`meta`、`validating`、`submit()` 和无参
-`resetFields()`，可以直接接按钮事件；开启 `stickyActions` 后操作区随长表单保持可见。
-业务请求的提交中状态由宿主管理，`validating` 仅表示字段校验正在进行。
+`resetForm()`，可以直接接按钮事件；开启 `stickyActions` 后操作区随长表单保持可见。
+`form.isSubmitting` 包括保存回调返回的 Promise，`validating` 仅表示字段校验正在进行。
 
 ```vue
 <script setup lang="ts">
 import { shallowRef } from 'vue'
 import { ConfigForm } from '@moluoxixi/config-form'
-import { createConfigFormModel, defineFields } from '@moluoxixi/config-form-headless'
+import { defineFields, useForm } from '@moluoxixi/config-form-headless'
 import { ElInput } from 'element-plus'
 import { createElementPlusPlugin } from '@moluoxixi/config-form-plugin-element-plus'
 
 const values = shallowRef({ name: '' })
-const model = createConfigFormModel(values)
 const { defineField } = defineFields<typeof values.value>()
 const fields = [
   defineField({ id: 'name', field: 'name', component: ElInput, label: '姓名', required: true, validateOn: ['blur'] }),
 ]
 const runtime = { plugins: [createElementPlusPlugin()] }
+const form = useForm({ values, fields })
 </script>
 
 <template>
-  <ConfigForm :model="model" :fields="fields" :runtime="runtime" />
+  <ConfigForm :form="form" :runtime="runtime" />
 </template>
 ```
 
-## 模型合同
+## 表单实例
 
-`model` 是必传的同步 `{ read, write }` 端口。可以使用 `createConfigFormModel(ref)`，也可以连接 Vue 响应式 store；`read()` 必须读取响应式状态，`write(next)` 返回前必须能读到新值。异步请求和审核在调用写入前完成。表单不维护模型镜像，不通过 `update:modelValue` 等待父组件确认。
+在组件 setup 中调用一次 `useForm({ values, fields })`，通过 `:form="form"` 把实例交给渲染器。手写控件可以直接使用同一实例的 `defineField` 和 `bindField`。一个实例同时连接一个渲染器，切换表单时可替换整个实例。
 
-`change`、`fieldChange`、`metaChange`、`errorsChange`、`submit`、`error` 是通知事件。`defaultValues` 定义 reset 基线，`resetFields()` 重置；`setValue`、`setValues`、`getValues`、`validateField`、`validate` 和 `submit` 都使用同一个模型端口。
+- 由表单管理值时传 `initialValues`。由宿主管理时传 `values`，类型为 Vue 的 ref、shallowRef 或可写 computed。宿主可直接替换 `values.value`，shallowRef 使用整体替换。
+- 动态字段通过 `fields: () => fields.value` 提供。表单级只读、已编译的值作用域和联动投影分别由 `useForm` 的 `readonly`、`valueSchema`、`reactionProjection` 提供。视图卸载时仅断开订阅。
+- 将 `defaultValues` 传给 `useForm` 设置重置基线。用 `form.resetForm()` 重置，`form.setValues()` 更新字段，`form.validate()` 校验。保存回调可传给 `useForm({ values, onSubmit })`，也可以调用 `form.handleSubmit(save)` 创建事件处理器。
+- 组件 ref 通过 `.form` 访问同一实例。组件的 `submit()` 额外负责错误定位，`scrollToField()`、`scrollToFirstError()` 和数据源方法仍属于渲染器。
+- `change`、`fieldChange`、`metaChange`、`errorsChange`、`submit` 和 `error` 是通知事件，无需在事件中把值写回原 ref。
 
 ## 两个入口
 
 - `ConfigFormRenderer` 消费 Headless 字段节点，提供原生 form、响应式 Grid/Flex、ARIA、嵌套 slots、readonly、校验和 reaction。
-- `ConfigForm` 在进入 Renderer 前执行 `runtime.plugins`，合并组件绑定默认值、转换字段、解析嵌套节点，并将 readonly adapter 接为字段 `readonlyRender`。它没有第二套状态机。
+- `ConfigForm` 在渲染时执行 `runtime.plugins`，合并组件绑定默认值、转换字段、解析嵌套节点，并将 readonly adapter 接为字段 `readonlyRender`。它没有第二套状态机。
 
-所有节点必须有稳定 `id`。组件与 slot 函数使用 Vue/Headless 当前合同；slot 上下文包含 `model`、`meta`、`slotProps`，字段 slot 另有 `field`、`value`、`setValue`。不再提供旧 FormLayout、RecursiveField、FormContext 或 useForm 模板链路。
+所有节点必须有稳定 `id`。组件与 slot 函数使用 Vue/Headless 当前合同；slot 上下文包含 `model`、`meta`、`slotProps`，字段 slot 另有 `field`、`value`、`setValue`。
 
 ## 代码态组件事件
 
@@ -73,7 +79,17 @@ const fields = [
 
 `runtime` 接受 `FormRuntimeOptions`，可配置 `components`、`plugins` 与 `readonlyAdapters`。`getDefaultField`、`transformField` 只处理字段配置，不拥有表单值、校验队列或提交行为。字段显式配置优先于注册默认值；未知组件 key、重复插件名及冲突注册会抛出带 code/context 的 `ConfigFormError`。
 
-底层纯预处理 API 从 `@moluoxixi/config-form/plugins` 导入。单独调用 `transformField` 不会执行校验或 reaction。
+仅用于组件映射、事件和只读展示的插件可以传给组件的 `runtime`。如果插件生成默认值、业务规则或嵌套字段，在创建表单时完成预处理，避免挂载视图改变业务状态。每个插件只配置一次。
+
+```ts
+import { useForm } from '@moluoxixi/config-form'
+import { createFormRuntime, projectRuntimeFields } from '@moluoxixi/config-form/plugins'
+
+const runtime = createFormRuntime({ plugins: [businessPlugin] })
+const form = useForm({ values, fields: projectRuntimeFields(fields, runtime) })
+```
+
+渲染时传入 `<ConfigForm :form="form" />`。需要动态替换配置时，给 `fields` 传入读取响应式配置的 getter。
 
 ## 样式与验证
 

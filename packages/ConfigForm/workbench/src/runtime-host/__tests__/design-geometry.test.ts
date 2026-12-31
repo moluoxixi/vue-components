@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { ConfigFormRendererNode, ConfigFormRuntimeNodeMetadata } from '@moluoxixi/config-form'
+import type { ModelJsonObject } from '@moluoxixi/config-form-model'
 import type { RuntimeHostPayloadV7, RuntimeHostToParentMessageV7 } from '../types'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -51,7 +52,7 @@ describe('runtime host design geometry', () => {
     vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(rect(0, 0, 500, 400))
     vi.spyOn(form, 'getBoundingClientRect').mockReturnValue(rect(10, 20, 300, 200))
     const readNodeRect = vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(rect(30, 40, 100, 50))
-    const metadata: ConfigFormRuntimeNodeMetadata<Record<string, unknown>> = {
+    const metadata: ConfigFormRuntimeNodeMetadata<ModelJsonObject> = {
       component: 'element.button',
       kind: 'component',
       mode: 'design',
@@ -59,7 +60,7 @@ describe('runtime host design geometry', () => {
         id: 'submit',
         component: 'element.button',
         props: {},
-      } as ConfigFormRendererNode<Record<string, unknown>>,
+      } as ConfigFormRendererNode<ModelJsonObject>,
       nodeId: 'submit',
       path: 'root.0',
     }

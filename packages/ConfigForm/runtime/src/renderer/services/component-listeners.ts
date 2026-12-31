@@ -18,8 +18,9 @@ export function createComponentListenerService(
   }
 
   const channels = new WeakMap<object, Map<string, Channel>>()
+  const guards = new WeakMap<Listener, Listener>()
 
-  function ensure(target: Record<string, unknown>, event: string): Channel {
+  function ensure(target: Record<string, unknown>, event: string, isCurrent?: () => boolean): Channel {
     const key = toHandlerKey(camelize(event))
     let entries = channels.get(target)
     if (!entries) {
@@ -32,14 +33,14 @@ export function createComponentListenerService(
       return existing
 
     const configured = target[key]
-    const channel: Channel = {
-      internal: [],
-      external: (Array.isArray(configured) ? configured : [configured])
-        .filter((listener): listener is Listener => typeof listener === 'function'),
-    }
+    const listeners = (Array.isArray(configured) ? configured : [configured])
+      .filter((listener): listener is Listener => typeof listener === 'function')
+    const channel: Channel = typeof configured === 'function' && guards.get(configured as Listener) === configured
+      ? { internal: listeners, external: [] }
+      : { internal: [], external: listeners }
     entries.set(key, channel)
     target[key] = (...args: unknown[]) => {
-      if (options.mode() === 'design')
+      if (options.mode() === 'design' || (isCurrent && !isCurrent()))
         return undefined
 
       const pending: PromiseLike<unknown>[] = []
@@ -57,18 +58,32 @@ export function createComponentListenerService(
     target: Record<string, unknown>,
     event: string,
     listener: Listener,
+    isCurrent?: () => boolean,
   ): void {
-    ensure(target, event).internal.push(listener)
+    const key = toHandlerKey(camelize(event))
+    if (target[key]) {
+      ensure(target, event, isCurrent).internal.push(listener)
+      return
+    }
+    // The common single-handler case keeps the same function across renders.
+    let guarded = guards.get(listener)
+    if (!guarded) {
+      guarded = (...args) => options.mode() === 'design' || (isCurrent && !isCurrent()) ? undefined : listener(...args)
+      guards.set(listener, guarded)
+      guards.set(guarded, guarded)
+    }
+    target[key] = guarded
   }
 
   function wrapComponentListeners(
     target: Record<string, unknown>,
     skipKeys: ReadonlySet<string> = new Set(),
+    isCurrent?: () => boolean,
   ): void {
     for (const key of Object.keys(target)) {
       if (!/^on[A-Z]/.test(key) || skipKeys.has(key))
         continue
-      ensure(target, key.charAt(2).toLowerCase() + key.slice(3))
+      ensure(target, key.charAt(2).toLowerCase() + key.slice(3), isCurrent)
     }
   }
 

@@ -1,6 +1,7 @@
 import type { ConfigFormFieldValidator } from '../index'
 import { describe, expect, it, vi } from 'vitest'
-import { createConfigFormController } from '../index'
+import { shallowRef } from 'vue'
+import { useForm } from '../index'
 import { createControllerValidationService } from '../src/services/controller-validation'
 
 interface Values {
@@ -13,17 +14,19 @@ function createValidation(validator: ConfigFormFieldValidator<Values>) {
   const onIssuesChange = vi.fn()
   const onValidatingChange = vi.fn()
   const service = createControllerValidationService<Values>({
-    getFieldStates: () => [{
-      address: { nodeId: 'name-node', scope: [] },
-      disabled: false,
-      field: { component: 'input', field: 'name', id: 'name-node', validator },
-      instanceKey: 'name',
-      readonly: false,
-      required: false,
-      validatable: true,
-      valuePath: ['name'],
-      visible: true,
-    }],
+    resolvePolicy: () => ({
+      fields: [{
+        address: { nodeId: 'name-node', scope: [] },
+        disabled: false,
+        field: { component: 'input', field: 'name', id: 'name-node', validator },
+        instanceKey: 'name',
+        readonly: false,
+        required: false,
+        validatable: true,
+        valuePath: ['name'],
+        visible: true,
+      }],
+    }),
     onErrorsChange,
     onIssuesChange,
     onValidatingChange,
@@ -157,7 +160,7 @@ describe.each(['field', 'values'] as const)('controller %s validation cancellati
 
 describe('controller validation lifetime', () => {
   it.each(['validateField', 'validate', 'submit'] as const)('settles %s after reset and permits a subsequent submit', async (operation) => {
-    let model: Values = { name: 'Ada' }
+    const model = shallowRef<Values>({ name: 'Ada' })
     let signal!: AbortSignal
     const validator = vi.fn<ConfigFormFieldValidator<Values>>()
       .mockImplementationOnce((_value, _values, context) => {
@@ -168,23 +171,23 @@ describe('controller validation lifetime', () => {
     const onSubmit = vi.fn()
     const onError = vi.fn()
     const onErrorsChange = vi.fn()
-    const controller = createConfigFormController<Values>({
+    const controller = useForm<Values>({
       fields: () => [{ component: 'input', field: 'name', id: 'name-node', validator }],
-      model: { read: () => model, write: values => model = values },
+      values: model,
       onError,
       onErrorsChange,
       onSubmit,
     })
-    const pending = operation === 'validateField' ? controller.validateField('name') : controller[operation]()
+    const pending = operation === 'validateField' ? controller.validateField('name') : operation === 'submit' ? controller.handleSubmit()() : controller.validate()
 
-    await expect(controller.resetFields()).resolves.toBe(true)
+    await expect(controller.resetForm()).resolves.toBe(true)
     await expect(beforeNextTask(pending)).resolves.toBe(false)
     expect(signal.aborted).toBe(true)
-    expect(controller.getValidating()).toBe(false)
+    expect(controller.isValidating.value).toBe(false)
     expect(onSubmit).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
     expect(onErrorsChange).not.toHaveBeenCalled()
-    await expect(controller.submit()).resolves.toBe(true)
+    await expect(controller.handleSubmit()()).resolves.toBe(true)
     expect(validator).toHaveBeenCalledTimes(2)
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ name: 'Ada' })
     controller.dispose()

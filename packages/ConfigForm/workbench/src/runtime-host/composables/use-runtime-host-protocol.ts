@@ -1,4 +1,3 @@
-import type { ConfigFormRendererExpose } from '@moluoxixi/config-form'
 import type { ProjectCompilation, SurfaceCompilation } from '@moluoxixi/config-form-compiler'
 import type { ModelJsonObject } from '@moluoxixi/config-form-model'
 import type {
@@ -15,20 +14,21 @@ import type { WorkbenchAdapterId } from '../../adapters'
 import type {
   ParentToRuntimeHostMessageV7,
   RuntimeHostDesignSyncPayloadV7,
-  RuntimeHostFieldInstanceV7,
   RuntimeHostFormStateSnapshotV7,
   RuntimeHostInstanceStatePayloadV7,
   RuntimeHostMessageBaseV7,
   RuntimeHostPayloadV7,
   RuntimeHostToParentMessageV7,
 } from '../types'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { createPrototypeProjectContext, readPrototypeSession } from '@moluoxixi/config-form-prototype-runtime/session'
 import { compileCanonicalSurfaceRuntime } from '@moluoxixi/config-form-vue-backend'
-import { nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { nextTick, onErrorCaptured, onMounted, onScopeDispose, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { loadWorkbenchRuntimeAdapter } from '../../adapters'
 import { cloneWorkbenchJson } from '../../utils'
 import { RUNTIME_HOST_CHANNEL, RUNTIME_HOST_PROTOCOL_VERSION } from '../constants'
 import { acceptsRuntimeHostMessageEvent, isParentToRuntimeHostMessage, isRuntimeHostJsonObject } from '../schemas'
+import { captureRuntimeFormState } from '../services/form'
 
 interface RuntimeHostGeometryPort {
   reset: () => void
@@ -44,12 +44,11 @@ interface ExperienceState {
 }
 
 export function useRuntimeHostProtocol() {
-  const renderer = useTemplateRef<ConfigFormRendererExpose<Record<string, unknown>>>('renderer')
   const prototypeHost = useTemplateRef<PrototypeSurfaceHostExpose>('prototypeHost')
   const active = shallowRef<Awaited<ReturnType<typeof compileCanonicalSurfaceRuntime>> extends infer T
     ? T extends { success: true } ? T : never
     : never>()
-  const modelValue = shallowRef<ModelJsonObject>({})
+  const form = shallowRef(useForm<ModelJsonObject>({ initialValues: {} }))
   const namespace = ref<string>()
   const runtimeSessionKey = ref('')
   const runtimeError = ref('')
@@ -117,61 +116,36 @@ export function useRuntimeHostProtocol() {
     )
   }
 
-  function fieldInstances(): RuntimeHostFieldInstanceV7[] {
-    return (renderer.value?.listFieldInstances() ?? []).map(instance => ({
-      address: cloneWorkbenchJson(instance.address),
-      instanceKey: instance.instanceKey,
-      valuePath: [...instance.valuePath],
-    }))
-  }
-
-  function currentRuntimeState(): RuntimeHostFormStateSnapshotV7 {
-    const currentRenderer = renderer.value
-    const fields = fieldInstances()
-    const currentValues = currentRenderer?.getValues() ?? modelValue.value
-    const values = isRuntimeHostJsonObject(currentValues)
-      ? cloneWorkbenchJson(currentValues)
-      : cloneWorkbenchJson(modelValue.value)
-    if (!isRuntimeHostJsonObject(currentValues))
-      reportError('RUNTIME_VALUES_INVALID', 'Runtime values must be a JSON-safe object.')
-    return {
-      fields,
-      values,
-      touched: fields.filter(field => currentRenderer?.getInstanceMeta(field.address).touched)
-        .map(field => field.instanceKey),
-      validation: Object.fromEntries(
-        fields.flatMap((field) => {
-          const errors = currentRenderer?.getInstanceErrors(field.address) ?? []
-          return errors.length > 0 ? [[field.instanceKey, [...errors]]] : []
-        }),
-      ),
-    }
-  }
-
   function postDesignRuntimeState(): void {
     if (runtimeMode.value !== 'design' || !acceptedSync || !surfaceId.value)
       return
-    const state = currentRuntimeState()
+    const state = captureRuntimeFormState(form.value)
+    if (!isRuntimeHostJsonObject(state.values)) {
+      reportError('RUNTIME_VALUES_INVALID', 'Runtime values must be a JSON-safe object.')
+      return
+    }
     runtimeState.value = state
-    postMessage({ type: 'design.runtimeState', surfaceId: surfaceId.value, payload: cloneWorkbenchJson(state) })
+    postMessage({ type: 'design.runtimeState', surfaceId: surfaceId.value, payload: state })
   }
+
+  // A single form edit may change values, metadata and errors together.
+  watch([
+    (): unknown => form.value.values.value,
+    () => form.value.meta.value,
+    () => form.value.errors.value,
+  ], postDesignRuntimeState)
 
   async function applyDesignState(state: RuntimeHostFormStateSnapshotV7, sequence: number): Promise<void> {
     if (sequence !== latestStateSequence || runtimeMode.value !== 'design')
       return
-    modelValue.value = cloneWorkbenchJson(state.values)
     await nextTick()
     if (sequence !== latestStateSequence)
       return
-    const currentRenderer = renderer.value
-    if (!currentRenderer)
-      return
     const touched = new Set(state.touched)
-    currentRenderer.setValues(cloneWorkbenchJson(state.values))
-    fieldInstances().forEach((field) => {
-      currentRenderer.setInstanceTouched(field.address, touched.has(field.instanceKey))
-    })
-    currentRenderer.setErrors(cloneWorkbenchJson(state.validation) as Record<string, string[]>)
+    form.value.setValues(state.values, true)
+    form.value.setTouched(false)
+    form.value.setTouched(form.value.listFieldInstances().filter(field => touched.has(field.instanceKey)).map(field => field.instanceKey))
+    form.value.setErrors(cloneWorkbenchJson(state.validation) as Record<string, string[]>)
   }
 
   function reportError(code: string, error: unknown): void {
@@ -279,9 +253,21 @@ export function useRuntimeHostProtocol() {
       surfaceId.value = message.surfaceId
       design.value = message.payload
       namespace.value = message.payload.namespace
-      runtimeSessionKey.value = message.payload.runtimeSessionKey
       runtimeState.value = cloneWorkbenchJson(message.payload.runtimeState)
-      modelValue.value = cloneWorkbenchJson(message.payload.runtimeState.values)
+      if (runtimeSessionKey.value !== message.payload.runtimeSessionKey || !active.value) {
+        form.value.dispose()
+        active.value = undefined
+        form.value = useForm<ModelJsonObject>({
+          initialValues: runtimeState.value.values,
+          fields: () => active.value?.artifact.renderer.fields ?? [],
+          get valueSchema() { return active.value?.artifact.renderer.plan.valueSchema },
+          readonly: () => active.value?.artifact.renderer.readonly,
+        })
+        runtimeSessionKey.value = message.payload.runtimeSessionKey
+      }
+      else {
+        form.value.setValues(runtimeState.value.values, true)
+      }
       experience.value = undefined
       experienceContext.value = undefined
       experienceArtifacts.value = {}
@@ -306,6 +292,7 @@ export function useRuntimeHostProtocol() {
     }
     runtimeMode.value = 'experience'
     design.value = undefined
+    form.value.dispose()
     active.value = undefined
     currentSessionId = message.sessionId
     namespace.value = message.payload.namespace
@@ -401,21 +388,6 @@ export function useRuntimeHostProtocol() {
     }
   }
 
-  function updateModel(value: Record<string, unknown>): void {
-    if (!isRuntimeHostJsonObject(value)) {
-      reportError('RUNTIME_VALUES_INVALID', 'Runtime values must be a JSON-safe object.')
-      return
-    }
-    modelValue.value = cloneWorkbenchJson(value)
-    if (runtimeMode.value === 'design')
-      postDesignRuntimeState()
-  }
-
-  function fieldChange(payload: { values?: Record<string, unknown> }): void {
-    if (payload.values)
-      updateModel(payload.values)
-  }
-
   function postExperienceInstanceState(event: {
     focusedAddress?: RuntimeHostInstanceStatePayloadV7['focusedAddress']
     instanceId: string
@@ -462,7 +434,8 @@ export function useRuntimeHostProtocol() {
   })
 
   onMounted(() => window.addEventListener('message', handleMessage))
-  onBeforeUnmount(() => {
+  onScopeDispose(() => {
+    form.value.dispose()
     acceptedSync = false
     latestSyncSequence += 1
     window.removeEventListener('message', handleMessage)
@@ -475,13 +448,11 @@ export function useRuntimeHostProtocol() {
     experienceContext,
     experienceGeneration,
     experience,
-    fieldChange,
+    form,
     handleExperienceTransition,
-    modelValue,
     namespace,
     postMessage,
     postExperienceInstanceState,
-    postRuntimeState: postDesignRuntimeState,
     prototypeHost,
     reportExperienceError,
     runtimeError,
@@ -490,8 +461,6 @@ export function useRuntimeHostProtocol() {
     runtimeSessionKey,
     setGeometryPort,
     surfaceId,
-    updateModel,
     dispatchExperience,
-    renderer,
   }
 }

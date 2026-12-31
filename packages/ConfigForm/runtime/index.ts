@@ -48,4 +48,12 @@ export type {
 export type { AdaptedVueFunctionalComponent } from './src/types'
 export { asVueFunctionalComponent, defineField, defineFields } from './src/utils'
 export type { ConfigFormDataSourceHost, ConfigFormDataSourceState } from '@moluoxixi/config-form-core'
-export type { ConfigFormFieldAddress } from '@moluoxixi/config-form-headless'
+export { useForm } from '@moluoxixi/config-form-headless'
+export type {
+  ConfigFormFieldAddress,
+  FormFieldBinding,
+  FormFieldOptions,
+  FormSubmitValues,
+  UseFormOptions,
+  UseFormReturn,
+} from '@moluoxixi/config-form-headless'

@@ -11,12 +11,9 @@ Element Plus 的 ConfigForm runtime adapter。它只负责组件级只读展示�
 <script setup lang="ts">
 import type { FormRuntimeOptions } from '@moluoxixi/config-form'
 import { ConfigForm } from '@moluoxixi/config-form'
-import { createConfigFormModel, defineField } from '@moluoxixi/config-form-headless'
-import { shallowRef } from 'vue'
+import { defineField, useForm } from '@moluoxixi/config-form-headless'
 import { createElementPlusPlugin } from '@moluoxixi/config-form-plugin-element-plus'
 import { ElSelectV2 } from 'element-plus'
-
-const model = createConfigFormModel(shallowRef<Record<string, unknown>>({}))
 
 const runtime = {
   plugins: [createElementPlusPlugin()],
@@ -36,10 +33,11 @@ const fields = [
     },
   }),
 ]
+const form = useForm<Record<string, unknown>>({ initialValues: {}, fields })
 </script>
 
 <template>
-  <ConfigForm :model="model" :fields="fields" :runtime="runtime" />
+  <ConfigForm :form="form" :runtime="runtime" />
 </template>
 ```
 

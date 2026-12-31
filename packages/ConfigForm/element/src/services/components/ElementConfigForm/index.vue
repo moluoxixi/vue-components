@@ -2,7 +2,6 @@
 import type { ConfigFormRendererExpose } from '@moluoxixi/config-form'
 import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
 import type {
-  ElementConfigFormEmits,
   ElementConfigFormExpose,
   ElementConfigFormProps,
   ElementConfigFormSlots,
@@ -25,7 +24,6 @@ const props = withDefaults(defineProps<ElementConfigFormProps<TValues>>(), {
   layoutAttrs: () => ({}),
 })
 
-const emit = defineEmits<ElementConfigFormEmits<TValues>>()
 defineSlots<ElementConfigFormSlots<TValues>>()
 const rendererRef = useTemplateRef<ConfigFormRendererExpose<TValues>>('rendererRef')
 const expose: ElementConfigFormExpose<TValues> = createConfigFormRendererExpose(rendererRef)
@@ -43,11 +41,6 @@ defineExpose(expose)
     v-bind="{ ...$attrs, ...props }"
     :components="components"
     namespace="mx-element-config-form"
-    @change="emit('change', $event)"
-    @error="emit('error', $event)"
-    @field-change="emit('fieldChange', $event)"
-    @meta-change="emit('metaChange', $event)"
-    @submit="emit('submit', $event)"
   >
     <template #default="slotProps">
       <slot v-bind="slotProps" />

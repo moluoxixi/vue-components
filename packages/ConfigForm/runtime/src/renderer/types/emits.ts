@@ -3,6 +3,7 @@ import type {
   ConfigFormFieldChangePayload,
   ConfigFormMeta,
   ConfigFormValues,
+  FormSubmitValues,
 } from '@moluoxixi/config-form-headless'
 import type { ConfigFormSurfaceRuntimeDataSourceStateChange } from '../../runtime'
 
@@ -14,5 +15,5 @@ export interface ConfigFormRendererEmits<TValues extends ConfigFormValues = Conf
   (event: 'metaChange', meta: ConfigFormMeta): void
   (event: 'variablesChange', variables: Readonly<Record<string, unknown>>): void
   (event: 'dataSourceStateChange', change: ConfigFormSurfaceRuntimeDataSourceStateChange): void
-  (event: 'submit', values: TValues): void
+  (event: 'submit', values: FormSubmitValues<TValues>): void
 }

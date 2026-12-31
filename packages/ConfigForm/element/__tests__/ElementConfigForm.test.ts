@@ -1,10 +1,10 @@
 import type { Component } from 'vue'
 import type { ElementConfigFormExpose } from '../src/types'
-import { createConfigFormModel, defineField, defineFields } from '@moluoxixi/config-form-headless'
+import { defineField, defineFields, useForm } from '@moluoxixi/config-form-headless'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ElCheckbox, ElInput, ElInputNumber, ElSelectV2, ElSwitch, ElTable } from 'element-plus'
-import { describe, expect, it } from 'vitest'
-import { defineComponent, h, reactive, ref, shallowRef, toRaw } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, reactive, ref, toRaw } from 'vue'
 import { z } from 'zod'
 import {
   ELEMENT_CONFIG_FORM_COMPONENTS,
@@ -139,9 +139,8 @@ describe('element config form', () => {
         'namespace': 'consumer-namespace',
       },
       props: {
-        fields: [],
         formAttrs: { 'data-form-attrs': 'true', 'id': 'form-attrs-id' },
-        model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })),
+        form: useForm({ initialValues: { name: '', status: 'draft' }, fields: [] }),
       },
     })
 
@@ -177,8 +176,11 @@ describe('element config form', () => {
         label: '隐藏状态',
       }),
     ]
+    const onError = vi.fn()
+    const onFieldChange = vi.fn()
+    const onMetaChange = vi.fn()
     const wrapper = mount(ElementConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })) },
+      props: { onError, onFieldChange, onMetaChange, form: useForm({ initialValues: { name: '', status: 'draft' }, fields }) },
     })
 
     expect(wrapper.find('form.mx-element-config-form').exists()).toBe(true)
@@ -191,26 +193,24 @@ describe('element config form', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.get('.mx-element-config-form__error').text()).toBe('请输入姓名')
-    expect(wrapper.emitted('error')![0]).toEqual([{ name: ['请输入姓名'] }])
+    expect(onError.mock.calls[0]).toEqual([{ name: ['请输入姓名'] }])
 
     await wrapper.get<HTMLInputElement>('[data-testid="input-stub"]').setValue('Ada')
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'name', value: 'Ada' })
-    expect(wrapper.emitted('metaChange')!.at(-1)![0]).toMatchObject({ dirty: true, touched: true })
+    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'name', value: 'Ada' })
+    expect(onMetaChange.mock.calls.at(-1)![0]).toMatchObject({ dirty: true, touched: true })
     expect(wrapper.find('.mx-element-config-form__error').exists()).toBe(false)
   })
 
   it('resolves semantic component keys and lets consumers override adapter defaults', async () => {
+    const onFieldChange = vi.fn()
+    const onChange = vi.fn()
     const wrapper = mount(ElementConfigForm, {
-      props: {
-        components: { text: InputStub },
-        fields: [defineField<UserForm>({ component: 'text', field: 'name', id: 'name', label: '姓名' })],
-        model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })),
-      },
+      props: { onFieldChange, onChange, components: { text: InputStub }, form: useForm({ initialValues: { name: '', status: 'draft' }, fields: [defineField<UserForm>({ component: 'text', field: 'name', id: 'name', label: '姓名' })] }) },
     })
 
     await wrapper.get<HTMLInputElement>('[data-testid="input-stub"]').setValue('Ada')
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'name', value: 'Ada' })
-    expect(wrapper.emitted('change')![0]).toEqual([{ name: 'Ada', status: 'draft' }])
+    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'name', value: 'Ada' })
+    expect(onChange.mock.calls[0]).toEqual([{ name: 'Ada', status: 'draft' }])
   })
 
   it('renders adapter defaults for every semantic key and applies native bindings', async () => {
@@ -222,14 +222,16 @@ describe('element config form', () => {
       select: { component: ElSelectV2 },
     })
 
+    const onFieldChange = vi.fn()
+    const onChange = vi.fn()
     const wrapper = mount(ElementConfigForm, {
-      props: {
+      props: { onFieldChange, onChange, form: useForm({
+        initialValues: { enabled: false, name: '' },
         fields: [
           defineField<SemanticForm>({ component: 'text', field: 'name', id: 'name' }),
           defineField<SemanticForm>({ component: 'boolean', field: 'enabled', id: 'enabled' }),
         ],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: '' })),
-      },
+      }) },
     })
 
     wrapper.getComponent(ElInput).vm.$emit('update:modelValue', 'Ada')
@@ -237,11 +239,11 @@ describe('element config form', () => {
     wrapper.getComponent(ElSwitch).vm.$emit('update:modelValue', true)
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.emitted('fieldChange')).toEqual([
+    expect(onFieldChange.mock.calls).toEqual([
       [expect.objectContaining({ field: 'name', value: 'Ada' })],
       [expect.objectContaining({ field: 'enabled', value: true })],
     ])
-    expect(wrapper.emitted('change')!.at(-1)).toEqual([{ enabled: true, name: 'Ada' }])
+    expect(onChange.mock.calls.at(-1)).toEqual([{ enabled: true, name: 'Ada' }])
   })
 
   it('applies reactions through real Element Plus bindings', async () => {
@@ -267,14 +269,15 @@ describe('element config form', () => {
       }),
       defineField<SemanticForm>({ component: 'text', field: 'name', id: 'name', props: { placeholder: 'Static placeholder' } }),
     ]
+    const onChange = vi.fn()
     const wrapper = mount(ElementConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef({ enabled: false, name: 'initial' })) },
+      props: { onChange, form: useForm({ initialValues: { enabled: false, name: 'initial' }, fields }) },
     })
 
     wrapper.getComponent(ElSwitch).vm.$emit('update:modelValue', true)
     await flushPromises()
 
-    expect(wrapper.emitted('change')![0]).toEqual([{ enabled: true, name: 'linked' }])
+    expect(onChange.mock.calls[0]).toEqual([{ enabled: true, name: 'linked' }])
     expect(wrapper.getComponent(ElInput).props()).toMatchObject({
       disabled: true,
       modelValue: 'linked',
@@ -294,10 +297,10 @@ describe('element config form', () => {
       requiredMessage: '请输入姓名',
     })]
     const Host = defineComponent({
-      setup: () => () => h('div', [
-        h(ElementConfigForm, { fields, model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })) }),
-        h(ElementConfigForm, { fields, model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })) }),
-      ]),
+      setup() {
+        const forms = [useForm({ fields, initialValues: { name: '', status: 'draft' } }), useForm({ fields, initialValues: { name: '', status: 'draft' } })]
+        return () => h('div', forms.map(form => h(ElementConfigForm, { form })))
+      },
     })
     const wrapper = mount(Host)
     const forms = wrapper.findAll('form')
@@ -337,16 +340,14 @@ describe('element config form', () => {
       setup() {
         const first = ref<CheckboxForm>({ enabled: false })
         const second = ref<CheckboxForm>({ enabled: false })
+        const firstForm = useForm({ fields, values: first })
+        const secondForm = useForm({ fields, values: second })
         return () => h('div', [
           h(ElementConfigForm, {
-            fields,
-            model: createConfigFormModel(first),
-            onChange: (value: unknown) => first.value = value as CheckboxForm,
+            form: firstForm,
           }),
           h(ElementConfigForm, {
-            fields,
-            model: createConfigFormModel(second),
-            onChange: (value: unknown) => second.value = value as CheckboxForm,
+            form: secondForm,
           }),
         ])
       },
@@ -374,7 +375,7 @@ describe('element config form', () => {
       defineField<UserForm>({ component: InputStub, field: 'status', id: 'status', label: '状态' }),
     ]
     const wrapper = mount(ElementConfigForm, {
-      props: { fields, inline: true, model: createConfigFormModel(shallowRef({ name: 'Ada', status: 'draft' })) },
+      props: { inline: true, form: useForm({ initialValues: { name: 'Ada', status: 'draft' }, fields }) },
     })
 
     expect(wrapper.get('.mx-element-config-form__row').classes()).toContain('mx-element-config-form__row--inline')
@@ -405,8 +406,9 @@ describe('element config form', () => {
         },
       }),
     ]
+    const onSubmit = vi.fn()
     const wrapper = mount(ElementConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef({ name: 'Ada', status: 'draft' })) },
+      props: { onSubmit, form: useForm({ initialValues: { name: 'Ada', status: 'draft' }, fields }) },
     })
 
     expect(wrapper.find('[data-testid="container-stub"]').exists()).toBe(true)
@@ -415,7 +417,7 @@ describe('element config form', () => {
 
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.emitted('submit')![0]).toEqual([{ name: 'Ada' }])
+    expect(onSubmit.mock.calls[0]).toEqual([{ name: 'Ada' }])
   })
 
   it('通过统一 expose 重置和读取错误', async () => {
@@ -428,16 +430,16 @@ describe('element config form', () => {
       requiredMessage: '请输入姓名',
     })]
     const wrapper = mount(ElementConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef(initial)) },
+      props: { form: useForm({ initialValues: initial, fields }) },
     })
-    const form = wrapper.vm as unknown as ElementConfigFormExpose<UserForm>
+    const renderer = wrapper.vm as unknown as ElementConfigFormExpose<UserForm>
 
-    form.setValue('name', '')
-    expect(form.getValue('name')).toBe('')
-    expect(await form.validate()).toBe(false)
-    expect(form.getErrors()).toEqual({ name: ['请输入姓名'] })
-    form.resetFields()
-    expect(form.getValues()).toEqual(initial)
-    expect(form.getErrors()).toEqual({})
+    renderer.form.setValue('name', '')
+    expect(renderer.form.getValue('name')).toBe('')
+    expect(await renderer.form.validate()).toBe(false)
+    expect(renderer.form.errors.value).toEqual({ name: ['请输入姓名'] })
+    renderer.form.resetForm()
+    expect(renderer.form.getValues()).toEqual(initial)
+    expect(renderer.form.errors.value).toEqual({})
   })
 })

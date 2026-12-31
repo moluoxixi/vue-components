@@ -2,6 +2,7 @@ import type {
   ConfigFormRuntimeEditorBridge,
   ConfigFormRuntimeNodeMetadata,
 } from '@moluoxixi/config-form'
+import type { ModelJsonObject } from '@moluoxixi/config-form-model'
 import type { CSSProperties, Ref } from 'vue'
 import type { RuntimeHostGeometryPayload, RuntimeHostPayloadV7, RuntimeHostToParentMessageV7 } from '../types'
 import { hitTestDesignNodes } from '@moluoxixi/config-form-model'
@@ -26,7 +27,7 @@ export function useRuntimeHostDesignGeometry(options: {
   const registeredNodes = new Map<string, {
     depth: number
     element: HTMLElement
-    metadata: ConfigFormRuntimeNodeMetadata<Record<string, unknown>>
+    metadata: ConfigFormRuntimeNodeMetadata<ModelJsonObject>
     order: number
   }>()
   let nodeGeometry: RuntimeHostGeometryPayload['nodes'] | undefined
@@ -97,7 +98,7 @@ export function useRuntimeHostDesignGeometry(options: {
   }
 
   function registerDesignNode(
-    metadata: ConfigFormRuntimeNodeMetadata<Record<string, unknown>>,
+    metadata: ConfigFormRuntimeNodeMetadata<ModelJsonObject>,
     element: HTMLElement,
   ): () => void {
     const key = metadata.nodeId
@@ -122,7 +123,7 @@ export function useRuntimeHostDesignGeometry(options: {
     }
   }
 
-  const designEditor: ConfigFormRuntimeEditorBridge<Record<string, unknown>> = {
+  const designEditor: ConfigFormRuntimeEditorBridge<ModelJsonObject> = {
     registerNode: registerDesignNode,
     getNodeAttrs: (metadata) => {
       const candidate = design.value?.candidateId === metadata.nodeId

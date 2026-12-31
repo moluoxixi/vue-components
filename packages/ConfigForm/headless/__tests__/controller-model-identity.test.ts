@@ -1,7 +1,7 @@
-import type { ConfigFormController, ConfigFormControllerOptions, ConfigFormValueSchema } from '../index'
+import type { ConfigFormValueSchema, FormConfiguration, UseFormReturn } from '../index'
 import { describe, expect, it, vi } from 'vitest'
-import { nextTick, ref, watch } from 'vue'
-import { createConfigFormController } from '../index'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { useForm } from '../index'
 
 interface Values {
   title: string
@@ -20,8 +20,7 @@ function initial(): Values {
   }
 }
 
-function fixture(options: Partial<ConfigFormControllerOptions<Values>> = {}, keyed = false) {
-  let values = initial()
+function fixture(options: Partial<FormConfiguration<Values>> = {}, keyed = false, host = shallowRef(initial())) {
   const schema: ConfigFormValueSchema = {
     valueScopes: [
       { nodeId: 'group', field: 'group', kind: 'object' },
@@ -36,21 +35,21 @@ function fixture(options: Partial<ConfigFormControllerOptions<Values>> = {}, key
       { nodeId: 'other-amount', field: 'amount', scopeId: 'other' },
     ],
   }
-  const write = vi.fn((next: Values) => values = next)
+  const write = vi.fn((next: Values) => host.value = next)
   const onChange = vi.fn()
   const onSubmit = vi.fn()
-  const controller = createConfigFormController<Values>({
-    model: { read: () => values, write },
+  const controller = useForm<Values>({
+    values: computed({ get: () => host.value, set: write }),
     fields: () => schema.scopedFields.map(field => ({ id: field.nodeId, field: field.field, component: 'input' })),
     valueSchema: schema,
     onChange,
     onSubmit,
     ...options,
   })
-  return { controller, write, onChange, onSubmit, read: () => values, replace: (next: Values) => values = next }
+  return { controller, write, onChange, onSubmit, read: () => host.value, replace: (next: Values) => host.value = next }
 }
 
-function identities(controller: ConfigFormController<Values>) {
+function identities(controller: UseFormReturn<Values>) {
   return controller.listFieldInstances().map(instance => instance.instanceKey).sort()
 }
 
@@ -71,20 +70,20 @@ describe('headless external model identity', () => {
     const detail = controller.listFieldInstances('detail')[0]!
     controller.setInstanceTouched(detail.address)
     controller.setErrors({ [detail.instanceKey]: ['old error'] })
-    const pending = controller.submit()
+    const pending = controller.handleSubmit()()
     replace(initial())
     const after = identities(controller)
     expect(after).not.toEqual(before)
     expect(signal.aborted).toBe(true)
     await expect(pending).resolves.toBe(false)
-    expect(controller.getErrors()).toEqual({})
-    expect(controller.getMeta().fields).not.toHaveProperty(detail.instanceKey)
+    expect(controller.errors.value).toEqual({})
+    expect(controller.meta.value.fields).not.toHaveProperty(detail.instanceKey)
     expect(() => controller.getInstanceValue(detail.address)).toThrow()
     expect(identities(controller)).toEqual(after)
     expect(write).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
     expect(onSubmit).not.toHaveBeenCalled()
-    await expect(controller.submit()).resolves.toBe(true)
+    await expect(controller.handleSubmit()()).resolves.toBe(true)
   })
 
   it('keeps rows and unrelated row lifecycle work on shallow and in-place root edits', async () => {
@@ -148,7 +147,7 @@ describe('headless external model identity', () => {
   it.each(['ref', 'in-place'] as const)('does not rebuild rows on a synchronous %s write or Vue watch echo', async (mode) => {
     const host = ref(initial())
     const reads: Values[] = []
-    let controller!: ConfigFormController<Values>
+    let controller!: UseFormReturn<Values>
     const write = vi.fn((values: Values) => {
       if (mode === 'ref')
         host.value = values
@@ -156,7 +155,7 @@ describe('headless external model identity', () => {
       reads.push(controller.getValues())
       controller.listFieldInstances()
     })
-    const configured = fixture({ model: { read: () => host.value, write } })
+    const configured = fixture({}, false, computed({ get: () => host.value, set: write }))
     controller = configured.controller
     const stop = watch(host, () => controller.getValues(), { deep: true, flush: 'sync' })
     const stopEcho = watch(host, () => controller.refreshReactions(), { deep: true })

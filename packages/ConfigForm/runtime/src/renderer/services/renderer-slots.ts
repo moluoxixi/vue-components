@@ -25,15 +25,17 @@ export function createSlotRenderer<TValues extends ConfigFormValues>(
   path: string,
   ancestors: ReadonlySet<object>,
   scope: ConfigFormScopePath,
+  isCurrent?: () => boolean,
 ) => RendererSlots {
   function createNodeSlots(
     node: ConfigFormRendererNode<TValues>,
     path: string,
     ancestors: ReadonlySet<object>,
     scope: ConfigFormScopePath,
+    isCurrent?: () => boolean,
   ): RendererSlots {
     return isConfigFormField(node)
-      ? createFieldSlots(node, path, ancestors, scope)
+      ? createFieldSlots(node, path, ancestors, scope, isCurrent)
       : createComponentSlots(node, path, ancestors, scope)
   }
 
@@ -42,6 +44,7 @@ export function createSlotRenderer<TValues extends ConfigFormValues>(
     path: string,
     ancestors: ReadonlySet<object>,
     scope: ConfigFormScopePath,
+    isCurrent?: () => boolean,
   ): RendererSlots {
     if (!field.slots)
       return undefined
@@ -50,7 +53,7 @@ export function createSlotRenderer<TValues extends ConfigFormValues>(
       Object.entries(field.slots).map(([slotName, slot]) => [
         slotName,
         (slotProps: Record<string, unknown> = {}) =>
-          renderFieldSlotContent(slot, field, slotProps, `${path}.slots.${slotName}`, ancestors, scope, slotName),
+          renderFieldSlotContent(slot, field, slotProps, `${path}.slots.${slotName}`, ancestors, scope, slotName, isCurrent),
       ]),
     )
   }
@@ -91,8 +94,8 @@ export function createSlotRenderer<TValues extends ConfigFormValues>(
     ancestors: ReadonlySet<object>,
     scope: ConfigFormScopePath,
     slotName?: string,
+    isCurrent?: () => boolean,
   ): VNodeChild {
-    const { controller } = context
     if (typeof slot === 'function') {
       const address = { nodeId: field.id, scope }
       const slotContext: ConfigFormFieldSlotContext<
@@ -102,19 +105,22 @@ export function createSlotRenderer<TValues extends ConfigFormValues>(
         ConfigFormRendererCellAttrs
       > = {
         field,
-        model: controller.model.value,
-        meta: controller.getInstanceMeta(address),
-        setValue: value => controller.setInstanceValue(address, value as ConfigFormJsonValue),
+        model: context.values,
+        meta: context.props.form.getInstanceMeta(address),
+        setValue(value) {
+          if (context.props.mode !== 'design' && isCurrent?.())
+            context.props.form.setInstanceValue(address, value as ConfigFormJsonValue)
+        },
         slotProps,
-        value: controller.getInstanceValue(address),
+        value: context.props.form.getInstanceValue(address),
       }
       return slot(slotContext)
     }
 
     if (Array.isArray(slot))
-      return slot.map((node, index) => renderNode(withInheritedContainerState(node, ancestors), false, `${path}.${index}`, ancestors, scope, slotName))
+      return slot.map((node, index) => renderNode(node, false, `${path}.${index}`, ancestors, scope, slotName))
 
-    return renderNode(withInheritedContainerState(slot, ancestors), false, path, ancestors, scope, slotName)
+    return renderNode(slot, false, path, ancestors, scope, slotName)
   }
   function renderComponentSlotContent(
     slot: ConfigFormComponentSlotContent<
@@ -142,8 +148,8 @@ export function createSlotRenderer<TValues extends ConfigFormValues>(
         ConfigFormRendererFieldAttrs,
         ConfigFormRendererCellAttrs
       > = {
-        meta: context.controller.meta.value,
-        model: context.controller.model.value,
+        meta: context.props.form.meta.value,
+        model: context.values,
         node,
         slotProps,
       }
@@ -151,51 +157,11 @@ export function createSlotRenderer<TValues extends ConfigFormValues>(
     }
 
     if (Array.isArray(slot))
-      return slot.map((child, index) => renderNode(withInheritedContainerState(child, ancestors), false, `${path}.${index}`, ancestors, scope, slotName))
+      return slot.map((child, index) => renderNode(child, false, `${path}.${index}`, ancestors, scope, slotName))
 
-    return renderNode(withInheritedContainerState(slot, ancestors), false, path, ancestors, scope, slotName)
+    return renderNode(slot, false, path, ancestors, scope, slotName)
   }
 
-  function resolveContainerCondition<TValues extends ConfigFormValues>(
-    condition: unknown,
-    values: TValues,
-  ): boolean {
-    return typeof condition === 'function'
-      ? Boolean((condition as (current: TValues) => unknown)(values))
-      : condition === true
-  }
-
-  function withInheritedContainerState<TValues extends ConfigFormValues>(
-    node: ConfigFormRendererNode<TValues>,
-    ancestors: ReadonlySet<object>,
-  ): ConfigFormRendererNode<TValues> {
-    let readonly = false
-    let disabled = false
-    for (const ancestor of ancestors) {
-      const props = (ancestor as { props?: Record<string, unknown> }).props
-      readonly ||= resolveContainerCondition(props?.readonly, context.controller.model.value)
-      disabled ||= resolveContainerCondition(props?.disabled, context.controller.model.value)
-    }
-    if (!readonly && !disabled)
-      return node
-
-    if (isConfigFormField(node)) {
-      return {
-        ...node,
-        ...(readonly ? { readonly: true } : {}),
-        ...(disabled ? { disabled: true } : {}),
-      }
-    }
-
-    return {
-      ...node,
-      props: {
-        ...node.props,
-        ...(readonly ? { readonly: true } : {}),
-        ...(disabled ? { disabled: true } : {}),
-      },
-    }
-  }
   return createNodeSlots
 }
 

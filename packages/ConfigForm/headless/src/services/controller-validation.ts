@@ -1,29 +1,32 @@
 import type { ConfigFormReactionProjection } from '@moluoxixi/config-form-core'
 import type {
-  ConfigFormControllerOptions,
   ConfigFormErrors,
   ConfigFormFieldInstance,
   ConfigFormValidateTrigger,
   ConfigFormValidationIssue,
   ConfigFormValues,
+  FormConfiguration,
 } from '../types'
 import type {
+  ControllerFieldPolicy,
   ControllerFieldState,
   ControllerFieldStateResolver,
   ControllerValidationResult,
 } from '../types/controller-internal'
-import { validateConfigFormFieldRuleIssues } from '../schemas'
+import { shouldValidateConfigFormOn, validateConfigFormFieldRuleIssues } from '../schemas'
 import { shouldValidateControllerField } from './controller-field-state'
+import { createControllerState } from './controller-state'
 import {
   cloneControllerValue,
   equalControllerValues,
+  readControllerValue,
 } from './controller-values'
 
 interface CreateControllerValidationServiceOptions<TValues extends ConfigFormValues> {
-  getFieldStates: ControllerFieldStateResolver<TValues>
-  onErrorsChange?: ConfigFormControllerOptions<TValues>['onErrorsChange']
-  onIssuesChange?: ConfigFormControllerOptions<TValues>['onIssuesChange']
-  onValidatingChange?: ConfigFormControllerOptions<TValues>['onValidatingChange']
+  resolvePolicy: ControllerFieldStateResolver<TValues>
+  onErrorsChange?: FormConfiguration<TValues>['onErrorsChange']
+  onIssuesChange?: FormConfiguration<TValues>['onIssuesChange']
+  onValidatingChange?: FormConfiguration<TValues>['onValidatingChange']
   readValues: () => TValues
 }
 
@@ -35,50 +38,43 @@ interface ActiveValidation {
 
 export function createControllerValidationService<TValues extends ConfigFormValues>(
   options: CreateControllerValidationServiceOptions<TValues>,
+  status = createControllerState(),
 ) {
-  let errors: ConfigFormErrors = {}
-  let issues: ConfigFormValidationIssue[] = []
   let valuesRevision = 0
   let validationRequestId = 0
-  let activeValidationCount = 0
   let disposed = false
-  const activeFieldValidationCounts = new Map<string, number>()
+  const activeFieldValidationCounts = status.validating
   const latestFieldRequest = new Map<string, number>()
   const activeValidations = new Set<ActiveValidation>()
 
   function getErrors(): ConfigFormErrors {
-    return cloneErrors(errors)
+    return cloneControllerValue(status.validation.errors)
   }
 
   function getIssues(): ConfigFormValidationIssue[] {
-    return issues.map(cloneIssue)
+    return cloneControllerValue(status.validation.issues)
   }
 
   function getInstanceErrors(instanceKey: string): string[] {
-    return [...(errors[instanceKey] ?? [])]
+    const { errors } = status.validation
+    return Object.hasOwn(errors, instanceKey) ? [...errors[instanceKey]!] : []
   }
 
   function getValidating(): boolean {
-    return activeValidationCount > 0
+    return activeFieldValidationCounts.size > 0
   }
 
   function isFieldValidating(instanceKey: string): boolean {
     return (activeFieldValidationCounts.get(instanceKey) ?? 0) > 0
   }
 
-  function commitIssues(nextIssues: readonly ConfigFormValidationIssue[]): void {
-    if (disposed)
+  function commitIssues(issues: ConfigFormValidationIssue[]): void {
+    if (disposed || equalControllerValues(status.validation.issues, issues))
       return
-    const copiedIssues = nextIssues.map(cloneIssue)
-    const nextErrors = errorsFromIssues(copiedIssues)
-    const issuesChanged = !equalIssues(issues, copiedIssues)
-    const errorsChanged = !equalErrors(errors, nextErrors)
-    if (!issuesChanged && !errorsChanged)
-      return
-    issues = copiedIssues
-    errors = nextErrors
-    if (issuesChanged)
-      options.onIssuesChange?.(getIssues())
+    const errors = errorsFromIssues(issues)
+    const errorsChanged = !equalControllerValues(status.validation.errors, errors)
+    status.validation = { issues, errors }
+    options.onIssuesChange?.(getIssues())
     if (errorsChanged)
       options.onErrorsChange?.(getErrors())
   }
@@ -94,7 +90,6 @@ export function createControllerValidationService<TValues extends ConfigFormValu
       return validation
 
     const wasValidating = getValidating()
-    activeValidationCount += instanceKeys.length
     instanceKeys.forEach((instanceKey) => {
       activeFieldValidationCounts.set(
         instanceKey,
@@ -121,7 +116,6 @@ export function createControllerValidationService<TValues extends ConfigFormValu
       else
         activeFieldValidationCounts.set(instanceKey, count)
     })
-    activeValidationCount = Math.max(0, activeValidationCount - validation.instanceKeys.length)
     if (publish && !disposed && !getValidating())
       options.onValidatingChange?.(false)
   }
@@ -148,89 +142,66 @@ export function createControllerValidationService<TValues extends ConfigFormValu
   ): Promise<boolean> {
     if (disposed)
       return false
-    const values = getValues()
-    const states = options.getFieldStates(values, projection)
-    const state = states.find(item => item.instanceKey === instanceKey)
-    const requestId = ++validationRequestId
-    const revision = valuesRevision
-    latestFieldRequest.set(instanceKey, requestId)
-
+    const values = options.readValues()
+    const policy = options.resolvePolicy(values, projection)
+    const state = policy.fields.find(item => item.instanceKey === instanceKey)
     if (!state || !shouldValidateControllerField(state, trigger)) {
+      // An unrelated blur must not supersede the most recent change request.
+      if (state?.validatable && !shouldValidateConfigFormOn(state.field.validateOn, trigger))
+        return true
+      latestFieldRequest.set(instanceKey, ++validationRequestId)
       clearErrors([instanceKey])
       return true
     }
-
-    const validation = beginValidation([instanceKey])
-    try {
-      const fieldIssues = await awaitValidation(
-        validateState(state, values, validation.controller.signal),
-        validation.controller.signal,
-      )
-      const current = isCurrent(revision, values)
-        && latestFieldRequest.get(instanceKey) === requestId
-        && !validation.controller.signal.aborted
-      if (!current)
-        return false
-
-      commitIssues([
-        ...issues.filter(issue => issue.instanceKey !== instanceKey),
-        ...fieldIssues,
-      ])
-      return fieldIssues.length === 0
-    }
-    catch (cause) {
-      if (validation.controller.signal.aborted || !isCurrent(revision, values))
-        return false
-      commitIssues([
-        ...issues.filter(issue => issue.instanceKey !== instanceKey),
-        createIssue(state, 'validation_exception', validationErrorMessage(cause)),
-      ])
-      return false
-    }
-    finally {
-      finishValidation(validation)
-    }
+    const result = await runValidation(values, policy, state)
+    return result.status === 'valid'
   }
 
-  async function validateValues(values: TValues): Promise<ControllerValidationResult<TValues>> {
+  async function validateValues(
+    snapshot: TValues,
+  ): Promise<ControllerValidationResult<TValues>> {
     if (disposed)
-      return { issues: [], states: [], status: 'stale' }
-    const snapshot = cloneControllerValue(values)
-    const states = options.getFieldStates(snapshot)
+      return { states: [], status: 'stale' }
+    return runValidation(snapshot, options.resolvePolicy(snapshot))
+  }
+
+  async function runValidation(
+    snapshot: TValues,
+    policy: ControllerFieldPolicy<TValues>,
+    target?: ControllerFieldState<TValues>,
+  ): Promise<ControllerValidationResult<TValues>> {
+    const states = target ? [target] : policy.fields
+    const active = target ? states : states.filter(state => shouldValidateControllerField(state, 'submit'))
+    const conditionsCurrent = policy.conditionsCurrent?.bind(undefined, states)
+    const field = target?.instanceKey
+    const previous = target ? cloneControllerValue(readControllerValue(snapshot, target.valuePath)) : snapshot
     const revision = valuesRevision
     const requestId = ++validationRequestId
-    const activeStates = states.filter(state => shouldValidateControllerField(state, 'submit'))
-    const instanceKeys = states.map(state => state.instanceKey)
-
-    instanceKeys.forEach(instanceKey => latestFieldRequest.set(instanceKey, requestId))
-    const validation = beginValidation(activeStates.map(state => state.instanceKey))
+    states.forEach(state => latestFieldRequest.set(state.instanceKey, requestId))
+    const validation = beginValidation(active.map(state => state.instanceKey))
+    const signal = validation.controller.signal
     try {
-      const results = await awaitValidation(
-        Promise.all(activeStates.map(state => validateState(state, snapshot, validation.controller.signal))),
-        validation.controller.signal,
-      )
-
-      const current = isCurrent(revision, snapshot)
-        && !validation.controller.signal.aborted
-        && instanceKeys.every(instanceKey => latestFieldRequest.get(instanceKey) === requestId)
-      if (!current)
-        return { issues: [], states, status: 'stale' }
-
-      const nextIssues = results.flat()
-      commitIssues(nextIssues)
-      return {
-        issues: nextIssues.map(cloneIssue),
-        states,
-        status: nextIssues.length === 0 ? 'valid' : 'invalid',
+      let next: ConfigFormValidationIssue[]
+      try {
+        const results = await awaitValidation(
+          Promise.all(active.map(state => validateState(state, snapshot, signal))),
+          signal,
+        )
+        next = results.flat()
       }
-    }
-    catch (cause) {
-      if (validation.controller.signal.aborted || !isCurrent(revision, snapshot))
-        return { issues: [], states, status: 'stale' }
-      const nextIssues = activeStates.map(state =>
-        createIssue(state, 'validation_exception', validationErrorMessage(cause)))
-      commitIssues(nextIssues)
-      return { issues: nextIssues.map(cloneIssue), states, status: 'invalid' }
+      catch (cause) {
+        if (signal.aborted)
+          return { states, status: 'stale' }
+        next = active.map(state => createIssue(state, 'validation_exception', validationErrorMessage(cause)))
+      }
+      if (disposed || revision !== valuesRevision || signal.aborted
+        || !equalControllerValues(previous, target ? readControllerValue(options.readValues(), target.valuePath) : options.readValues())
+        || states.some(state => latestFieldRequest.get(state.instanceKey) !== requestId)
+        || conditionsCurrent?.() === false) {
+        return { states, status: 'stale' }
+      }
+      commitIssues(field === undefined ? next : [...status.validation.issues.filter(issue => issue.instanceKey !== field), ...next])
+      return { states, conditionsCurrent, status: next.length ? 'invalid' : 'valid' }
     }
     finally {
       finishValidation(validation)
@@ -250,12 +221,12 @@ export function createControllerValidationService<TValues extends ConfigFormValu
       return
     }
     const selected = new Set(instanceKeys)
-    commitIssues(issues.filter(issue => !selected.has(issue.instanceKey)))
+    commitIssues(status.validation.issues.filter(issue => !selected.has(issue.instanceKey)))
   }
 
   function setErrors(nextErrors: ConfigFormErrors): void {
     invalidate('errors replaced')
-    const states = options.getFieldStates(getValues())
+    const { fields: states } = options.resolvePolicy(getValues())
     const stateByKey = new Map(states.map(state => [state.instanceKey, state]))
     const nextIssues = Object.entries(nextErrors).flatMap(([instanceKey, messages]) => {
       const state = stateByKey.get(instanceKey)
@@ -276,15 +247,15 @@ export function createControllerValidationService<TValues extends ConfigFormValu
 
   function reconcileInstances(instances: readonly ConfigFormFieldInstance[]): void {
     const current = new Map(instances.map(instance => [instance.instanceKey, instance]))
-    commitIssues(issues.flatMap((issue) => {
+    commitIssues(status.validation.issues.flatMap((issue) => {
       const instance = current.get(issue.instanceKey)
       if (!instance)
         return []
       return [{
         ...issue,
-        address: cloneAddress(instance.address),
+        address: cloneControllerValue(instance.address),
         nodeId: instance.address.nodeId,
-        scope: cloneScope(instance.address.scope),
+        scope: cloneControllerValue(instance.address.scope),
         valuePath: [...instance.valuePath],
       }]
     }))
@@ -294,26 +265,22 @@ export function createControllerValidationService<TValues extends ConfigFormValu
     return cloneControllerValue(options.readValues())
   }
 
-  function isCurrent(revision: number, values: TValues): boolean {
-    return !disposed
-      && valuesRevision === revision
-      && equalControllerValues(options.readValues(), values)
-  }
-
   async function validateState(
     state: ControllerFieldState<TValues>,
     values: TValues,
     signal: AbortSignal,
   ): Promise<ConfigFormValidationIssue[]> {
-    const validatorValues = cloneControllerValue(values)
-    const value = readValue(validatorValues, state.valuePath)
+    // Only a custom validator can read or mutate other fields.
+    const validatorValues = state.field.validator ? cloneControllerValue(values) : values
+    const input = readControllerValue(validatorValues, state.valuePath)
+    const value = state.field.schema && !state.field.validator ? cloneControllerValue(input) : input
     try {
       const ruleIssues = await validateConfigFormFieldRuleIssues(
         value,
         validatorValues,
         { ...state.field, required: state.required },
         {
-          address: cloneAddress(state.address),
+          address: cloneControllerValue(state.address),
           signal,
           valuePath: [...state.valuePath],
         },
@@ -334,7 +301,6 @@ export function createControllerValidationService<TValues extends ConfigFormValu
     valuesRevision += 1
     latestFieldRequest.clear()
     cancelActive('controller disposed', false)
-    activeValidationCount = 0
     activeFieldValidationCounts.clear()
   }
 
@@ -384,97 +350,26 @@ function createIssue<TValues extends ConfigFormValues>(
   message: string,
 ): ConfigFormValidationIssue {
   return {
-    address: cloneAddress(state.address),
+    address: cloneControllerValue(state.address),
     code,
     instanceKey: state.instanceKey,
     message,
     nodeId: state.address.nodeId,
-    scope: cloneScope(state.address.scope),
+    scope: cloneControllerValue(state.address.scope),
     valuePath: [...state.valuePath],
   }
 }
 
-function readValue(values: ConfigFormValues, path: readonly (number | string)[]): unknown {
-  let current: unknown = values
-  for (const segment of path) {
-    if (current === null || typeof current !== 'object')
-      return undefined
-    current = (current as Record<number | string, unknown>)[segment]
-  }
-  return current
-}
-
 function errorsFromIssues(issues: readonly ConfigFormValidationIssue[]): ConfigFormErrors {
-  const errors: ConfigFormErrors = {}
-  issues.forEach((issue) => {
-    errors[issue.instanceKey] = [...(errors[issue.instanceKey] ?? []), issue.message]
-  })
-  return errors
-}
-
-function cloneIssue(issue: ConfigFormValidationIssue): ConfigFormValidationIssue {
-  return {
-    ...issue,
-    address: cloneAddress(issue.address),
-    scope: cloneScope(issue.scope),
-    valuePath: [...issue.valuePath],
+  const errors = new Map<string, string[]>()
+  for (const issue of issues) {
+    const messages = errors.get(issue.instanceKey)
+    if (messages)
+      messages.push(issue.message)
+    else
+      errors.set(issue.instanceKey, [issue.message])
   }
-}
-
-function cloneAddress(address: ConfigFormValidationIssue['address']): ConfigFormValidationIssue['address'] {
-  return { nodeId: address.nodeId, scope: cloneScope(address.scope) }
-}
-
-function cloneScope(scope: ConfigFormValidationIssue['scope']): ConfigFormValidationIssue['scope'] {
-  return scope.map(entry => ({ rowId: entry.rowId, scopeId: entry.scopeId }))
-}
-
-function cloneErrors(value: ConfigFormErrors): ConfigFormErrors {
-  return Object.fromEntries(
-    Object.entries(value).map(([instanceKey, messages]) => [instanceKey, [...messages]]),
-  )
-}
-
-function equalErrors(left: ConfigFormErrors, right: ConfigFormErrors): boolean {
-  const leftFields = Object.keys(left)
-  const rightFields = Object.keys(right)
-  return leftFields.length === rightFields.length && leftFields.every((field) => {
-    const leftMessages = left[field]
-    const rightMessages = right[field]
-    return rightMessages !== undefined
-      && leftMessages.length === rightMessages.length
-      && leftMessages.every((message, index) => message === rightMessages[index])
-  })
-}
-
-function equalIssues(
-  left: readonly ConfigFormValidationIssue[],
-  right: readonly ConfigFormValidationIssue[],
-): boolean {
-  return left.length === right.length && left.every((issue, index) => {
-    const next = right[index]
-    return next !== undefined
-      && issue.instanceKey === next.instanceKey
-      && issue.code === next.code
-      && issue.message === next.message
-      && equalPath(issue.valuePath, next.valuePath)
-      && equalScope(issue.scope, next.scope)
-  })
-}
-
-function equalPath(
-  left: readonly (number | string)[],
-  right: readonly (number | string)[],
-): boolean {
-  return left.length === right.length && left.every((segment, index) => segment === right[index])
-}
-
-function equalScope(
-  left: ConfigFormValidationIssue['scope'],
-  right: ConfigFormValidationIssue['scope'],
-): boolean {
-  return left.length === right.length && left.every((entry, index) =>
-    entry.scopeId === right[index]?.scopeId && entry.rowId === right[index]?.rowId)
+  return Object.fromEntries(errors)
 }
 
 function validationErrorMessage(cause: unknown): string {

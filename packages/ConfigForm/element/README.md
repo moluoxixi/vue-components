@@ -10,13 +10,13 @@ pnpm add @moluoxixi/config-form-element @moluoxixi/config-form-headless vue elem
 - 根节点使用原生 `<form>`，字段使用包内自有 label/control/error 壳；
 - inline 布局使用原生 Flex，grid 布局使用原生 CSS Grid；
 - 字段默认通过 `modelValue` + `update:modelValue` 写回外部模型；
-- 校验、reset、submit 和 readonly 语义统一由 `@moluoxixi/config-form-headless` 提供；`validateOn` 控制 change/blur 校验触发且 submit 校验始终启用；适配器同时透传独立的 dirty/touched 状态、`metaChange`、默认 slot `meta` 及 `getMeta` / `getFieldMeta` / `setTouched`。
+- 校验、reset、submit 和 readonly 语义统一由 `@moluoxixi/config-form-headless` 提供；`validateOn` 控制 change/blur 校验触发且 submit 校验始终启用；适配器同时透传独立的 dirty/touched 状态、`metaChange`、默认 slot `meta` 及 `form.meta` / `form.getFieldMeta` / `form.setTouched`。
 
 组件不使用 `ElForm`、`ElFormItem`、`ElRow`、`ElCol` 或 Element Plus `rules`。`formAttrs` 传给原生 form，`layoutAttrs` / `cellAttrs` 分别传给原生布局和 grid cell div；布局由 `columns`、`gap`、`fieldSpan` 和字段 `span` 控制。
 
 ```vue
 <script setup lang="ts">
-import { createConfigFormModel, defineFields } from '@moluoxixi/config-form-headless'
+import { defineFields, useForm } from '@moluoxixi/config-form-headless'
 import { ElementConfigForm } from '@moluoxixi/config-form-element'
 import '@moluoxixi/config-form-element/styles'
 import { ElInput, ElTag } from 'element-plus'
@@ -45,17 +45,11 @@ const fields = [
     readonlyRender: ({ value }) => h(ElTag, null, () => value || '-'),
   }),
 ]
-const modelPort = createConfigFormModel(model)
+const form = useForm({ values: model, fields })
 </script>
 
 <template>
-  <ElementConfigForm
-    :model="modelPort"
-    :fields="fields"
-    :form-attrs="{ autocomplete: 'off' }"
-    :columns="12"
-    gap="16px"
-  />
+  <ElementConfigForm :form="form" :form-attrs="{ autocomplete: 'off' }" :columns="12" gap="16px" />
 </template>
 ```
 
@@ -74,15 +68,15 @@ const fields = [defineField({ id: 'name', component: 'text', field: 'name', labe
 ## 提交与业务接入
 
 每个节点必须有稳定且唯一的 `id`；字段的 `field` 是模型中的键，两者职责不同。
-上例的 `modelPort` 是唯一模型端口，更新 `model.value` 即可回显服务端数据。
+上例由 `form` 管理表单状态，更新 `model.value` 即可回显服务端数据。
 提交先校验，通过后触发 `submit` 事件；接口请求、保存中状态和服务端错误由宿主管理。
-`actions` 插槽提供 `model`、`meta`、`validating`、`submit()` 和 `resetFields()`：
+`actions` 插槽提供 `model`、`meta`、`validating`、`submit()` 和 `resetForm()`：
 
 ```vue
-<ElementConfigForm :model="modelPort" :fields="fields" @submit="saveUser">
-  <template #actions="{ resetFields }">
+<ElementConfigForm :form="form" @submit="saveUser">
+  <template #actions="{ resetForm }">
     <ElButton native-type="submit" type="primary">保存</ElButton>
-    <ElButton native-type="button" @click="resetFields">重置</ElButton>
+    <ElButton native-type="button" @click="resetForm">重置</ElButton>
   </template>
 </ElementConfigForm>
 ```

@@ -4,14 +4,12 @@ import type {
   ConfigFormValues,
 } from '@moluoxixi/config-form-headless'
 import type { ConfigFormRendererEmits, ConfigFormRendererProps } from '../types'
-import type { RendererControllerState } from '../types/internal'
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { onMounted, onScopeDispose, watch } from 'vue'
 import { useRendererData } from './use-renderer-data'
 
 export function useRendererDataLifecycle<TValues extends ConfigFormValues>(options: {
   props: Readonly<ConfigFormRendererProps<TValues>>
   emit: ConfigFormRendererEmits<TValues>
-  controller: () => RendererControllerState<TValues>
 }) {
   const { props } = options
   let disposed = false
@@ -35,7 +33,8 @@ export function useRendererDataLifecycle<TValues extends ConfigFormValues>(optio
   function hasLifecycle(kind: ConfigFormLifecycleKind): boolean {
     return !disposed
       && props.mode !== 'design'
-      && (kind === 'form.initialize' || kind === 'form.valuesChange' || kind === 'form.reset')
+      && !!props.plan
+      && (kind === 'form.reset' || (kind === 'form.valuesChange' && !!(props.plan.optionBindings.length || props.plan.runtime.dataSources.length)))
   }
 
   function activate(): void {
@@ -44,14 +43,14 @@ export function useRendererDataLifecycle<TValues extends ConfigFormValues>(optio
     data.prepare()
     if (!mounted || disposed || props.mode === 'design')
       return
-    void options.controller().runLifecycle('form.initialize').then((initialized) => {
+    void props.form.runLifecycle('form.initialize').then((initialized) => {
       if (initialized && mounted && !disposed && token === generation)
         data.start()
     })
   }
 
   watch(
-    [() => props.mode, () => props.plan, () => props.dataSourceHost, () => props.fields],
+    [() => props.form, () => props.mode, () => props.plan, () => props.dataSourceHost],
     activate,
     { deep: true },
   )
@@ -61,12 +60,11 @@ export function useRendererDataLifecycle<TValues extends ConfigFormValues>(optio
     activate()
   })
 
-  onBeforeUnmount(() => {
+  onScopeDispose(() => {
     mounted = false
     disposed = true
     generation += 1
     data.stop()
-    options.controller().dispose()
   })
 
   return {

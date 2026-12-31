@@ -4,8 +4,9 @@ import type {
   ConfigFormValueScopeStore,
 } from '@moluoxixi/config-form-core'
 import type { Component } from 'vue'
+import type { FormConfiguration } from './form-actions'
 import type {
-  ConfigFormControllerDiagnostic,
+  ConfigFormDiagnostic,
   ConfigFormLifecycleInput,
   ConfigFormLifecycleKind,
 } from './lifecycle'
@@ -40,15 +41,29 @@ export type ControllerFieldState<TValues extends ConfigFormValues> = ConfigFormR
   valuePath: readonly (number | string)[]
 }
 
+export interface ControllerState {
+  schema: ConfigFormValueSchema
+  meta: ConfigFormMeta
+  submitting: boolean
+  touched: Set<string>
+  validating: Map<string, number>
+  validation: { errors: ConfigFormErrors, issues: ConfigFormValidationIssue[] }
+}
+
+export interface ControllerFieldPolicy<TValues extends ConfigFormValues> {
+  fields: ControllerFieldState<TValues>[]
+  conditionsCurrent?: (states: ControllerFieldState<TValues>[]) => boolean
+}
+
 export interface ControllerValidationResult<TValues extends ConfigFormValues> {
-  issues: readonly ConfigFormValidationIssue[]
+  conditionsCurrent?: () => boolean
   states: ControllerFieldState<TValues>[]
   status: 'invalid' | 'stale' | 'valid'
 }
 
 export interface ControllerMetaService {
   clearTouched: (instanceKeys?: readonly string[]) => void
-  commitMeta: () => ConfigFormMeta
+  commitMeta: () => void
   getFieldMeta: (instanceKey: string, instance?: ConfigFormFieldInstance) => ConfigFormMeta['fields'][string]
   getMeta: () => ConfigFormMeta
   recaptureBaseline: () => void
@@ -66,7 +81,7 @@ export interface ControllerMetaService {
 export type ControllerFieldStateResolver<TValues extends ConfigFormValues> = (
   values: TValues,
   projection?: ConfigFormReactionProjection<TValues>,
-) => ControllerFieldState<TValues>[]
+) => ControllerFieldPolicy<TValues>
 
 export interface ControllerResetServiceOptions<TValues extends ConfigFormValues> {
   beginReset: () => void
@@ -79,20 +94,20 @@ export interface ControllerResetServiceOptions<TValues extends ConfigFormValues>
 
 export interface ControllerSubmitServiceOptions<TValues extends ConfigFormValues> {
   getErrors: () => ConfigFormErrors
-  getFieldStates: ControllerFieldStateResolver<TValues>
+  resolvePolicy: ControllerFieldStateResolver<TValues>
   hasLifecycle: (kind: ConfigFormLifecycleKind) => boolean
   getValues: () => TValues
   isActive: () => boolean
   getOperationToken: () => object
   isOperationCurrent: (token: object) => boolean
   onError?: (errors: ConfigFormErrors) => void
-  onSubmit?: (values: TValues) => unknown | Promise<unknown>
+  onSubmit?: FormConfiguration<TValues>['onSubmit']
   readValues: () => TValues
-  reportDiagnostic: (diagnostic: ConfigFormControllerDiagnostic) => void
+  reportDiagnostic: (diagnostic: ConfigFormDiagnostic) => void
   runLifecycle: (kind: ConfigFormLifecycleKind, input?: ConfigFormLifecycleInput<TValues>) => Promise<boolean>
   scoped: boolean
   setTouched: (instanceKeys: readonly string[]) => void
-  validateValues: (values: TValues) => Promise<ControllerValidationResult<TValues>>
+  validateValues: (snapshot: TValues) => Promise<ControllerValidationResult<TValues>>
 }
 
 export type ControllerReset = (fields?: string | string[]) => Promise<boolean>

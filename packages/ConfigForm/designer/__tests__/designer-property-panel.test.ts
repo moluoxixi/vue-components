@@ -175,18 +175,45 @@ describe('designer property panel lite Inspector', () => {
     } })
     const renderer = wrapper.getComponent({ name: 'ConfigFormRenderer' })
     const formElement = wrapper.get('form').element
-    const model = renderer.props('model')
+    const form = renderer.props('form')
+    expect(form).toBeDefined()
     expect(wrapper.findAllComponents(ConfigFormRenderer)).toHaveLength(1)
     expect(wrapper.findAll('form')).toHaveLength(1)
     await wrapper.get('[data-property-tab="validation"]').trigger('click')
     expect(wrapper.get('form').element).toBe(formElement)
-    expect(wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('model')).toBe(model)
+    expect(wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('form')).toBe(form)
     await wrapper.setProps({ node: undefined })
     expect(wrapper.findAllComponents(ConfigFormRenderer)).toHaveLength(1)
     expect(wrapper.findAll('form')).toHaveLength(1)
     expect(wrapper.find('form form').exists()).toBe(false)
     expect(wrapper.find('[data-breakpoint="desktop"]').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('switches from a multi-selection to form properties without publishing duplicate panels', async () => {
+    const first = field('first', 'test.input')
+    const second = field('second', 'test.input')
+    const selection = {
+      graph: graph([first, second]),
+      node: second,
+      nodes: [first, second],
+      material: fieldMaterial('test.input'),
+      componentDefinition: contract('test.input'),
+    }
+    const wrapper = mount(DesignerPropertyPanel, { props: {
+      ...selection,
+      renderer: ConfigFormRenderer,
+      diagnostics: [],
+    } })
+    const form = wrapper.get('form').element
+    expect(wrapper.find('[data-property-panel="validation"]').exists()).toBe(true)
+    await wrapper.setProps({ graph: graph([]), node: undefined, nodes: [] })
+    expect(wrapper.get('form').element).toBe(form)
+    expect(wrapper.findAll('[data-breakpoint="desktop"]')).toHaveLength(1)
+    expect(wrapper.find('[data-property-panel="validation"]').exists()).toBe(false)
+    await wrapper.setProps(selection)
+    expect(wrapper.find('[data-property-panel="validation"]').exists()).toBe(true)
+    expect(wrapper.find('[data-breakpoint="desktop"]').exists()).toBe(false)
   })
 
   it('preserves uncommitted text and visual errors through search and tab changes', async () => {

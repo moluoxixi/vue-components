@@ -2,7 +2,6 @@
 import type { ConfigFormRendererExpose, ConfigFormRendererField } from '@moluoxixi/config-form'
 import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
 import type {
-  AntdConfigFormEmits,
   AntdConfigFormExpose,
   AntdConfigFormProps,
   AntdConfigFormSlots,
@@ -26,7 +25,6 @@ const props = withDefaults(defineProps<AntdConfigFormProps<TValues>>(), {
   layoutAttrs: () => ({}),
 })
 
-const emit = defineEmits<AntdConfigFormEmits<TValues>>()
 defineSlots<AntdConfigFormSlots<TValues>>()
 const rendererRef = useTemplateRef<ConfigFormRendererExpose<TValues>>('rendererRef')
 const expose: AntdConfigFormExpose<TValues> = createConfigFormRendererExpose(rendererRef)
@@ -51,11 +49,6 @@ defineExpose(expose)
     default-value-prop="value"
     namespace="mx-antd-config-form"
     :resolve-binding="resolveBinding"
-    @change="emit('change', $event)"
-    @error="emit('error', $event)"
-    @field-change="emit('fieldChange', $event)"
-    @meta-change="emit('metaChange', $event)"
-    @submit="emit('submit', $event)"
   >
     <template #default="slotProps">
       <slot v-bind="slotProps" />

@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
+import type { FormSubmitValues } from '@moluoxixi/config-form-headless'
 import type { ElementStressValues } from '../../../types'
 import { ElementConfigForm } from '@moluoxixi/config-form-element'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { ElButton } from 'element-plus'
 import { computed, shallowRef } from 'vue'
 import { createElementStressValues, elementStressFields } from '../../../services'
 
-const model = shallowRef<ElementStressValues>(createElementStressValues())
-const submitted = shallowRef<Partial<ElementStressValues>>({})
+const form = useForm<ElementStressValues>({ fields: elementStressFields, initialValues: createElementStressValues() })
+const submitted = shallowRef<FormSubmitValues<ElementStressValues>>({})
 const submittedText = computed(() => JSON.stringify({
   count: elementStressFields.length,
   sample: {
@@ -18,10 +18,9 @@ const submittedText = computed(() => JSON.stringify({
   submitted: Object.keys(submitted.value).length,
 }, null, 2))
 
-function submit(values: ConfigFormValues): void {
-  submitted.value = values as ElementStressValues
+function submit(values: FormSubmitValues<ElementStressValues>): void {
+  submitted.value = values
 }
-const modelPort = createConfigFormModel(model)
 </script>
 
 <template>
@@ -31,10 +30,9 @@ const modelPort = createConfigFormModel(model)
       <span data-testid="element-layout-stress-count">{{ elementStressFields.length }} fields</span>
     </div>
     <ElementConfigForm
-      :model="modelPort"
+      :form="form"
       data-testid="element-layout-stress-form"
       :field-span="6"
-      :fields="elementStressFields"
       gap="12px"
       :layout-attrs="{ id: 'element-layout-stress-grid' }"
       @submit="submit"

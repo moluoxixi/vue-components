@@ -24,10 +24,11 @@ import { sourceHandoffReadme } from './handoff'
 import { createSourceInitialValues } from './initial-values'
 import { rawFormCellClass, rawFormCellCssClass, rawFormContentClass, rawFormLayoutCss } from './raw-form-layout'
 import { rawValidationModuleSource, rawValidatorNames } from './raw-validation'
-import { rawValidationComposableSource } from './raw-validation-runtime'
+import { rawFieldAncestors, rawValidationComposableSource } from './raw-validation-runtime'
 import {
   escapeHtml,
   kebabCase,
+  packageNameFromSpecifier,
   resolveSourceSurfaceDirectories,
   safeSlug,
   sortedRecord,
@@ -1400,11 +1401,43 @@ function renderRawNode(
   if (node.kind === 'element' && typeof node.props.text === 'string')
     children.push(`${indent}  ${escapeHtml(node.props.text)}`)
 
-  const componentLines = children.length === 0
+  let componentLines = children.length === 0
     ? rawOpeningTag(tag, attributes, indent, true)
     : [...rawOpeningTag(tag, attributes, indent, false), ...children, `${indent}</${tag}>`]
   if (node.kind !== 'field')
     return componentLines
+
+  const ancestors = rawFieldAncestors(surface, node)
+  const rules = stateInteractions(surface)
+  function projectedLock(flag: 'readonly' | 'disabled') {
+    return ancestors.filter(id => rules.some(rule =>
+      rule.target.kind === 'state' && rule.target.nodeId === id && rule.target.key === flag))
+      .map(id => `reactionProjection.states[${sourceAttributeString(id)}]?.${flag}`)
+      .join(' || ')
+  }
+  const readonly = surface.form.readonly ? 'true' : projectedLock('readonly')
+  const disabled = projectedLock('disabled')
+  if (disabled) {
+    componentLines = [
+      `${indent}<div :title="(${disabled}) ? 'Enable this field and its section to edit it.' : undefined">`,
+      `${indent}  <fieldset style="margin:0;min-width:0;border:0;padding:0" :disabled="${disabled}" :style="{ pointerEvents: (${disabled}) ? 'none' : undefined }">`,
+      ...componentLines.map(line => `    ${line}`),
+      `${indent}  </fieldset>`,
+      `${indent}</div>`,
+    ]
+  }
+  if (readonly) {
+    const condition = surface.form.readonly ? '' : ` v-if="${readonly}"`
+    const display = `${indent}<span${condition} role="textbox" aria-readonly="true" aria-label="${escapeHtml(node.label ?? node.field)}" id="${escapeHtml(fieldControlId!)}" v-text="${businessFieldAccess(valueSource, node.field)}"></span>`
+    componentLines = surface.form.readonly
+      ? [display]
+      : [
+          display,
+          `${indent}<template v-else>`,
+          ...componentLines.map(line => `  ${line}`),
+          `${indent}</template>`,
+        ]
+  }
   if (context.style.target === 'tailwind-v4') {
     const itemAttributes = [
       ...(node.label ? [` label="${escapeHtml(node.label)}"`] : []),
@@ -1697,7 +1730,7 @@ ${modelFields.map(node => `  ${/^[a-z_$][\w$]*$/iu.test(node.field) ? node.field
   const valuesScript
     = fields.length > 0
       ? `const values = reactive<FormValues>(${sourceJson(initialValues)})`
-      : usesExpressions ? 'const values: Record<string, unknown> = {}' : ''
+      : usesExpressions || needsValidation ? 'const values: Record<string, unknown> = {}' : ''
   const updateScript = needsValueUpdate
     ? `function updateValue(targetValues: Record<string, unknown>, field: string, nodeId: string, payload: unknown): void {
   const target = payload && typeof payload === 'object' && 'target' in payload
@@ -1818,10 +1851,10 @@ function configNodeSource(
     `${childIndent}id: ${sourceString(node.id)},`,
     `${childIndent}component: ${sourceString(resolution.configComponent)},`,
   ]
+  const text = node.kind === 'element' && typeof node.props.text === 'string' ? node.props.text : undefined
   const properties = nodeProperties(surface, node, resolution, context.style)
-    .filter(
-      property => !(node.kind === 'field' && property.key === resolution.valueProp),
-    )
+    .filter(property => !(node.kind === 'field' && property.key === resolution.valueProp)
+      && !(text !== undefined && property.key === 'text'))
   const listeners = new Map<string, string[]>()
   for (const interaction of interactions.filter(item => item.binding.nodeId === node.id)) {
     const handlers = listeners.get(interaction.listenerProp) ?? []
@@ -1848,6 +1881,8 @@ function configNodeSource(
       lines.push(`${childIndent}  ${sourceString(property.key)}: ${property.expression},`)
     lines.push(`${childIndent}},`)
   }
+  if (text !== undefined)
+    lines.push(`${childIndent}slots: { default: () => ${sourceString(text)} },`)
   const bindingAttrs = context.style.bindingAttributes()
   if (Object.keys(bindingAttrs.cellAttrs).length > 0)
     lines.push(`${childIndent}cellAttrs: ${sourceJson(bindingAttrs.cellAttrs)},`)
@@ -1935,9 +1970,14 @@ export interface ConfigBindingValidation {
 `
 
 function bindingEntrySource(context: BindingEmitContext): string {
-  const styleImports = [...new Set(context.binding.styleImports)].sort()
+  const styles = new Set(context.binding.styleImports)
+  for (const { library } of context.components.values()) {
+    const style = library?.stylesheet
+    if (style && Object.hasOwn(context.binding.dependencies, packageNameFromSpecifier(style) ?? ''))
+      styles.add(style)
+  }
   const lines = [
-    context.style.bindingEntrySource(styleImports.map(style => `import ${sourceString(style)}`)).trimEnd(),
+    context.style.bindingEntrySource([...styles].sort().map(style => `import ${sourceString(style)}`)).trimEnd(),
   ]
   for (const surfaceId of context.compilation.ir.surfaceOrder) {
     const surface = context.compilation.ir.surfacesById[surfaceId]
@@ -2022,7 +2062,7 @@ function bindingConfigSource(surface: SourceSurface, context: BindingEmitContext
       : '{}'
   const interactionSource = !hasContext
     ? ''
-    : `  const { ${interactions.length > 0 ? 'actions, validation, ' : ''}parameters, values } = context
+    : `  const { ${interactions.length > 0 ? 'validation, ' : ''}parameters, values } = context
   ${valueRules.length > 0 ? 'let committedValues = structuredClone(values.value)\n' : ''}
 
 ${interactionUtilitiesSource('values.value', setDemoFieldsBody).split('\n').map(line => `  ${line}`).join('\n')}
@@ -2032,10 +2072,10 @@ ${interactionHandlersSource(
   context,
   'values.value',
   projectionStates,
-  'actions',
+  'context.actions',
   interactions.length > 0 ? 'validation' : undefined,
   false,
-  'actions.notify',
+  'context.actions.notify',
 ).split('\n').map(line => `  ${line}`).join('\n')}
 
 ${valueHandlerSource}
@@ -2054,8 +2094,9 @@ ${valueHandlerSource}
       : ''
   const validationDeclarations = compiledValidationSource(surface, context)
   const bindingAttrs = context.style.bindingAttributes()
+  const { readonly: _readonly, ...layout } = surface.form
   const formConfig = {
-    ...surface.form,
+    ...layout,
     ...(Object.keys(bindingAttrs.formAttrs).length > 0 ? { formAttrs: bindingAttrs.formAttrs } : {}),
     ...(Object.keys(bindingAttrs.layoutAttrs).length > 0 ? { layoutAttrs: bindingAttrs.layoutAttrs } : {}),
     ...(Object.keys(bindingAttrs.cellAttrs).length > 0 ? { cellAttrs: bindingAttrs.cellAttrs } : {}),
@@ -2082,7 +2123,7 @@ function bindingSurfaceSource(surface: SourceSurface, context: BindingEmitContex
   return `<script setup lang="ts">
 ${interactions.length > 0 ? 'import type { ConfigBindingActions, ConfigBindingValidation } from \'../../host.ts\'\n' : ''}import { computed, shallowRef } from 'vue'
 import { ${context.binding.component.importName} } from ${sourceString(context.binding.component.moduleSpecifier)}
-import { ${context.binding.model.importName} } from ${sourceString(context.binding.model.moduleSpecifier)}
+import { ${context.binding.useForm.importName} } from ${sourceString(context.binding.useForm.moduleSpecifier)}
 import { ${stateRules.length > 0 ? 'createReactionProjection, ' : ''}createFields, formConfig, initialModel } from './config.ts'
 
 const props = defineProps<{
@@ -2094,25 +2135,12 @@ const parameters = computed<Record<string, unknown>>(() => ({
 }))
 
 const values = shallowRef<Record<string, unknown>>(structuredClone(initialModel))
-const model = ${context.binding.model.importName}(values)
 
 ${
   interactions.length > 0
-    ? `interface ConfigBindingFormExpose {
-  validate: () => Promise<boolean>
-  listFieldInstances: (nodeId?: string) => readonly {
-    address: { nodeId: string, scope: readonly { scopeId: string, rowId: string }[] }
-  }[]
-  validateInstance: (
-    address: { nodeId: string, scope: readonly { scopeId: string, rowId: string }[] },
-  ) => Promise<boolean>
-}
-
-const formRef = shallowRef<ConfigBindingFormExpose>()
-const validation: ConfigBindingValidation = {
+    ? `const validation: ConfigBindingValidation = {
   async validate(request) {
-    const form = formRef.value
-    if (!form || request.surfaceId !== ${sourceString(surface.id)})
+    if (request.surfaceId !== ${sourceString(surface.id)})
       return false
     if (request.scope === 'surface')
       return form.validate()
@@ -2133,8 +2161,8 @@ const validation: ConfigBindingValidation = {
 
 `
     : ''
-}const fields = createFields(${hasContext ? `{ ${interactions.length > 0 ? 'actions: props.actions, validation, ' : ''}parameters, values }` : ''})
-${stateRules.length > 0 ? 'const reactionProjection = computed(() => createReactionProjection(values.value, parameters.value))\n' : ''}
+}const fields = createFields(${hasContext ? `{ ${interactions.length > 0 ? 'get actions() { return props.actions }, validation, ' : ''}parameters, values }` : ''})
+${stateRules.length > 0 ? 'const reactionProjection = computed(() => createReactionProjection(values.value, parameters.value))\n' : ''}const form = ${context.binding.useForm.importName}({ values, fields${surface.form.readonly === undefined ? '' : `, readonly: () => ${surface.form.readonly}`}${stateRules.length > 0 ? ', reactionProjection: () => reactionProjection.value' : ''} })
 </script>
 
 <template>
@@ -2143,11 +2171,8 @@ ${stateRules.length > 0 ? 'const reactionProjection = computed(() => createReact
       <h1${classAttribute(context.style.classes.surfaceTitle)}>${escapeHtml(surface.name)}</h1>
     </header>
     <${context.binding.component.importName}
-      ${interactions.length > 0 ? 'ref="formRef"' : ''}
       v-bind="formConfig"
-      :fields="fields"
-      :model="model"
-      ${stateRules.length > 0 ? ':reaction-projection="reactionProjection"' : ''}
+      :form="form"
     />
   </${rootTag}>
 </template>

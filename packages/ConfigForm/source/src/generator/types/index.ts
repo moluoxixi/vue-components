@@ -123,7 +123,7 @@ export interface SourcePublicImportResolution {
 
 export interface SourceConfigFormBindingResolution {
   component: SourcePublicImportResolution
-  model: SourcePublicImportResolution
+  useForm: SourcePublicImportResolution
   styleImports: readonly string[]
   dependencies: Readonly<Record<string, string>>
 }

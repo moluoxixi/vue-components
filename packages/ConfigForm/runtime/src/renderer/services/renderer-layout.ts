@@ -49,7 +49,7 @@ export function createLayoutRenderer<TValues extends ConfigFormValues>(
         'data-config-form-responsive-layout': inline ? undefined : '',
         style,
       },
-      context.props.fields.map((node, index) => renderNode(node, !inline, `fields.${index}`, new Set(), [])),
+      context.fields.map((node, index) => renderNode(node, !inline, `fields.${index}`, new Set(), [])),
     )
   }
 }

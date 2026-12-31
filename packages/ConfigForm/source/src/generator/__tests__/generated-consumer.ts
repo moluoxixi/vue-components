@@ -478,7 +478,24 @@ async function verifyGeneratedInteractions(root: string, fileSet: SourceFileSetV
       return true
     },
   }
-  fields = config.createFields({ actions, validation, values, parameters: { value: {} } })
+  const context: Parameters<typeof config.createFields>[0] = {
+    actions: {
+      ...actions,
+      open() {
+        throw new Error('Generated binding retained the previous host actions.')
+      },
+    },
+    validation,
+    values,
+    parameters: { value: {} },
+  }
+  fields = config.createFields(context)
+  context.actions = actions
+  const button = findNode(fields, 'open')
+  const label = (button?.slots as { default?: () => string } | undefined)?.default
+  if (label?.() !== 'Open "details" & <more>' || Object.hasOwn(button?.props ?? {}, 'text'))
+    throw new Error('Generated action text must be rendered in the button slot.')
+
   const listenerFor = (nodeId: string, listenerProp = 'onUpdate:modelValue'): (() => void | Promise<void>) => {
     const props = findNode(fields, nodeId)?.props as Record<string, unknown> | undefined
     const listener = props?.[listenerProp]

@@ -1,13 +1,10 @@
 import type { ConfigFormScopePath } from '@moluoxixi/config-form-core'
 import type {
-  ConfigFormAttrs,
-  ConfigFormController,
-  ConfigFormErrors,
   ConfigFormFieldAddress,
-  ConfigFormMeta,
   ConfigFormValues,
+  FormValueView,
 } from '@moluoxixi/config-form-headless'
-import type { Component, ComputedRef, Ref, ShallowRef, VNodeChild } from 'vue'
+import type { Component, ComputedRef, VNodeChild } from 'vue'
 import type { ConfigFormSurfaceRuntimeOptionState } from '../../runtime'
 import type {
   ConfigFormComponentRegistration,
@@ -24,25 +21,6 @@ import type {
 
 export interface DesignInteractionGuard {
   applyDesignInteractionGuard: (target: Record<string, unknown>) => void
-}
-
-export interface RendererControllerState<TValues extends ConfigFormValues>
-  extends ConfigFormController<TValues> {
-  errors: ShallowRef<ConfigFormErrors>
-  meta: ShallowRef<ConfigFormMeta>
-  model: Ref<TValues>
-  resolveReactionProps: (field: string) => ConfigFormAttrs
-  resolveReactionState: (
-    field: string,
-  ) => Partial<Record<'disabled' | 'readonly' | 'required' | 'visible', boolean>>
-  resolveInstanceReactionProps: (
-    address: Parameters<ConfigFormController<TValues>['getInstanceReactionProps']>[0],
-    field?: string,
-  ) => ConfigFormAttrs
-  resolveInstanceReactionState: (
-    address: Parameters<ConfigFormController<TValues>['getInstanceReactionState']>[0],
-    field?: string,
-  ) => Partial<Record<'disabled' | 'readonly' | 'required' | 'visible', boolean>>
 }
 
 export interface RendererLayoutState {
@@ -76,24 +54,26 @@ export interface ComponentListenerService {
     target: Record<string, unknown>,
     event: string,
     listener: (...args: unknown[]) => unknown,
+    isCurrent?: () => boolean,
   ) => void
   wrapComponentListeners: (
     target: Record<string, unknown>,
     skipKeys?: ReadonlySet<string>,
+    isCurrent?: () => boolean,
   ) => void
 }
 
 export interface RendererPipelineContext<TValues extends ConfigFormValues> {
   activePresentationLayout: ComputedRef<ConfigFormResolvedLayout | undefined>
   bem: (element: string, modifier?: string) => string
-  cancelScope: (scope: ConfigFormScopePath) => void
   binding: RendererBindingService<TValues>
   componentListeners: ComponentListenerService
-  controller: RendererControllerState<TValues>
   designGuard: DesignInteractionGuard
   editorBridge: RuntimeEditorBridgeState<TValues>
   formId: string
   getOptionState: (address: ConfigFormFieldAddress) => ConfigFormSurfaceRuntimeOptionState | undefined
+  readonly fields: ConfigFormRendererNode<TValues>[]
+  readonly values: FormValueView<TValues>
   props: Readonly<ConfigFormRendererProps<TValues>>
   responsiveLabelWidths: ComputedRef<Record<ConfigFormBreakpoint, string>>
   responsiveLayouts: ComputedRef<Record<ConfigFormBreakpoint, ConfigFormResolvedLayout>>

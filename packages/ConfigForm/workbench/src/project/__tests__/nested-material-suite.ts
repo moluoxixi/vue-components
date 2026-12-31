@@ -1,17 +1,31 @@
 import type { ConfigFormRendererExpose, ConfigFormRuntimeNodeMetadata } from '@moluoxixi/config-form'
-import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
+import type { ConfigFormValues, UseFormOptions } from '@moluoxixi/config-form-headless'
 import type { LayoutNode, SurfaceGraph } from '@moluoxixi/config-form-model'
 import type { Component } from 'vue'
 import type { NestedMaterialProvider } from './nested-material-fixture'
 import { ConfigFormRenderer, projectRendererDesignValueSchema } from '@moluoxixi/config-form'
 import { createConfigFormValueScopeStore } from '@moluoxixi/config-form-core'
 import { createNodePathCommand, DEFAULT_DESIGNER_PROPERTY_CONTROLS, useDesignerController } from '@moluoxixi/config-form-designer'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { createProjectDomainEngine } from '@moluoxixi/config-form-model'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, shallowRef } from 'vue'
+import { rendererView } from '../../runtime-host/services/form'
 import { createNestedMaterialFixture, nestedMaterialValues } from './nested-material-fixture'
+
+type RendererConfig = ReturnType<ReturnType<typeof createNestedMaterialFixture>['compile']>
+
+function configure(renderer: RendererConfig, options: UseFormOptions<ConfigFormValues>) {
+  const config = shallowRef(renderer)
+  const form = useForm<ConfigFormValues>({
+    ...options,
+    fields: () => config.value.fields,
+    get valueSchema() { return config.value.plan.valueSchema },
+    readonly: () => config.value.readonly,
+  })
+  return { config, props: { ...rendererView(renderer), form } }
+}
 
 export function testNestedMaterials(provider: NestedMaterialProvider): void {
   describe(`${provider.prefix} nested material integration`, () => {
@@ -100,69 +114,69 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
       expect(renderer.plan.valueSchema.valueScopes.find(scope => scope.nodeId === 'lines')?.parentId).toBe('orders')
       const initial = nestedMaterialValues()
       const values = shallowRef<ConfigFormValues>(structuredClone(initial))
-      const wrapper = mount(ConfigFormRenderer as Component, { props: { ...renderer, model: createConfigFormModel(values) } })
+      const wrapper = mount(ConfigFormRenderer as Component, { props: configure(renderer, { values }).props })
       const api = wrapper.vm as unknown as ConfigFormRendererExpose
       try {
         expect(wrapper.findAll(provider.inputSelector)).toHaveLength(8)
         expect(wrapper.findAll('table > thead > tr > th').map(header => header.text())).toEqual(['SKU', 'Delivery', 'Lines', 'Actions'])
         expect(wrapper.findAll('table > tbody > tr > td')).toHaveLength(8)
-        const buyer = api.listFieldInstances('buyer-name')[0]!
-        const seller = api.listFieldInstances('seller-name')[0]!
+        const buyer = api.form.listFieldInstances('buyer-name')[0]!
+        const seller = api.form.listFieldInstances('seller-name')[0]!
         expect(buyer.valuePath).toEqual(['buyer', 'name'])
         expect(seller.valuePath).toEqual(['seller', 'name'])
-        api.setInstanceValue(buyer.address, 'Edited buyer')
-        expect(api.getInstanceValue(seller.address)).toBe('Seller')
-        const firstRow = api.listRows('orders')[0]!
-        const secondRow = api.listRows('orders')[1]!
+        api.form.setInstanceValue(buyer.address, 'Edited buyer')
+        expect(api.form.getInstanceValue(seller.address)).toBe('Seller')
+        const firstRow = api.form.listRows('orders')[0]!
+        const secondRow = api.form.listRows('orders')[1]!
         const firstInput = wrapper.findAll('[data-field="sku"] input')[0]!
         const firstElement = firstInput.element
         await firstInput.setValue('Edited SKU')
-        const nestedRows = api.listRows('lines', firstRow.scope)
-        const secondNestedId = api.listRows('lines', secondRow.scope)[0]!.rowId
+        const nestedRows = api.form.listRows('lines', firstRow.scope)
+        const secondNestedId = api.form.listRows('lines', secondRow.scope)[0]!.rowId
         await wrapper.findAll('[data-config-form-array="lines"]')[0]!.get('[data-config-form-row-action="append"]').trigger('click')
-        expect(api.listRows('lines', firstRow.scope)).toHaveLength(2)
-        expect(api.listRows('lines', secondRow.scope)[0]!.rowId).toBe(secondNestedId)
+        expect(api.form.listRows('lines', firstRow.scope)).toHaveLength(2)
+        expect(api.form.listRows('lines', secondRow.scope)[0]!.rowId).toBe(secondNestedId)
         expect(wrapper.findAll('[data-config-form-array="lines"]')[0]!.get('[data-config-form-row-action="append"]').attributes('disabled')).toBeDefined()
-        expect(api.listRows('lines', firstRow.scope)[0]!.rowId).toBe(nestedRows[0]!.rowId)
+        expect(api.form.listRows('lines', firstRow.scope)[0]!.rowId).toBe(nestedRows[0]!.rowId)
         const nestedArray = () => wrapper.findAll('[data-config-form-array="lines"]')[0]!
         const nestedItems = () => nestedArray().findAll('[data-config-form-row]')
         const nestedAction = (index: number, action: string) => nestedItems()[index]!.get(`[data-config-form-row-action="${action}"]`)
         const originalLineInput = nestedItems()[0]!.get('input').element
         await nestedAction(1, 'remove').trigger('click')
-        expect(api.listRows('lines', firstRow.scope)).toHaveLength(1)
+        expect(api.form.listRows('lines', firstRow.scope)).toHaveLength(1)
         expect(nestedAction(0, 'remove').attributes('disabled')).toBeDefined()
         await nestedAction(0, 'duplicate').trigger('click')
-        const copiedLine = api.listRows('lines', firstRow.scope)[1]!
+        const copiedLine = api.form.listRows('lines', firstRow.scope)[1]!
         expect(copiedLine.value).toEqual(nestedRows[0]!.value)
         expect(copiedLine.rowId).not.toBe(nestedRows[0]!.rowId)
         await nestedAction(0, 'move-down').trigger('click')
-        expect(api.listRows('lines', firstRow.scope)[1]!.rowId).toBe(nestedRows[0]!.rowId)
+        expect(api.form.listRows('lines', firstRow.scope)[1]!.rowId).toBe(nestedRows[0]!.rowId)
         expect(nestedItems()[1]!.get('input').element).toBe(originalLineInput)
         await nestedAction(1, 'move-up').trigger('click')
-        expect(api.listRows('lines', firstRow.scope)[0]!.rowId).toBe(nestedRows[0]!.rowId)
-        expect(api.listRows('lines', secondRow.scope)[0]!.rowId).toBe(secondNestedId)
+        expect(api.form.listRows('lines', firstRow.scope)[0]!.rowId).toBe(nestedRows[0]!.rowId)
+        expect(api.form.listRows('lines', secondRow.scope)[0]!.rowId).toBe(secondNestedId)
         const tableRows = () => wrapper.findAll('table > tbody > tr')
         await tableRows()[0]!.get('td:last-child > [data-config-form-row-actions] [data-config-form-row-action="duplicate"]').trigger('click')
-        expect(api.listRows('orders')).toHaveLength(3)
-        const copied = api.listRows('orders')[1]!
-        expect(copied.value).toEqual(api.listRows('orders')[0]!.value)
+        expect(api.form.listRows('orders')).toHaveLength(3)
+        const copied = api.form.listRows('orders')[1]!
+        expect(copied.value).toEqual(api.form.listRows('orders')[0]!.value)
         expect(copied.rowId).not.toBe(firstRow.rowId)
-        expect(api.listRows('lines', copied.scope)[0]!.rowId).not.toBe(nestedRows[0]!.rowId)
+        expect(api.form.listRows('lines', copied.scope)[0]!.rowId).not.toBe(nestedRows[0]!.rowId)
         const outerAppend = wrapper.get('[data-config-form-array="orders"] > section > [data-config-form-array-actions] button')
         expect(outerAppend.attributes('disabled')).toBeDefined()
         await tableRows()[0]!.get('td:last-child > [data-config-form-row-actions] [data-config-form-row-action="move-down"]').trigger('click')
-        expect(api.listRows('orders')[1]!.rowId).toBe(firstRow.rowId)
+        expect(api.form.listRows('orders')[1]!.rowId).toBe(firstRow.rowId)
         expect(tableRows()[1]!.get('[data-field="sku"] input').element).toBe(firstElement)
         await tableRows()[1]!.get('td:last-child > [data-config-form-row-actions] [data-config-form-row-action="move-up"]').trigger('click')
-        expect(api.listRows('orders')[0]!.rowId).toBe(firstRow.rowId)
+        expect(api.form.listRows('orders')[0]!.rowId).toBe(firstRow.rowId)
         await tableRows()[1]!.get('td:last-child > [data-config-form-row-actions] [data-config-form-row-action="remove"]').trigger('click')
         await tableRows()[1]!.get('td:last-child > [data-config-form-row-actions] [data-config-form-row-action="remove"]').trigger('click')
-        expect(api.listRows('orders')).toHaveLength(1)
+        expect(api.form.listRows('orders')).toHaveLength(1)
         expect(tableRows()[0]!.get('td:last-child [data-config-form-row-action="remove"]').attributes('disabled')).toBeDefined()
         await outerAppend.trigger('click')
-        expect(api.listRows('orders')).toHaveLength(2)
-        expect(api.listRows('orders')[1]!.value.sku).toBe('New SKU')
-        await api.resetFields()
+        expect(api.form.listRows('orders')).toHaveLength(2)
+        expect(api.form.listRows('orders')[1]!.value.sku).toBe('New SKU')
+        await api.form.resetForm()
         await nextTick()
         expect(values.value).toEqual(initial)
       }
@@ -175,32 +189,35 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
       const fixture = createNestedMaterialFixture(provider)
       const initial = nestedMaterialValues()
       const values = shallowRef(initial)
-      const wrapper = mount(ConfigFormRenderer as Component, { props: { ...fixture.compile(), model: createConfigFormModel(values) } })
+      const { config, props } = configure(fixture.compile(), { values })
+      const wrapper = mount(ConfigFormRenderer as Component, { props })
       const api = wrapper.vm as unknown as ConfigFormRendererExpose
       try {
-        const rows = api.listRows('orders')
-        const nestedRows = api.listRows('lines', rows[0]!.scope)
-        const address = api.listFieldInstances('sku')[0]!.address
-        api.setInstanceValue(address, '')
-        api.setInstanceTouched(address)
-        await api.validateInstance(address)
-        const beforeValues = api.getValues()
-        const beforeMeta = api.getInstanceMeta(address)
-        const beforeErrors = api.getInstanceErrors(address)
+        const rows = api.form.listRows('orders')
+        const nestedRows = api.form.listRows('lines', rows[0]!.scope)
+        const address = api.form.listFieldInstances('sku')[0]!.address
+        api.form.setInstanceValue(address, '')
+        api.form.setInstanceTouched(address)
+        await api.form.validateInstance(address)
+        const beforeValues = api.form.getValues()
+        const beforeMeta = api.form.getInstanceMeta(address)
+        const beforeErrors = api.form.getInstanceErrors(address)
         expect(beforeErrors.length).toBeGreaterThan(0)
         fixture.graph.nodesById.orders!.props.arrayDisplay = 'list'
-        await wrapper.setProps(fixture.compile())
+        config.value = fixture.compile()
+        await wrapper.setProps(rendererView(config.value))
         expect(wrapper.find('table').exists()).toBe(false)
-        expect(api.getValues()).toEqual(beforeValues)
-        expect(api.listRows('orders').map(row => row.rowId)).toEqual(rows.map(row => row.rowId))
-        expect(api.listRows('lines', rows[0]!.scope).map(row => row.rowId)).toEqual(nestedRows.map(row => row.rowId))
-        expect(api.getInstanceMeta(address)).toEqual(beforeMeta)
-        expect(api.getInstanceErrors(address)).toEqual(beforeErrors)
+        expect(api.form.getValues()).toEqual(beforeValues)
+        expect(api.form.listRows('orders').map(row => row.rowId)).toEqual(rows.map(row => row.rowId))
+        expect(api.form.listRows('lines', rows[0]!.scope).map(row => row.rowId)).toEqual(nestedRows.map(row => row.rowId))
+        expect(api.form.getInstanceMeta(address)).toEqual(beforeMeta)
+        expect(api.form.getInstanceErrors(address)).toEqual(beforeErrors)
         fixture.graph.nodesById.orders!.props.arrayDisplay = 'table'
-        await wrapper.setProps(fixture.compile())
+        config.value = fixture.compile()
+        await wrapper.setProps(rendererView(config.value))
         expect(wrapper.find('table').exists()).toBe(true)
-        expect(api.getValues()).toEqual(beforeValues)
-        expect(api.listRows('orders').map(row => row.rowId)).toEqual(rows.map(row => row.rowId))
+        expect(api.form.getValues()).toEqual(beforeValues)
+        expect(api.form.listRows('orders').map(row => row.rowId)).toEqual(rows.map(row => row.rowId))
       }
       finally { wrapper.unmount() }
     })
@@ -209,16 +226,17 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
       const fixture = createNestedMaterialFixture(provider)
       const values = shallowRef(nestedMaterialValues())
       const onSubmit = vi.fn()
-      const wrapper = mount(ConfigFormRenderer as Component, { props: { ...fixture.compile(), model: createConfigFormModel(values), onSubmit } })
+      const { config, props } = configure(fixture.compile(), { values })
+      const wrapper = mount(ConfigFormRenderer as Component, { props: { ...props, onSubmit } })
       const api = wrapper.vm as unknown as ConfigFormRendererExpose
       try {
         await wrapper.findAll('[data-field="sku"] input')[0]!.setValue('')
         await api.submit()
         await nextTick()
         expect(onSubmit).not.toHaveBeenCalled()
-        const instance = api.listFieldInstances('sku')[0]!
-        expect(api.getInstanceErrors(instance.address).length).toBeGreaterThan(0)
-        expect(api.getInstanceErrors(api.listFieldInstances('sku')[1]!.address)).toEqual([])
+        const instance = api.form.listFieldInstances('sku')[0]!
+        expect(api.form.getInstanceErrors(instance.address).length).toBeGreaterThan(0)
+        expect(api.form.getInstanceErrors(api.form.listFieldInstances('sku')[1]!.address)).toEqual([])
         const input = wrapper.findAll('[data-field="sku"] input')[0]!
         expect(input.attributes('aria-required')).toBe('true')
         expect(input.attributes('aria-invalid')).toBe('true')
@@ -228,20 +246,22 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
         await input.setValue('Valid')
         await api.submit()
         expect(onSubmit).toHaveBeenCalledOnce()
-        expect(onSubmit.mock.calls[0]![0]).toEqual(api.getValues())
-        await wrapper.setProps({ readonly: true })
+        expect(onSubmit.mock.calls[0]![0]).toEqual(api.form.getValues())
+        config.value = { ...config.value, readonly: true }
+        await nextTick()
         expect(wrapper.findAll('[data-config-form-row-action]').every(button => button.attributes('disabled') !== undefined)).toBe(true)
         expect(wrapper.findAll(provider.inputSelector)).toHaveLength(0)
-        const before = api.getValues()
+        const before = api.form.getValues()
         await wrapper.get('[data-config-form-row-action="duplicate"]').trigger('click')
-        expect(api.getValues()).toEqual(before)
+        expect(api.form.getValues()).toEqual(before)
         await api.submit()
         expect(onSubmit).toHaveBeenCalledTimes(2)
-        await wrapper.setProps({ readonly: false })
-        await api.resetFields()
+        config.value = { ...config.value, readonly: false }
+        await nextTick()
+        await api.form.resetForm()
         await nextTick()
         expect(values.value).toEqual(nestedMaterialValues())
-        expect(api.getErrors()).toEqual({})
+        expect(api.form.errors.value).toEqual({})
       }
       finally {
         wrapper.unmount()
@@ -264,10 +284,8 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
       const request = vi.fn()
       const registerNode = vi.fn((_metadata: ConfigFormRuntimeNodeMetadata, _element: HTMLElement) => undefined)
       const wrapper = mount(ConfigFormRenderer as Component, { props: {
-        ...renderer,
+        ...configure({ ...renderer, plan: { ...renderer.plan, valueSchema } }, { values }).props,
         mode: 'design',
-        model: createConfigFormModel(values),
-        plan: { ...renderer.plan, valueSchema },
         dataSourceHost: { request },
         editor: { registerNode },
       } })
@@ -293,9 +311,8 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
       const initial = nestedMaterialValues()
       const values = shallowRef(initial)
       const wrapper = mount(ConfigFormRenderer as Component, { props: {
-        ...fixture.compile(),
+        ...configure(fixture.compile(), { values }).props,
         mode: 'design',
-        model: createConfigFormModel(values),
       } })
       try {
         expect(wrapper.findAll('table > tbody > tr')).toHaveLength(1)
@@ -313,11 +330,11 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
       const orders = initial.orders as Record<string, unknown>[]
       orders[0]!.id = 'first-id'
       orders[1]!.id = 'second-id'
-      const wrapper = mount(ConfigFormRenderer as Component, { props: { ...fixture.compile(), model: createConfigFormModel(shallowRef(initial)) } })
+      const wrapper = mount(ConfigFormRenderer as Component, { props: configure(fixture.compile(), { initialValues: initial }).props })
       const api = wrapper.vm as unknown as ConfigFormRendererExpose
       try {
         await wrapper.findAll('table > tbody > tr')[0]!.get('td:last-child > [data-config-form-row-actions] [data-config-form-row-action="duplicate"]').trigger('click')
-        const rows = api.listRows('orders')
+        const rows = api.form.listRows('orders')
         expect(rows).toHaveLength(3)
         expect(rows[1]!.value).toEqual({ sku: 'First', delivery: { city: 'London' }, lines: [{ name: 'First line' }] })
         expect(rows[0]!.value.id).toBe('first-id')
@@ -328,7 +345,7 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
     it('locks array actions under disabled containers', () => {
       const fixture = createNestedMaterialFixture(provider)
       fixture.graph.nodesById.orders!.props.disabled = true
-      const wrapper = mount(ConfigFormRenderer as Component, { props: { ...fixture.compile(), model: createConfigFormModel(shallowRef(nestedMaterialValues())) } })
+      const wrapper = mount(ConfigFormRenderer as Component, { props: configure(fixture.compile(), { initialValues: nestedMaterialValues() }).props })
       try {
         expect(wrapper.get('[data-config-form-array="orders"]').findAll('[data-config-form-row-action]').every(button => button.attributes('disabled') !== undefined)).toBe(true)
         expect(wrapper.get('[data-config-form-array="orders"]').findAll(provider.inputSelector).every(input => input.attributes('disabled') !== undefined)).toBe(true)
@@ -340,7 +357,7 @@ export function testNestedMaterials(provider: NestedMaterialProvider): void {
       const fixture = createNestedMaterialFixture(provider)
       fixture.graph.nodesById.orders!.props.readonly = true
       const values = shallowRef(nestedMaterialValues())
-      const wrapper = mount(ConfigFormRenderer as Component, { props: { ...fixture.compile(), model: createConfigFormModel(values) } })
+      const wrapper = mount(ConfigFormRenderer as Component, { props: configure(fixture.compile(), { values }).props })
       try {
         const array = wrapper.get('[data-config-form-array="orders"]')
         expect(array.findAll('[data-config-form-row-action]').every(button => button.attributes('disabled') !== undefined)).toBe(true)

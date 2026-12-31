@@ -5,7 +5,6 @@ import type { ConfigFormRuntimeNodeMetadata } from '../types'
 import type { RuntimeArrayComponentNode } from '../types/array-rendering'
 import type { RendererPipelineContext, RendererSlots } from '../types/internal'
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from '@lucide/vue'
-import { resolveConfigFormCondition } from '@moluoxixi/config-form-headless'
 import { h } from 'vue'
 import { arraySlotColumns } from './renderer-slots'
 import { toDomId } from './rendering'
@@ -40,21 +39,19 @@ export function createArrayRenderer<TValues extends ConfigFormValues>(
     registerElement: boolean,
     parentScope: ConfigFormScopePath,
   ): VNodeChild => {
-    const { bem, cancelScope, controller, editorBridge, props } = context
+    const { bem, editorBridge, props } = context
     const design = props.mode === 'design'
-    const allRows = controller.listRows(node.id, parentScope)
+    const allRows = context.props.form.listRows(node.id, parentScope)
     // Design presents a single existing template instance, never a business mutation.
     const rows = design ? allRows.slice(0, 1) : allRows
     const maximum = node.valueScope?.maxItems
     const minimum = node.valueScope?.minItems ?? 0
-    const locked = design
-      || resolveConfigFormCondition(props.readonly, controller.model.value, false)
-      || [...ancestors, node].some((ancestor) => {
-        const candidate = ancestor as RuntimeArrayComponentNode<TValues>
-        return isContainerLocked(candidate.props?.disabled, controller.model.value)
-          || isContainerLocked(candidate.props?.readonly, controller.model.value)
-      })
-    const addDisabled = locked || (maximum !== undefined && allRows.length >= maximum)
+    const state = props.form.getContainerState({ nodeId: node.id, scope: parentScope })
+    const lockedMessage = 'Editing is locked. Enable the row and its section and leave read-only mode to edit rows.'
+    const lockReason = design || state.disabled || state.readonly || !state.visible ? lockedMessage : undefined
+    const addReason = lockReason ?? (maximum !== undefined && allRows.length >= maximum
+      ? 'Row limit reached. Remove a row or increase the limit to add another.'
+      : undefined)
     const table = node.props?.arrayDisplay === 'table'
     const columns = arraySlotColumns(node)
     const label = typeof node.props?.title === 'string' && node.props.title ? node.props.title : node.valueScope!.field
@@ -63,30 +60,33 @@ export function createArrayRenderer<TValues extends ConfigFormValues>(
     function rowActions(row: typeof rows[number], index: number): VNodeChild {
       if (design)
         return null
+      const rowState = props.form.getContainerState({ nodeId: node.id, scope: row.scope })
+      const reason = rowState.disabled || rowState.readonly ? lockedMessage : lockReason
       return h('div', {
         'aria-label': `Row ${index + 1} actions`,
         'class': bem('array-row-actions'),
         'data-config-form-row-actions': '',
         'role': 'group',
       }, [
-        rowActionButton('Duplicate row', 'duplicate', Copy, addDisabled, () => {
-          controller.duplicateRow(node.id, row.rowId, parentScope)
+        rowActionButton('Duplicate row', 'duplicate', Copy, reason ?? addReason, () => {
+          context.props.form.duplicateRow(node.id, row.rowId, parentScope)
         }),
-        rowActionButton('Move row up', 'move-up', ArrowUp, locked || index === 0, () => {
-          controller.moveRow(node.id, row.rowId, index - 1, parentScope)
+        rowActionButton('Move row up', 'move-up', ArrowUp, reason ?? (index === 0 ? 'First row. Move another row above it to move it up.' : undefined), () => {
+          context.props.form.moveRow(node.id, row.rowId, index - 1, parentScope)
         }),
-        rowActionButton('Move row down', 'move-down', ArrowDown, locked || index === allRows.length - 1, () => {
-          controller.moveRow(node.id, row.rowId, index + 1, parentScope)
+        rowActionButton('Move row down', 'move-down', ArrowDown, reason ?? (index === allRows.length - 1 ? 'Last row. Add or move a row below it to move it down.' : undefined), () => {
+          context.props.form.moveRow(node.id, row.rowId, index + 1, parentScope)
         }),
-        rowActionButton('Remove row', 'remove', Trash2, locked || allRows.length <= minimum, () => {
-          controller.removeRow(node.id, row.rowId, parentScope)
-          cancelScope(row.scope)
+        rowActionButton('Remove row', 'remove', Trash2, reason ?? (allRows.length <= minimum ? 'Minimum row count reached. Add another row before removing one.' : undefined), () => {
+          context.props.form.removeRow(node.id, row.rowId, parentScope)
         }),
       ])
     }
 
     function renderRows(): VNodeChild[] {
       return rows.map((row, index) => {
+        if (!props.form.getContainerState({ nodeId: node.id, scope: row.scope }).visible)
+          return null
         const rowPath = `${path}.rows.${row.rowId}`
         const rowMetadata = editorBridge.createNodeMetadata(node, rowPath, row.scope, metadata.slot)
         const attrs = { 'class': bem('array-row'), 'data-config-form-row': '', 'data-row-id': row.rowId, 'key': row.rowId }
@@ -115,8 +115,8 @@ export function createArrayRenderer<TValues extends ConfigFormValues>(
       : h('div', {
           'class': bem('array-actions'),
           'data-config-form-array-actions': '',
-        }, [rowActionButton('Add row', 'append', Plus, addDisabled, () => {
-          controller.appendRow(node.id, undefined, parentScope)
+        }, [rowActionButton('Add row', 'append', Plus, addReason, () => {
+          context.props.form.appendRow(node.id, undefined, parentScope)
         })])
 
     const content = table
@@ -156,21 +156,20 @@ export function createArrayRenderer<TValues extends ConfigFormValues>(
   }
 }
 
-function isContainerLocked<TValues extends ConfigFormValues>(condition: unknown, values: TValues): boolean {
-  return condition === true
-    || (typeof condition === 'function' && Boolean((condition as (current: TValues) => unknown)(values)))
-}
-
-function rowActionButton(label: string, action: string, icon: Component, disabled: boolean, run: () => void): VNodeChild {
-  return h('button', {
+function rowActionButton(label: string, action: string, icon: Component, reason: string | undefined, run: () => void): VNodeChild {
+  const button = h('button', {
     'aria-label': label,
     'data-config-form-row-action': action,
-    disabled,
-    'title': label,
+    'aria-description': reason,
+    'disabled': Boolean(reason),
+    'style': reason ? { pointerEvents: 'none' } : undefined,
+    'title': reason ? undefined : label,
     'type': 'button',
     'onClick': () => {
-      if (!disabled)
+      if (!reason)
         run()
     },
   }, [h(icon, { 'aria-hidden': 'true', 'focusable': 'false', 'size': 16, 'stroke-width': 1.75 })])
+  // Preserve focus and the button node when crossing a row limit.
+  return h('span', { title: reason, style: { display: 'inline-flex', cursor: reason ? 'not-allowed' : undefined } }, [button])
 }

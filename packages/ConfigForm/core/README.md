@@ -45,7 +45,7 @@ const reaction = createConfigFormReaction({
 
 联动按声明顺序同步执行，值效果会持续计算到稳定状态。非收敛值循环抛出 `CONFIG_FORM_REACTION_CYCLE`；条件树或参与克隆、比较的值超过 `CONFIG_FORM_REACTION_MAX_DEPTH` 时抛出 `CONFIG_FORM_REACTION_DEPTH_EXCEEDED`，避免公开 reducer 退化为原生调用栈错误。
 
-表单 Controller、Vue 渲染、校验生命周期和字段节点树属于 `@moluoxixi/config-form-headless`；可视化文档、Zod schema 和编辑器属于 Designer。
+表单状态由 `@moluoxixi/config-form-headless` 的 `useForm` 管理，包括字段节点、校验和提交生命周期。Vue 渲染由 `@moluoxixi/config-form` 负责。
 
 ## Data Source 与值引用
 

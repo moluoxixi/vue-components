@@ -3,7 +3,7 @@ import type { DesignerPropertySetterDefinition } from '../src/registry'
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
 import { mount } from '@vue/test-utils'
 import { ElInputNumber } from 'element-plus'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, markRaw, nextTick } from 'vue'
 import DesignerPropertyForm from '../src/components/DesignerPropertyPanel/components/DesignerPropertyForm/index.vue'
 
@@ -72,8 +72,9 @@ describe('property form draft and command state', () => {
         },
       },
     ]
+    const renderLayout = vi.fn(layout)
     const wrapper = mount(DesignerPropertyForm, {
-      props: { entries, layout, renderer: ConfigFormRenderer },
+      props: { entries, layout: renderLayout, renderer: ConfigFormRenderer },
     })
     wrappers.push(wrapper)
     const renderer = wrapper.getComponent({ name: 'ConfigFormRenderer' })
@@ -82,11 +83,12 @@ describe('property form draft and command state', () => {
     expect(wrapper.findAll('form')).toHaveLength(1)
     expect(wrapper.get('[data-property-group="properties"]').get('input').attributes('aria-label')).toBe('Title')
     expect(wrapper.get('[data-property-group="validation"]').get('input').attributes('aria-label')).toBe('Subtitle')
-    expect(Object.values(renderer.props('model').read())).toEqual(['Title before', 'Subtitle before'])
+    expect(Object.values(renderer.props('form').getValues())).toEqual(['Title before', 'Subtitle before'])
     await wrapper.get('input[aria-label="Subtitle"]').setValue('Subtitle draft')
     await wrapper.get('button').trigger('click')
     expect(actions).toBe(1)
-    expect(Object.values(renderer.props('model').read())).toEqual(['Title before', 'Subtitle draft'])
+    expect(renderLayout).toHaveBeenCalledOnce()
+    expect(Object.values(renderer.props('form').getValues())).toEqual(['Title before', 'Subtitle draft'])
     expect(wrapper.emitted('commit')).toBeUndefined()
 
     await wrapper.setProps({ layout: field => [{
@@ -95,7 +97,7 @@ describe('property form draft and command state', () => {
       slots: { default: [field(title)] },
     }] })
     expect(wrapper.find('input[aria-label="Subtitle"]').exists()).toBe(false)
-    expect(Object.values(renderer.props('model').read())).toEqual(['Title before', 'Subtitle draft'])
+    expect(Object.values(renderer.props('form').getValues())).toEqual(['Title before', 'Subtitle draft'])
     await wrapper.setProps({ layout })
     expect((wrapper.get('input[aria-label="Subtitle"]').element as HTMLInputElement).value).toBe('Subtitle draft')
     expect(wrapper.findAllComponents(ConfigFormRenderer)).toHaveLength(1)
@@ -416,7 +418,7 @@ describe('property form draft and command state', () => {
     await nextTick()
 
     expect(wrapper.emitted('commit')).toBeUndefined()
-    expect(Object.values(wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('model').read())).toEqual([1, 'Custom before', '80px', 'Title draft'])
+    expect(Object.values(wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('form').getValues())).toEqual([1, 'Custom before', '80px', 'Title draft'])
     expect((input.element as HTMLInputElement).value).toBe('Title draft')
     await input.trigger('blur')
     expect(wrapper.emitted('commit')).toEqual([['Title draft', title]])
@@ -468,7 +470,7 @@ describe('property form draft and command state', () => {
       props: { entries: [entry], renderer: ConfigFormRenderer },
     })
     wrappers.push(wrapper)
-    const savedCommit = wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('fields')[0]!.props!.onCommit as (value: unknown) => void
+    const savedCommit = wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('form').fields.value[0]!.props!.onCommit as (value: unknown) => void
 
     await wrapper.setProps({ entries: state === 'removed' ? [] : [{ ...entry, readonly: true }] })
     savedCommit('200px')
@@ -476,7 +478,7 @@ describe('property form draft and command state', () => {
 
     expect(committed).toEqual([])
     expect(wrapper.emitted('commit')).toBeUndefined()
-    expect(Object.values(wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('model').read())).toEqual(state === 'removed' ? [] : ['80px'])
+    expect(Object.values(wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('form').getValues())).toEqual(state === 'removed' ? [] : ['80px'])
   })
 
   it.each(['editor', 'text'] as const)('ignores a saved %s callback after changing selection with the same field value', async (kind) => {
@@ -498,7 +500,7 @@ describe('property form draft and command state', () => {
       props: { entries: [entry], renderer: ConfigFormRenderer, identity: 'first' },
     })
     wrappers.push(wrapper)
-    const savedCallback = wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('fields')[0]!.props![kind === 'editor' ? 'onCommit' : 'onBlur'] as (value?: unknown) => void
+    const savedCallback = wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('form').fields.value[0]!.props![kind === 'editor' ? 'onCommit' : 'onBlur'] as (value?: unknown) => void
 
     await wrapper.setProps({ identity: 'second' })
     const input = wrapper.get('input')
@@ -528,7 +530,7 @@ describe('property form draft and command state', () => {
       props: { entries: [previous], renderer: ConfigFormRenderer },
     })
     wrappers.push(wrapper)
-    const savedCommit = wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('fields')[0]!.props!.onCommit as (value: unknown) => void
+    const savedCommit = wrapper.getComponent({ name: 'ConfigFormRenderer' }).props('form').fields.value[0]!.props!.onCommit as (value: unknown) => void
     await wrapper.setProps({ entries: [{
       ...previous,
       onCommit: value => committed.push(['current', value]),

@@ -1,11 +1,11 @@
-import type { ConfigFormComponentSlotContext } from '@moluoxixi/config-form-headless'
+import type { ConfigFormComponentSlotContext, ConfigFormField } from '@moluoxixi/config-form-headless'
 import type { Component } from 'vue'
 import type {
   ConfigFormRendererExpose,
   ConfigFormRendererField,
   ConfigFormRuntimeEditorBridge,
 } from '../types'
-import { createConfigFormModel, defineField, defineFields } from '@moluoxixi/config-form-headless'
+import { defineField, defineFields, useForm } from '@moluoxixi/config-form-headless'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref, shallowRef } from 'vue'
@@ -84,21 +84,23 @@ describe('config form renderer', () => {
   it('commits consecutive synchronous writes to the host model and observes external overrides', async () => {
     const values = shallowRef({ name: 'Ada', status: 'draft' })
     const wrapper = mount(ConfigFormRenderer, { props: {
-      model: createConfigFormModel(values),
-      fields: [
-        { id: 'name', field: 'name', component: InputStub },
-        { id: 'status', field: 'status', component: InputStub },
-      ],
+      form: useForm({
+        values,
+        fields: [
+          { id: 'name', field: 'name', component: InputStub },
+          { id: 'status', field: 'status', component: InputStub },
+        ],
+      }),
     } })
-    const form = wrapper.vm as unknown as ConfigFormRendererExpose<typeof values.value>
-    form.setValue('name', 'Grace')
-    form.setValue('status', 'ready')
+    const renderer = wrapper.vm as unknown as ConfigFormRendererExpose<typeof values.value>
+    renderer.form.setValue('name', 'Grace')
+    renderer.form.setValue('status', 'ready')
     expect(values.value).toEqual({ name: 'Grace', status: 'ready' })
-    expect(form.getMeta().dirty).toBe(true)
-    form.setErrors({ name: ['old error'] })
+    expect(renderer.form.meta.value.dirty).toBe(true)
+    renderer.form.setErrors({ name: ['old error'] })
     values.value = { name: 'External', status: 'override' }
-    expect(form.getErrors()).toEqual({})
-    expect(form.getValues()).toEqual(values.value)
+    expect(renderer.form.errors.value).toEqual({})
+    expect(renderer.form.getValues()).toEqual(values.value)
     await nextTick()
     expect(wrapper.get('input').element.value).toBe('External')
   })
@@ -109,11 +111,13 @@ describe('config form renderer', () => {
       model.value = values
     })
     const Host = defineComponent({
-      setup: () => () => h(ConfigFormRenderer, {
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-1', component: InputStub, field: 'name' })],
-        model: createConfigFormModel(model),
-        onChange: handleUpdate,
-      }),
+      setup() {
+        const form = useForm({ values: model, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-1', component: InputStub, field: 'name' })] })
+        return () => h(ConfigFormRenderer, {
+          form,
+          onChange: handleUpdate,
+        })
+      },
     })
     const wrapper = mount(Host)
 
@@ -148,9 +152,8 @@ describe('config form renderer', () => {
     const wrapper = mount(ConfigFormRenderer, {
       props: {
         editor,
-        fields,
         mode: 'design',
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields }),
         namespace: 'surface-form',
       },
     })
@@ -175,40 +178,28 @@ describe('config form renderer', () => {
 
   it('design mode blocks control events without delegating business events to the editor bridge', async () => {
     const editor: ConfigFormRuntimeEditorBridge<TestValues> = {}
+    const onChange = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
-      props: {
-        editor,
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-2', component: InputStub, field: 'name' })],
-        mode: 'design',
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
-      },
+      props: { onChange, editor, mode: 'design', form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-2', component: InputStub, field: 'name' })] }) },
     })
 
     await wrapper.get('[data-testid="renderer-input"]').setValue('Grace')
-    expect(wrapper.emitted('change')).toBeUndefined()
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('同步写回受控模型，并统一处理 Grid、attrs、校验和 expose', async () => {
     const initial: TestValues = { enabled: false, name: 'Ada', status: 'draft' }
     const fields = [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-3', cellAttrs: { 'data-node-cell': 'name' }, component: InputStub, field: 'name', fieldAttrs: { 'data-field-shell': 'name' }, label: 'Name', required: true, requiredMessage: 'Name is required', span: 6 })]
+    const onChange = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
       attrs: {
         'class': 'consumer-form',
         'data-consumer': 'true',
         'id': 'profile-form',
       },
-      props: {
-        cellAttrs: { 'data-cell': 'default' },
-        columns: 12,
-        fields,
-        formAttrs: { autocomplete: 'off', id: 'form-attrs-id' },
-        gap: '8px',
-        model: createConfigFormModel(shallowRef(initial)),
-        namespace: 'test-form',
-        layoutAttrs: { 'data-layout': 'root' },
-      },
+      props: { onChange, cellAttrs: { 'data-cell': 'default' }, columns: 12, formAttrs: { autocomplete: 'off', id: 'form-attrs-id' }, gap: '8px', form: useForm({ initialValues: initial, fields }), namespace: 'test-form', layoutAttrs: { 'data-layout': 'root' } },
     })
-    const form = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
+    const renderer = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
 
     expect(wrapper.get('form').attributes()).toMatchObject({
       'autocomplete': 'off',
@@ -228,18 +219,18 @@ describe('config form renderer', () => {
     expect(wrapper.get('.test-form__cell').attributes('style')).toContain('grid-column: span var(--mx-config-form-active-span) / span var(--mx-config-form-active-span)')
     expect(wrapper.get('[data-field="name"]').attributes('data-field-shell')).toBe('name')
 
-    form.setValue('name', '')
-    expect(form.getValue('name')).toBe('')
-    expect(form.getValues()).toEqual({ ...initial, name: '' })
-    expect(wrapper.emitted('change')!.at(-1)).toEqual([{ ...initial, name: '' }])
-    expect(await form.validate()).toBe(false)
-    expect(form.getErrors()).toEqual({ name: ['Name is required'] })
+    renderer.form.setValue('name', '')
+    expect(renderer.form.getValue('name')).toBe('')
+    expect(renderer.form.getValues()).toEqual({ ...initial, name: '' })
+    expect(onChange.mock.calls.at(-1)).toEqual([{ ...initial, name: '' }])
+    expect(await renderer.form.validate()).toBe(false)
+    expect(renderer.form.errors.value).toEqual({ name: ['Name is required'] })
 
-    form.setValue('name', 'Grace')
-    form.setValue('status', 'published')
-    expect(form.getValues()).toEqual({ enabled: false, name: 'Grace', status: 'published' })
-    form.resetFields()
-    expect(form.getValues()).toEqual(initial)
+    renderer.form.setValue('name', 'Grace')
+    renderer.form.setValue('status', 'published')
+    expect(renderer.form.getValues()).toEqual({ enabled: false, name: 'Grace', status: 'published' })
+    renderer.form.resetForm()
+    expect(renderer.form.getValues()).toEqual(initial)
   })
 
   it('emits matching desktop, tablet, and mobile grid variables', () => {
@@ -247,8 +238,7 @@ describe('config form renderer', () => {
       props: {
         columns: 24,
         fieldSpan: 24,
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-4', component: InputStub, field: 'name', span: 20 })],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-4', component: InputStub, field: 'name', span: 20 })] }),
         namespace: 'responsive-form',
         responsive: {
           tablet: { columns: 12, fieldSpan: 6, labelWidth: 96 },
@@ -274,10 +264,9 @@ describe('config form renderer', () => {
   it('applies a reactive label width only to left-positioned labels', async () => {
     const wrapper = mount(ConfigFormRenderer, {
       props: {
-        fields: [defineField<TestValues>({ id: 'label-width-field', component: InputStub, field: 'name', label: 'Name' })],
         labelPosition: 'left',
         labelWidth: 120,
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields: [defineField<TestValues>({ id: 'label-width-field', component: InputStub, field: 'name', label: 'Name' })] }),
         namespace: 'label-width-form',
       },
     })
@@ -304,8 +293,7 @@ describe('config form renderer', () => {
         columns: 24,
         fieldSpan: 12,
         labelWidth: 120,
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-5', component: InputStub, field: 'name', span: 12 })],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-5', component: InputStub, field: 'name', span: 12 })] }),
         namespace: 'pinned-breakpoint-form',
         responsive: {
           mobile: { columns: 1, fieldSpan: 1, labelWidth: 72 },
@@ -323,13 +311,15 @@ describe('config form renderer', () => {
       props: {
         columns: 24,
         fieldSpan: 8,
-        fields: [
-          defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-6', component: InputStub, field: 'name', span: 24 }),
-          defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-7', component: InputStub, field: 'status', span: 8 }),
-          defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-8', component: InputStub, field: 'summary', span: 8 }),
-          defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-9', component: InputStub, field: 'notes', span: 8 }),
-        ],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({
+          initialValues: { enabled: false, name: 'Ada', status: 'draft' },
+          fields: [
+            defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-6', component: InputStub, field: 'name', span: 24 }),
+            defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-7', component: InputStub, field: 'status', span: 8 }),
+            defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-8', component: InputStub, field: 'summary', span: 8 }),
+            defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-9', component: InputStub, field: 'notes', span: 8 }),
+          ],
+        }),
         namespace: 'root-span-form',
       },
     })
@@ -347,8 +337,7 @@ describe('config form renderer', () => {
       props: {
         columns: 30,
         fieldSpan: 28,
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-10', component: InputStub, field: 'name' })],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-10', component: InputStub, field: 'name' })] }),
         namespace: 'bounded-form',
       },
     })
@@ -360,9 +349,8 @@ describe('config form renderer', () => {
   it('支持 label 左右和上下布局，并保持真实 label/control 结构', async () => {
     const wrapper = mount(ConfigFormRenderer, {
       props: {
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-11', component: InputStub, field: 'name', label: 'Name' })],
         labelPosition: 'left',
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-11', component: InputStub, field: 'name', label: 'Name' })] }),
         namespace: 'layout-form',
       },
     })
@@ -385,11 +373,10 @@ describe('config form renderer', () => {
 
   it('同时提供 change/blur 校验触发与 dirty/touched 状态', async () => {
     const initial: TestValues = { enabled: false, name: 'Ada', status: 'draft' }
+    const values = shallowRef(initial)
+    const onMetaChange = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
-      props: {
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-12', component: InputStub, field: 'name', validateOn: ['change', 'blur'] })],
-        model: createConfigFormModel(shallowRef(initial)),
-      },
+      props: { onMetaChange, form: useForm({ values, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-12', component: InputStub, field: 'name', validateOn: ['change', 'blur'] })] }) },
       slots: {
         default: ({ meta }: { meta: { dirty: boolean, touched: boolean } }) => h('output', {
           'data-dirty': String(meta.dirty),
@@ -398,53 +385,54 @@ describe('config form renderer', () => {
         }),
       },
     })
-    const form = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
+    const renderer = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
     const input = wrapper.get('[data-testid="renderer-input"]')
 
-    expect(form.getMeta()).toMatchObject({ dirty: false, touched: false })
+    expect(renderer.form.meta.value).toMatchObject({ dirty: false, touched: false })
     expect(wrapper.get('form').attributes()).toMatchObject({
       'data-dirty': 'false',
       'data-touched': 'false',
     })
 
     await input.setValue('Grace')
-    expect(form.getFieldMeta('name')).toEqual({ dirty: true, touched: false })
-    expect(wrapper.emitted('metaChange')!.at(-1)![0]).toMatchObject({ dirty: true, touched: false })
+    expect(renderer.form.getFieldMeta('name')).toEqual({ dirty: true, touched: false })
+    expect(onMetaChange.mock.calls.at(-1)![0]).toMatchObject({ dirty: true, touched: false })
     expect(wrapper.get('[data-field="name"]').attributes()).toMatchObject({
       'data-dirty': 'true',
       'data-touched': 'false',
     })
 
     await input.trigger('blur')
-    expect(form.getFieldMeta('name')).toEqual({ dirty: true, touched: true })
+    expect(renderer.form.getFieldMeta('name')).toEqual({ dirty: true, touched: true })
     expect(wrapper.get('[data-testid="form-meta"]').attributes()).toMatchObject({
       'data-dirty': 'true',
       'data-touched': 'true',
     })
 
-    form.setValue('name', 'Ada')
-    form.setTouched(false)
+    renderer.form.setValue('name', 'Ada')
+    renderer.form.setTouched(false)
     await nextTick()
-    expect(form.getMeta()).toMatchObject({ dirty: false, touched: false })
+    expect(renderer.form.meta.value).toMatchObject({ dirty: false, touched: false })
 
-    await wrapper.setProps({ model: createConfigFormModel(shallowRef({ ...initial, name: 'External' })) })
-    expect(form.getMeta()).toMatchObject({ dirty: true, touched: false })
-    expect(wrapper.emitted('metaChange')!.at(-1)![0]).toMatchObject({ dirty: true, touched: false })
-
-    form.setValue('name', 'Ada')
+    values.value = { ...initial, name: 'External' }
     await nextTick()
-    expect(form.getMeta()).toMatchObject({ dirty: false, touched: false })
+    expect(renderer.form.meta.value).toMatchObject({ dirty: true, touched: false })
+    expect(onMetaChange.mock.calls.at(-1)![0]).toMatchObject({ dirty: true, touched: false })
+
+    renderer.form.setValue('name', 'Ada')
+    await nextTick()
+    expect(renderer.form.meta.value).toMatchObject({ dirty: false, touched: false })
     expect(wrapper.get('[data-testid="form-meta"]').attributes('data-dirty')).toBe('false')
-    expect(wrapper.emitted('metaChange')!.at(-1)![0]).toMatchObject({ dirty: false, touched: false })
+    expect(onMetaChange.mock.calls.at(-1)![0]).toMatchObject({ dirty: false, touched: false })
   })
 
   it('同页实例生成唯一 control/error id，并建立完整 ARIA 关联', async () => {
     const fields = [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-13', component: InputStub, field: 'name', label: 'Name', props: { 'aria-describedby': 'name-hint' }, required: true, requiredMessage: 'Required' })]
     const Host = defineComponent({
-      setup: () => () => h('div', [
-        h(ConfigFormRenderer, { fields, model: createConfigFormModel(shallowRef({ enabled: false, name: '', status: '' })) }),
-        h(ConfigFormRenderer, { fields, model: createConfigFormModel(shallowRef({ enabled: false, name: '', status: '' })) }),
-      ]),
+      setup() {
+        const forms = [useForm({ fields, initialValues: { enabled: false, name: '', status: '' } }), useForm({ fields, initialValues: { enabled: false, name: '', status: '' } })]
+        return () => h('div', forms.map(form => h(ConfigFormRenderer, { form })))
+      },
     })
     const wrapper = mount(Host)
 
@@ -468,13 +456,12 @@ describe('config form renderer', () => {
   it('无 label 字段仍生成字段壳、错误 DOM 和 ARIA 关联', async () => {
     const wrapper = mount(ConfigFormRenderer, {
       props: {
-        fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-14', component: InputStub, field: 'name', required: true, requiredMessage: 'Required without label' })],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: '', status: '' })),
+        form: useForm({ initialValues: { enabled: false, name: '', status: '' }, fields: [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-14', component: InputStub, field: 'name', required: true, requiredMessage: 'Required without label' })] }),
       },
     })
-    const form = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
+    const renderer = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
 
-    expect(await form.validate()).toBe(false)
+    expect(await renderer.form.validate()).toBe(false)
     await nextTick()
     const field = wrapper.get('[data-field="name"]')
     const control = field.get('[data-testid="renderer-input"]')
@@ -483,38 +470,40 @@ describe('config form renderer', () => {
     expect(control.attributes('aria-describedby')).toBe(error.attributes('id'))
   })
 
-  it('外部替换 v-model 时清理旧错误并拒绝提交旧校验对应的新模型', async () => {
+  it('宿主替换 values 时清理旧错误并拒绝提交旧校验对应的新模型', async () => {
+    const values = shallowRef<TestValues>({ enabled: false, name: '', status: 'draft' })
     let releaseValidation!: () => void
     const fields = [defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-15', component: InputStub, field: 'name', label: 'Name', required: true, requiredMessage: 'Required', validator: async () => {
       await new Promise<void>((resolve) => {
         releaseValidation = resolve
       })
     } })]
+    const onErrorsChange = vi.fn()
+    const onSubmit = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
-      props: {
-        fields,
-        model: createConfigFormModel(shallowRef({ enabled: false, name: '', status: 'draft' })),
-      },
+      props: { onErrorsChange, onSubmit, form: useForm({ values, fields }) },
     })
-    const form = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
+    const renderer = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
 
-    expect(await form.validate()).toBe(false)
+    expect(await renderer.form.validate()).toBe(false)
     await nextTick()
-    expect(form.getErrors()).toEqual({ name: ['Required'] })
-    form.setErrors({ name: ['Restored'] })
+    expect(renderer.form.errors.value).toEqual({ name: ['Required'] })
+    renderer.form.setErrors({ name: ['Restored'] })
     await nextTick()
-    expect(form.getErrors()).toEqual({ name: ['Restored'] })
-    expect(wrapper.emitted('errorsChange')?.at(-1)).toEqual([{ name: ['Restored'] }])
+    expect(renderer.form.errors.value).toEqual({ name: ['Restored'] })
+    expect(onErrorsChange.mock.calls.at(-1)).toEqual([{ name: ['Restored'] }])
 
-    await wrapper.setProps({ model: createConfigFormModel(shallowRef({ enabled: false, name: 'Grace', status: 'published' })) })
-    expect(form.getErrors()).toEqual({})
+    values.value = { enabled: false, name: 'Grace', status: 'published' }
+    await nextTick()
+    expect(renderer.form.errors.value).toEqual({})
 
-    const pending = form.submit()
-    await wrapper.setProps({ model: createConfigFormModel(shallowRef({ enabled: false, name: 'Lin', status: 'archived' })) })
+    const pending = renderer.submit()
+    values.value = { enabled: false, name: 'Lin', status: 'archived' }
+    await nextTick()
     releaseValidation()
 
     await expect(pending).resolves.toBe(false)
-    expect(wrapper.emitted('submit')).toBeUndefined()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('inline 使用原生 Flex 且不消费 span/cellAttrs，并递归渲染配置化 slot', () => {
@@ -527,9 +516,8 @@ describe('config form renderer', () => {
     ]
     const wrapper = mount(ConfigFormRenderer, {
       props: {
-        fields,
         inline: true,
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields }),
         namespace: 'inline-form',
         layoutAttrs: { 'data-layout': 'inline' },
       },
@@ -545,14 +533,15 @@ describe('config form renderer', () => {
   it('字段重排时按字段 key 保留组件实例，不按数组位置串状态', async () => {
     const nameField = defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-19', component: IdentityStub, field: 'name' })
     const statusField = defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-20', component: IdentityStub, field: 'status' })
+    const fields = shallowRef<ConfigFormField<TestValues>[]>([nameField, statusField])
     const wrapper = mount(ConfigFormRenderer, {
       props: {
-        fields: [nameField, statusField],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+        form: useForm({ initialValues: { enabled: false, name: 'Ada', status: 'draft' }, fields: () => fields.value }),
       },
     })
 
-    await wrapper.setProps({ fields: [statusField, nameField] })
+    fields.value = [statusField, nameField]
+    await nextTick()
     const controls = wrapper.findAll('[data-testid="identity-control"]')
     expect(controls.map(control => control.attributes('data-created-for'))).toEqual(['draft', 'Ada'])
     expect(controls.map(control => control.attributes('data-current-value'))).toEqual(['draft', 'Ada'])
@@ -568,32 +557,32 @@ describe('config form renderer', () => {
         'data-testid': 'readonly-value',
       }, `Status: ${value}`), props: { placeholder: 'Status placeholder' } }),
     ]
+    const onFieldChange = vi.fn()
+    const onChange = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
-      props: {
-        components: {
-          RegistryInput: {
-            component: InputStub,
-            props: { placeholder: 'Registry placeholder' },
-          },
+      props: { onFieldChange, onChange, components: {
+        RegistryInput: {
+          component: InputStub,
+          props: { placeholder: 'Registry placeholder' },
         },
+      }, form: useForm({
+        initialValues: { enabled: false, name: 'Ada', status: 'active' },
         fields,
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'active' })),
-        reactionProjection: {
+        reactionProjection: () => ({
           props: { status: { placeholder: 'Reaction placeholder' } },
           states: {},
           validate: [],
           values: { enabled: false, name: 'Ada', status: 'active' },
-        },
-        resolveBinding: (field: ConfigFormRendererField<TestValues>) => field.field === 'enabled'
-          ? { trigger: 'change', valueProp: 'checked' }
-          : undefined,
-      },
+        }),
+      }), resolveBinding: (field: ConfigFormRendererField<TestValues>) => field.field === 'enabled'
+        ? { trigger: 'change', valueProp: 'checked' }
+        : undefined },
     })
 
     expect(wrapper.get('[data-testid="renderer-checked"]').text()).toBe('false')
     await wrapper.get('[data-testid="renderer-checked"]').trigger('click')
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'enabled', value: true })
-    expect(wrapper.emitted('change')![0]).toEqual([{ enabled: true, name: 'Ada', status: 'active' }])
+    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'enabled', value: true })
+    expect(onChange.mock.calls[0]).toEqual([{ enabled: true, name: 'Ada', status: 'active' }])
     expect(wrapper.findAll('[data-testid="renderer-input"]')).toHaveLength(0)
     expect(wrapper.get('[data-testid="readonly-value"]').attributes()).toMatchObject({
       'data-extension': 'readonly',
@@ -605,28 +594,29 @@ describe('config form renderer', () => {
 
   it('resolves registered field and container keys with binding defaults and direct registrations', async () => {
     const registeredChange = vi.fn()
+    const onFieldChange = vi.fn()
+    const onChange = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
-      props: {
-        components: {
-          RegistryChecked: {
-            component: CheckedStub,
-            props: { onChange: [registeredChange] },
-            trigger: 'change',
-            valueProp: 'checked',
-          },
-          RegistryLeaf: {
-            component: SlotLeaf,
-            props: { text: 'Registry default' },
-          },
-          DirectLeaf: SlotLeaf,
+      props: { onFieldChange, onChange, components: {
+        RegistryChecked: {
+          component: CheckedStub,
+          props: { onChange: [registeredChange] },
+          trigger: 'change',
+          valueProp: 'checked',
         },
+        RegistryLeaf: {
+          component: SlotLeaf,
+          props: { text: 'Registry default' },
+        },
+        DirectLeaf: SlotLeaf,
+      }, form: useForm({
+        initialValues: { enabled: false, name: 'Ada', status: 'draft' },
         fields: [
           defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-23', component: 'RegistryChecked', extensions: { designer: { locked: true } }, field: 'enabled' }),
-          { component: 'RegistryLeaf', extensions: { designer: { source: 'palette' } }, props: { text: 'Field override' } },
-          { component: 'DirectLeaf', props: { text: 'Direct component' } },
+          { id: 'registry-leaf', component: 'RegistryLeaf', extensions: { designer: { source: 'palette' } }, props: { text: 'Field override' } },
+          { id: 'direct-leaf', component: 'DirectLeaf', props: { text: 'Direct component' } },
         ],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
-      },
+      }) },
     })
 
     expect(wrapper.get('[data-testid="renderer-checked"]').text()).toBe('false')
@@ -638,27 +628,30 @@ describe('config form renderer', () => {
 
     await wrapper.get('[data-testid="renderer-checked"]').trigger('click')
     expect(registeredChange).toHaveBeenCalledWith(true)
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'enabled', value: true })
-    expect(wrapper.emitted('change')![0]).toEqual([{ enabled: true, name: 'Ada', status: 'draft' }])
+    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'enabled', value: true })
+    expect(onChange.mock.calls[0]).toEqual([{ enabled: true, name: 'Ada', status: 'draft' }])
   })
 
   it('exposes extensions to configured field and container slot contexts without forwarding them', () => {
     const wrapper = mount(ConfigFormRenderer, {
       props: {
         components: { RegistryHost: SlotHost },
-        fields: [
-          defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-24', component: 'RegistryHost', extensions: { source: 'field' }, field: 'status', slots: {
-            default: ({ field }) => h('span', { 'data-testid': 'field-extension' }, String(field.extensions?.source)),
-          } }),
-          {
-            component: 'RegistryHost',
-            extensions: { source: 'container' },
-            slots: {
-              default: ({ node }: ConfigFormComponentSlotContext<TestValues>) => h('span', { 'data-testid': 'container-extension' }, String(node.extensions?.source)),
+        form: useForm({
+          initialValues: { enabled: false, name: 'Ada', status: 'draft' },
+          fields: [
+            defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-24', component: 'RegistryHost', extensions: { source: 'field' }, field: 'status', slots: {
+              default: ({ field }) => h('span', { 'data-testid': 'field-extension' }, String(field.extensions?.source)),
+            } }),
+            {
+              id: 'registry-host',
+              component: 'RegistryHost',
+              extensions: { source: 'container' },
+              slots: {
+                default: ({ node }: ConfigFormComponentSlotContext<TestValues>) => h('span', { 'data-testid': 'container-extension' }, String(node.extensions?.source)),
+              },
             },
-          },
-        ],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', status: 'draft' })),
+          ],
+        }),
       },
     })
 
@@ -668,8 +661,10 @@ describe('config form renderer', () => {
   })
 
   it('applies chained reaction values, states and props without leaking declarations', async () => {
+    const onChange = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
-      props: {
+      props: { onChange, form: useForm({
+        initialValues: { enabled: false, name: 'Ada', notes: 'Visible', status: 'draft' },
         fields: [
           defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-25', component: CheckedStub, field: 'enabled', reactions: [{
             id: 'enable-details',
@@ -697,11 +692,9 @@ describe('config form renderer', () => {
           defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-27', component: InputStub, field: 'notes' }),
           defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-28', component: InputStub, field: 'status' }),
         ],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: 'Ada', notes: 'Visible', status: 'draft' })),
-        resolveBinding: (field: ConfigFormRendererField<TestValues>) => field.field === 'enabled'
-          ? { trigger: 'change', valueProp: 'checked' }
-          : undefined,
-      },
+      }), resolveBinding: (field: ConfigFormRendererField<TestValues>) => field.field === 'enabled'
+        ? { trigger: 'change', valueProp: 'checked' }
+        : undefined },
     })
 
     expect(wrapper.find('[reactions]').exists()).toBe(false)
@@ -711,7 +704,7 @@ describe('config form renderer', () => {
     await wrapper.get('[data-testid="renderer-checked"]').trigger('click')
     await nextTick()
 
-    expect(wrapper.emitted('change')![0]).toEqual([{
+    expect(onChange.mock.calls[0]).toEqual([{
       enabled: true,
       name: 'Ada',
       notes: 'Visible',
@@ -734,32 +727,28 @@ describe('config form renderer', () => {
   it('refreshes reactions when the configured field tree changes', async () => {
     const source = defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-29', component: CheckedStub, field: 'enabled' })
     const name = defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-30', component: InputStub, field: 'name' })
+    const fields = shallowRef<ConfigFormField<TestValues>[]>([source, name])
+    const onChange = vi.fn()
     const wrapper = mount(ConfigFormRenderer, {
-      props: {
-        fields: [source, name],
-        model: createConfigFormModel(shallowRef({ enabled: true, name: 'Ada', status: 'draft' })),
-        resolveBinding: (field: ConfigFormRendererField<TestValues>) => field.field === 'enabled'
-          ? { trigger: 'change', valueProp: 'checked' }
-          : undefined,
-      },
+      props: { onChange, form: useForm({ initialValues: { enabled: true, name: 'Ada', status: 'draft' }, fields: () => fields.value }), resolveBinding: (field: ConfigFormRendererField<TestValues>) => field.field === 'enabled'
+        ? { trigger: 'change', valueProp: 'checked' }
+        : undefined },
     })
 
-    await wrapper.setProps({
-      fields: [{
-        ...source,
-        reactions: [{
-          id: 'dynamic-fields',
-          when: { kind: 'literal', value: true },
-          then: [
-            { kind: 'setValue', target: 'summary', value: { kind: 'literal', value: 'dynamic' } },
-            { kind: 'setProps', target: 'name', props: { placeholder: { kind: 'literal', value: 'Dynamic placeholder' } } },
-          ],
-        }],
-      }, name],
-    })
+    fields.value = [{
+      ...source,
+      reactions: [{
+        id: 'dynamic-fields',
+        when: { kind: 'literal', value: true },
+        then: [
+          { kind: 'setValue', target: 'summary', value: { kind: 'literal', value: 'dynamic' } },
+          { kind: 'setProps', target: 'name', props: { placeholder: { kind: 'literal', value: 'Dynamic placeholder' } } },
+        ],
+      }],
+    }, name]
     await nextTick()
 
-    expect(wrapper.emitted('change')?.at(-1)).toEqual([{
+    expect(onChange.mock.calls.at(-1)).toEqual([{
       enabled: true,
       name: 'Ada',
       status: 'draft',
@@ -771,19 +760,21 @@ describe('config form renderer', () => {
   it('动态进入 readonly 后不再展示编辑态旧错误', async () => {
     const wrapper = mount(ConfigFormRenderer, {
       props: {
-        fields: [
-          defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-31', component: CheckedStub, field: 'enabled' }),
-          defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-32', component: InputStub, field: 'name', label: 'Name', readonly: values => values.enabled, required: true, requiredMessage: 'Required' }),
-        ],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: '', status: '' })),
+        form: useForm({
+          initialValues: { enabled: false, name: '', status: '' },
+          fields: [
+            defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-31', component: CheckedStub, field: 'enabled' }),
+            defineField<TestValues>({ id: 'fixture-node-packages-ConfigForm-runtime-src-renderer-tests-ConfigFormRenderer-test-ts-32', component: InputStub, field: 'name', label: 'Name', readonly: values => values.enabled, required: true, requiredMessage: 'Required' }),
+          ],
+        }),
         resolveBinding: (field: ConfigFormRendererField<TestValues>) => field.field === 'enabled'
           ? { trigger: 'change', valueProp: 'checked' }
           : undefined,
       },
     })
-    const form = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
+    const renderer = wrapper.vm as unknown as ConfigFormRendererExpose<TestValues>
 
-    expect(await form.validate()).toBe(false)
+    expect(await renderer.form.validate()).toBe(false)
     await nextTick()
     expect(wrapper.text()).toContain('Required')
 

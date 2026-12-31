@@ -10,12 +10,12 @@ import type {
   ConfigFormFieldSlotContent,
   ConfigFormFieldSlotContext,
   ConfigFormFieldSlots,
-  ConfigFormModelAdapter,
   ConfigFormNode,
   ConfigFormProps,
   ConfigFormReadonlyRender,
   ConfigFormSlotConfig,
   ConfigFormValues,
+  UseFormReturn,
 } from '@moluoxixi/config-form-headless'
 import type { Component, FormHTMLAttributes, HTMLAttributes } from 'vue'
 
@@ -102,7 +102,7 @@ export interface ElementConfigFormProps<TValues extends ConfigFormValues = Confi
     ElementConfigFormCellAttrs,
     ElementConfigFormFieldAttrs
   > {
-  model: ConfigFormModelAdapter<TValues>
+  form: UseFormReturn<TValues>
   /** 原生 CSS Grid 的列数。 */
   columns?: number
   /** 原生 Grid/Flex 的间距。 */

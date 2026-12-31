@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
+import type { FormSubmitValues } from '@moluoxixi/config-form-headless'
 import type { ElementKnownValues } from '../types'
 import { ElementConfigForm } from '@moluoxixi/config-form-element'
-import { createConfigFormModel, defineFields } from '@moluoxixi/config-form-headless'
+import { defineFields, useForm } from '@moluoxixi/config-form-headless'
 import { ElButton, ElSwitch } from 'element-plus'
 import { computed, shallowRef } from 'vue'
 import { createElementKnownFields, createElementKnownValues } from '../services'
@@ -13,10 +13,8 @@ type LayoutMode = 'inline' | 'grid'
 const { defineField } = defineFields<ElementKnownValues>()
 const layoutMode = shallowRef<LayoutMode>('inline')
 const modeLabel = computed(() => layoutMode.value)
-const inlineModel = shallowRef<ElementKnownValues>(createElementKnownValues('inline'))
-const gridModel = shallowRef<ElementKnownValues>(createElementKnownValues('grid'))
-const inlineSubmitted = shallowRef<Partial<ElementKnownValues>>({})
-const gridSubmitted = shallowRef<Partial<ElementKnownValues>>({})
+const inlineSubmitted = shallowRef<FormSubmitValues<ElementKnownValues>>({})
+const gridSubmitted = shallowRef<FormSubmitValues<ElementKnownValues>>({})
 const codeListenerCalls = shallowRef(0)
 const inlineFields = [
   ...createElementKnownFields('element-inline', true, defineField),
@@ -35,20 +33,20 @@ const inlineFields = [
   }),
 ]
 const gridFields = createElementKnownFields('element-grid', true, defineField)
+const inlineForm = useForm<ElementKnownValues>({ fields: inlineFields, initialValues: createElementKnownValues('inline') })
+const gridForm = useForm<ElementKnownValues>({ fields: gridFields, initialValues: createElementKnownValues('grid') })
 const submittedText = computed(() => JSON.stringify({
   grid: gridSubmitted.value,
   inline: inlineSubmitted.value,
 }, null, 2))
 
-function submitInline(values: ConfigFormValues): void {
-  inlineSubmitted.value = values as ElementKnownValues
+function submitInline(values: FormSubmitValues<ElementKnownValues>): void {
+  inlineSubmitted.value = values
 }
 
-function submitGrid(values: ConfigFormValues): void {
-  gridSubmitted.value = values as ElementKnownValues
+function submitGrid(values: FormSubmitValues<ElementKnownValues>): void {
+  gridSubmitted.value = values
 }
-const inlineModelPort = createConfigFormModel(inlineModel)
-const gridModelPort = createConfigFormModel(gridModel)
 </script>
 
 <template>
@@ -67,10 +65,9 @@ const gridModelPort = createConfigFormModel(gridModel)
 
     <ElementConfigForm
       v-if="layoutMode === 'inline'"
-      :model="inlineModelPort"
+      :form="inlineForm"
       data-testid="element-layout-inline"
       :field-span="12"
-      :fields="inlineFields"
       inline
       :layout-attrs="{ id: 'element-layout-inline-row' }"
       @submit="submitInline"
@@ -86,10 +83,9 @@ const gridModelPort = createConfigFormModel(gridModel)
 
     <ElementConfigForm
       v-else
-      :model="gridModelPort"
+      :form="gridForm"
       data-testid="element-layout-grid-form"
       :field-span="12"
-      :fields="gridFields"
       gap="16px"
       :layout-attrs="{ id: 'element-layout-grid' }"
       @submit="submitGrid"

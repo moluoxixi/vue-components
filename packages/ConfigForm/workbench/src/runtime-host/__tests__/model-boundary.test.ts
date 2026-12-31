@@ -16,13 +16,13 @@ describe('runtime host model boundary', () => {
     }))
     const source = reactive({ profile: { name: 'Ada' } })
 
-    protocol!.updateModel(source)
+    protocol!.form.value.setValues(source, true)
 
-    expect(protocol!.modelValue.value).toEqual({ profile: { name: 'Ada' } })
-    expect(isReactive(protocol!.modelValue.value)).toBe(false)
-    expect(isReactive(protocol!.modelValue.value.profile)).toBe(false)
+    expect(protocol!.form.value.getValues()).toEqual({ profile: { name: 'Ada' } })
+    expect(isReactive(protocol!.form.value.getValues())).toBe(false)
+    expect(isReactive(protocol!.form.value.getValues().profile)).toBe(false)
     source.profile.name = 'Grace'
-    expect(protocol!.modelValue.value).toEqual({ profile: { name: 'Ada' } })
+    expect(protocol!.form.value.getValues()).toEqual({ profile: { name: 'Ada' } })
 
     wrapper.unmount()
   })

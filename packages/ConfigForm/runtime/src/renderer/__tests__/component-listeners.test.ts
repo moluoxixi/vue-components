@@ -1,11 +1,12 @@
 import type { Component } from 'vue'
 import type { ConfigFormSurfaceRuntimePlan } from '../../runtime'
-import type { ConfigFormRendererExpose } from '../types'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import type { ConfigFormRendererExpose, ConfigFormRendererNode } from '../types'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, shallowRef } from 'vue'
 import { ConfigFormRenderer } from '../index'
+import { createComponentListenerService } from '../services/component-listeners'
 
 const Control = defineComponent({
   props: ['modelValue'],
@@ -42,23 +43,26 @@ describe('code-config component listeners', () => {
       expect(detail).toEqual({ source: 'input' })
     })
     const wrapper = mount(ConfigFormRenderer as Component, { props: {
-      model: createConfigFormModel(values),
+      form: useForm({
+        values,
+        fields: [{
+          id: 'name',
+          field: 'name',
+          component: Control,
+          trigger: 'commit',
+          blurTrigger: 'commit',
+          props: { onCommit: listener },
+        }],
+        valueSchema: plan.valueSchema,
+      }),
       plan,
-      fields: [{
-        id: 'name',
-        field: 'name',
-        component: Control,
-        trigger: 'commit',
-        blurTrigger: 'commit',
-        props: { onCommit: listener },
-      }],
     } })
 
     await wrapper.get('input').setValue('Grace')
 
     expect(values.value.name).toBe('Grace')
     expect(listener).toHaveBeenCalledOnce()
-    expect((wrapper.vm as unknown as ConfigFormRendererExpose).getFieldMeta('name').touched).toBe(true)
+    expect((wrapper.vm as unknown as ConfigFormRendererExpose).form.getFieldMeta('name').touched).toBe(true)
     wrapper.unmount()
   })
 
@@ -67,9 +71,8 @@ describe('code-config component listeners', () => {
     const listener = vi.fn()
     const wrapper = mount(ConfigFormRenderer as Component, { props: {
       mode: 'design',
-      model: createConfigFormModel(values),
+      form: useForm({ values, fields: [{ id: 'name', field: 'name', component: Control, trigger: 'commit', props: { onCommit: listener } }], valueSchema: plan.valueSchema }),
       plan,
-      fields: [{ id: 'name', field: 'name', component: Control, trigger: 'commit', props: { onCommit: listener } }],
     } })
 
     await wrapper.get('input').setValue('Ignored')
@@ -82,8 +85,7 @@ describe('code-config component listeners', () => {
   it('passes plain component props listeners through without a central event channel', async () => {
     const onClick = vi.fn()
     const wrapper = mount(ConfigFormRenderer as Component, { props: {
-      model: createConfigFormModel(shallowRef({})),
-      fields: [{ id: 'save', component: 'button', props: { type: 'button', onClick } }],
+      form: useForm({ initialValues: {}, fields: [{ id: 'save', component: 'button', props: { type: 'button', onClick } }] }),
     } })
 
     await wrapper.get('button').trigger('click')
@@ -95,13 +97,15 @@ describe('code-config component listeners', () => {
   it('converts only declared provider events into closed semantic activations', async () => {
     const onSemanticActivate = vi.fn()
     const wrapper = mount(ConfigFormRenderer as Component, { props: {
-      model: createConfigFormModel(shallowRef({})),
-      fields: [{
-        id: 'dataset-table',
-        component: SemanticControl,
-        props: {},
-        semanticEvents: { rowActivate: 'row-click' },
-      }],
+      form: useForm({
+        initialValues: {},
+        fields: [{
+          id: 'dataset-table',
+          component: SemanticControl,
+          props: {},
+          semanticEvents: { rowActivate: 'row-click' },
+        }] as ConfigFormRendererNode[],
+      }),
       onSemanticActivate,
     } })
 
@@ -119,13 +123,15 @@ describe('code-config component listeners', () => {
     const onSemanticActivate = vi.fn()
     const wrapper = mount(ConfigFormRenderer as Component, { props: {
       mode: 'design',
-      model: createConfigFormModel(shallowRef({})),
-      fields: [{
-        id: 'dataset-table',
-        component: SemanticControl,
-        props: {},
-        semanticEvents: { rowActivate: 'row-click' },
-      }],
+      form: useForm({
+        initialValues: {},
+        fields: [{
+          id: 'dataset-table',
+          component: SemanticControl,
+          props: {},
+          semanticEvents: { rowActivate: 'row-click' },
+        }] as ConfigFormRendererNode[],
+      }),
       onSemanticActivate,
     } })
 
@@ -141,15 +147,18 @@ describe('code-config component listeners', () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       global: { config: { errorHandler: onError } },
       props: {
-        model: createConfigFormModel(shallowRef({ name: '' })),
+        form: useForm({
+          initialValues: { name: '' },
+          fields: [{
+            id: 'name',
+            field: 'name',
+            component: Control,
+            trigger: 'commit',
+            props: { onCommit: () => { throw failure } },
+          }],
+          valueSchema: plan.valueSchema,
+        }),
         plan,
-        fields: [{
-          id: 'name',
-          field: 'name',
-          component: Control,
-          trigger: 'commit',
-          props: { onCommit: () => { throw failure } },
-        }],
       },
     })
 
@@ -159,4 +168,18 @@ describe('code-config component listeners', () => {
     expect(onError).toHaveBeenCalledWith(failure, expect.anything(), expect.anything())
     wrapper.unmount()
   })
+})
+
+it('preserves event identity and design guards for late events from a cached binding', () => {
+  let mode: 'preview' | 'design' = 'preview'
+  const events = createComponentListenerService({ mode: () => mode })
+  const update = vi.fn()
+  const first: Record<string, unknown> = {}
+  const second: Record<string, unknown> = {}
+  events.addListener(first, 'input', update)
+  events.addListener(second, 'input', update)
+  expect(first.onInput).toBe(second.onInput)
+  mode = 'design'
+  ;(first.onInput as () => void)()
+  expect(update).not.toHaveBeenCalled()
 })

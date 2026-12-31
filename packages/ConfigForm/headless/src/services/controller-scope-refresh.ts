@@ -31,6 +31,7 @@ export function prepareControllerSchemaRefresh<TValues extends ConfigFormValues>
   schema: ConfigFormValueSchema
   previousService: ControllerScopeService | undefined
   scoped: boolean
+  isManualRoot?: (field: string) => boolean
   values: TValues
   resetValues: TValues
   createRowId: ConfigFormValueScopeRowIdFactory
@@ -38,11 +39,20 @@ export function prepareControllerSchemaRefresh<TValues extends ConfigFormValues>
   const { previousSchema, schema, createRowId } = options
   const scopes = compatibleScopes(previousSchema, schema)
   const previousFields = new Map(previousSchema.scopedFields.map(field => [field.nodeId, field]))
-  const fields = new Set(schema.scopedFields.filter((field) => {
-    const previous = previousFields.get(field.nodeId)
-    return previous?.field === field.field && previous.scopeId === field.scopeId
-      && (field.scopeId === undefined || scopes.has(field.scopeId))
-  }).map(field => field.nodeId))
+  // A hand-written root is owned by its model key even when a configured node takes over.
+  const roots = new Map(previousSchema.scopedFields
+    .filter(field => field.scopeId === undefined && options.isManualRoot?.(field.field))
+    .map(field => [field.field, field]))
+  const previousIds = new Map<string, string>()
+  for (const field of schema.scopedFields) {
+    const root = field.scopeId === undefined ? roots.get(field.field) : undefined
+    const previous = root ?? previousFields.get(field.nodeId)
+    if (previous?.field === field.field && previous.scopeId === field.scopeId
+      && (field.scopeId === undefined || scopes.has(field.scopeId))) {
+      previousIds.set(field.nodeId, previous.nodeId)
+    }
+  }
+  const fields = new Set(previousIds.values())
   const previousInstances = options.previousService?.listInstances()
     ?? flatInstances(previousSchema, options.values)
   let source = options.previousService
@@ -67,9 +77,13 @@ export function prepareControllerSchemaRefresh<TValues extends ConfigFormValues>
   const previousByAddress = new Map(previousInstances.map(instance => [addressKey(instance), instance]))
   const previousKeys = new Map<string, string>()
   instances.forEach((instance) => {
-    const previous = previousByAddress.get(addressKey(instance))
-    if (previous && fields.has(instance.address.nodeId))
+    const id = previousIds.get(instance.address.nodeId)
+    const previous = id === undefined ? undefined : previousByAddress.get(getConfigFormValueScopeInstanceKey(id, instance.address.scope))
+    if (previous)
       previousKeys.set(instance.instanceKey, previous.instanceKey)
+    // Lazy flat bindings can already own errors/touched before a renderer supplies its tree.
+    else if (!options.previousService && instance.valuePath.length === 1 && options.isManualRoot?.(instance.field))
+      previousKeys.set(instance.instanceKey, instance.field)
   })
   return {
     defaults: new Map(schema.scopedFields.filter(field => field.defaultValue !== undefined)
@@ -83,7 +97,7 @@ export function prepareControllerSchemaRefresh<TValues extends ConfigFormValues>
   }
 }
 
-function restoreScopeService(
+export function restoreScopeService(
   schema: ConfigFormValueSchema,
   values: ConfigFormJsonObject,
   rowIds: Map<string, string[]> | undefined,

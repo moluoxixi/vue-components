@@ -131,9 +131,9 @@ function createWorkbenchSourceResolvers(
         success: true,
         value: {
           component: { moduleSpecifier: adapterPackage, importName: adapterComponent },
-          model: {
+          useForm: {
             moduleSpecifier: '@moluoxixi/config-form-headless',
-            importName: 'createConfigFormModel',
+            importName: 'useForm',
           },
           styleImports: [adapterStyle],
           dependencies: {

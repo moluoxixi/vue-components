@@ -1,13 +1,14 @@
 import type {
-  ConfigFormController,
-  ConfigFormControllerOptions,
   ConfigFormJsonObject,
   ConfigFormNode,
   ConfigFormValuePatch,
   ConfigFormValueSchema,
+  FormConfiguration,
+  UseFormReturn,
 } from '../index'
 import { describe, expect, it, vi } from 'vitest'
-import { createConfigFormController } from '../index'
+import { shallowRef, watch } from 'vue'
+import { useForm } from '../index'
 
 const schema: ConfigFormValueSchema = {
   valueScopes: [
@@ -21,15 +22,15 @@ const schema: ConfigFormValueSchema = {
   ],
 }
 
-function fixture(options: Partial<ConfigFormControllerOptions<ConfigFormJsonObject>> = {}) {
-  let values: ConfigFormJsonObject = {
+function fixture(options: Partial<FormConfiguration<ConfigFormJsonObject>> = {}) {
+  const values = shallowRef<ConfigFormJsonObject>({
     title: 'initial',
     extra: true,
     rows: [
       { amount: 1, items: [{ detail: 10 }, { detail: 11 }] },
       { amount: 2, items: [{ detail: 20 }] },
     ],
-  }
+  })
   const observed: ConfigFormJsonObject[] = []
   const onChange = vi.fn()
   const onLifecycle = vi.fn()
@@ -40,26 +41,21 @@ function fixture(options: Partial<ConfigFormControllerOptions<ConfigFormJsonObje
     id: field.nodeId,
     field: field.field,
   }))
-  const controller: ConfigFormController<ConfigFormJsonObject> = createConfigFormController({
+  const controller: UseFormReturn<ConfigFormJsonObject> = useForm({
     fields: () => fields,
     valueSchema: schema,
-    model: {
-      read: () => values,
-      write: (next) => {
-        values = next
-        observed.push(controller.getValues())
-      },
-    },
+    values,
     onChange,
     onLifecycle,
     onMetaChange,
     onErrorsChange,
     ...options,
   })
-  return { controller, fields, observed, onChange, onLifecycle, onMetaChange, onErrorsChange, read: () => values }
+  watch(values, () => observed.push(controller.getValues()), { flush: 'sync' })
+  return { controller, fields, observed, onChange, onLifecycle, onMetaChange, onErrorsChange, read: () => values.value }
 }
 
-function identities(controller: ConfigFormController<ConfigFormJsonObject>) {
+function identities(controller: UseFormReturn<ConfigFormJsonObject>) {
   return controller.listFieldInstances().map(instance => instance.instanceKey).sort()
 }
 
@@ -98,9 +94,9 @@ describe('headless atomic value patches', () => {
       controller.setInstanceTouched(first.address)
       controller.setErrors({ [first.instanceKey]: ['keep first error'], [second.instanceKey]: ['keep second error'] })
       const before = controller.getValues()
-      const meta = controller.getMeta()
-      const errors = controller.getErrors()
-      const issues = controller.getIssues()
+      const meta = controller.meta.value
+      const errors = controller.errors.value
+      const issues = controller.issues.value
       const ids = identities(controller)
       onMetaChange.mockClear()
       onErrorsChange.mockClear()
@@ -123,9 +119,9 @@ describe('headless atomic value patches', () => {
       expect(() => controller.applyValuePatch(patch)).toThrow()
       expect(read()).toEqual(before)
       expect(controller.getValues()).toEqual(before)
-      expect(controller.getMeta()).toEqual(meta)
-      expect(controller.getErrors()).toEqual(errors)
-      expect(controller.getIssues()).toEqual(issues)
+      expect(controller.meta.value).toEqual(meta)
+      expect(controller.errors.value).toEqual(errors)
+      expect(controller.issues.value).toEqual(issues)
       expect(identities(controller)).toEqual(ids)
       expect(observed).toEqual([])
       expect(onChange).not.toHaveBeenCalled()
@@ -171,20 +167,20 @@ describe('headless atomic value patches', () => {
   })
 
   it('keeps unrelated non-JSON flat host values while sharing patch validation', () => {
-    let values = { a: 1, b: 2, date: new Date('2025-01-01') }
+    const values = shallowRef({ a: 1, b: 2, date: new Date('2025-01-01') })
     const onChange = vi.fn()
-    const controller = createConfigFormController({
-      model: { read: () => values, write: next => values = next },
+    const controller = useForm({
+      values,
       fields: () => [{ id: 'a', field: 'a', component: 'input' }, { id: 'b', field: 'b', component: 'input' }],
       onChange,
     })
     controller.applyValuePatch({ set: { a: 3 }, instances: [{ address: { nodeId: 'b', scope: [] }, value: 4 }] })
-    expect(values).toEqual({ a: 3, b: 4, date: new Date('2025-01-01') })
+    expect(values.value).toEqual({ a: 3, b: 4, date: new Date('2025-01-01') })
     expect(onChange).toHaveBeenCalledOnce()
     expect(() => controller.applyValuePatch({ set: { a: 5 }, instances: [
       { address: { nodeId: 'b', scope: [] }, value: undefined as never },
     ] })).toThrow()
-    expect(values.a).toBe(3)
+    expect(values.value.a).toBe(3)
     expect(onChange).toHaveBeenCalledOnce()
     expect(() => controller.applyValuePatch({ set: { a: 5 }, instances: [
       { address: { nodeId: 'a', scope: [] }, value: 6 },
@@ -218,15 +214,15 @@ describe('headless atomic value patches', () => {
   })
 
   it('removes a flat stable field while retaining unrelated non-JSON values', () => {
-    let values: { name?: string, date: Date } = { name: 'initial', date: new Date('2025-01-01') }
+    const values = shallowRef<{ name?: string, date: Date }>({ name: 'initial', date: new Date('2025-01-01') })
     const onChange = vi.fn()
-    const controller = createConfigFormController({
+    const controller = useForm({
       fields: () => [{ id: 'name', field: 'name', component: 'input' }],
-      model: { read: () => values, write: next => values = next },
+      values,
       onChange,
     })
     controller.applyValuePatch({ instances: [{ address: { nodeId: 'name', scope: [] }, remove: true }] })
-    expect(values).toEqual({ date: new Date('2025-01-01') })
+    expect(values.value).toEqual({ date: new Date('2025-01-01') })
     expect(onChange).toHaveBeenCalledOnce()
   })
 })

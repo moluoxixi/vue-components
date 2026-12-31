@@ -45,6 +45,7 @@ const sourceRootFileAllowlist: Readonly<Record<string, readonly string[]>> = {
   'playground': ['App.vue', 'main.ts'],
   'plugin-antd-vue': ['index.ts'],
   'plugin-element-plus': ['index.ts'],
+  'plugin-reka-ui': ['index.ts'],
   'prototype-runtime': [],
   'runtime': ['index.vue'],
   'source': [],

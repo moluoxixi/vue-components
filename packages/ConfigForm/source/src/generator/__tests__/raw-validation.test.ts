@@ -130,7 +130,7 @@ async function generatedFormValidation(surface: ProjectCompilation['ir']['surfac
   return await import(pathToFileURL(path).href) as {
     useFormValidation: (
       values: Record<string, unknown>,
-      states?: () => Readonly<Record<string, { required?: boolean }>>,
+      states?: () => Readonly<Record<string, { required?: boolean, visible?: boolean, disabled?: boolean, readonly?: boolean }>>,
     ) => GeneratedFormValidation
   }
 }
@@ -263,6 +263,34 @@ describe('generated page validation', () => {
     expect(result.validation.validate({ surfaceId: 'other', scope: 'surface', fieldIds: [] })).toBe(false)
     expect(result.validation.validate({ surfaceId: 'profile', scope: 'fields', fieldIds: [] })).toBe(false)
     expect(result.validateFields(['missing'])).toBe(false)
+  })
+
+  it('does not block actions on hidden, disabled or readonly fields and ancestors', async () => {
+    const surface = {
+      id: 'profile',
+      form: {},
+      nodesById: {
+        group: { id: 'group', kind: 'layout' },
+        name: { ...field('name', undefined, { value: true, message: 'Required' }), placement: { parentId: 'group' } },
+      },
+      scopedFields: [],
+      valueScopes: [],
+      interactions: [],
+    } as unknown as ProjectCompilation['ir']['surfacesById'][string]
+    const { useFormValidation } = await generatedFormValidation(surface, true)
+    const request = { surfaceId: 'profile', scope: 'surface' as const, fieldIds: [] }
+    for (const id of ['name', 'group']) {
+      for (const state of [{ visible: false }, { disabled: true }, { readonly: true }]) {
+        const states = reactive<Record<string, typeof state>>({})
+        const result = useFormValidation({ name: '' }, () => states)
+        expect(result.validation.validate(request)).toBe(false)
+        states[id] = state
+        expect(result.validation.validate(request)).toBe(true)
+        expect(result.validationErrors.name).toEqual([])
+      }
+    }
+    const locked = await generatedFormValidation({ ...surface, form: { readonly: true } })
+    expect(locked.useFormValidation({ name: '' }).validation.validate(request)).toBe(true)
   })
 
   it('validates nested rows against their sibling values and rejects absent requested instances', async () => {

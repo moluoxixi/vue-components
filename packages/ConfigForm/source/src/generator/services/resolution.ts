@@ -414,8 +414,8 @@ export function resolveConfigFormBinding(
   if (
     !isRecord(value)
     || !isRecord(value.component)
-    || !isRecord(value.model)
-    || [value.component, value.model].some(item => !isRecord(item)
+    || !isRecord(value.useForm)
+    || [value.component, value.useForm].some(item => !isRecord(item)
       || typeof item.moduleSpecifier !== 'string'
       || !item.moduleSpecifier
       || typeof item.importName !== 'string'
@@ -435,7 +435,7 @@ export function resolveConfigFormBinding(
       `ConfigForm binding style import "${styleDependency.specifier}" does not declare a version for "${styleDependency.packageName}".`,
     )
   }
-  for (const item of [value.component, value.model]) {
+  for (const item of [value.component, value.useForm]) {
     const packageName = packageNameFromSpecifier(item.moduleSpecifier)
     if (packageName && !Object.hasOwn(value.dependencies, packageName))
       return failure(`ConfigForm binding does not declare a version for "${packageName}".`)

@@ -1,6 +1,7 @@
 import type { ConfigFormNode, ConfigFormReactionError } from '../index'
 import { describe, expect, it, vi } from 'vitest'
-import { applyConfigFormReactions, createConfigFormController } from '../index'
+import { shallowRef } from 'vue'
+import { applyConfigFormReactions, useForm } from '../index'
 
 interface ReactionForm {
   enabled: boolean
@@ -77,31 +78,28 @@ describe('configForm reactions', () => {
   })
 
   it('commits one stable model and exposes reaction projections from the controller', async () => {
-    let model: ReactionForm = { enabled: false }
+    const model = shallowRef<ReactionForm>({ enabled: false })
     const onChange = vi.fn()
     const onFieldChange = vi.fn()
-    const controller = createConfigFormController<ReactionForm>({
+    const controller = useForm<ReactionForm>({
       fields: reactionFields,
-      model: {
-        read: () => model,
-        write: values => model = values,
-      },
+      values: model,
       onChange,
       onFieldChange,
     })
 
     controller.setValue('enabled', true)
-    expect(model).toEqual({ enabled: true, mode: 'active', summary: 'active' })
+    expect(model.value).toEqual({ enabled: true, mode: 'active', summary: 'active' })
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onFieldChange).toHaveBeenCalledWith({
       field: 'enabled',
       value: true,
-      values: model,
+      values: model.value,
     })
     expect(controller.getReactionState('name')).toEqual({ disabled: false, required: true })
     expect(controller.getReactionProps('name')).toEqual({ placeholder: 'active' })
 
-    await vi.waitFor(() => expect(controller.getErrors()).toEqual({ name: ['必填'] }))
+    await vi.waitFor(() => expect(controller.errors.value).toEqual({ name: ['必填'] }))
   })
 
   it('fails explicitly when value effects do not converge', () => {
@@ -162,23 +160,20 @@ describe('configForm reactions', () => {
   })
 
   it('refreshes reaction values and projections after a dynamic field-tree replacement', () => {
-    let model: ReactionForm = { enabled: true }
+    const model = shallowRef<ReactionForm>({ enabled: true })
     let fields: ConfigFormNode<ReactionForm, string>[] = reactionFields()
       .map(field => ({ ...field, reactions: undefined }))
     const onChange = vi.fn()
-    const controller = createConfigFormController<ReactionForm>({
+    const controller = useForm<ReactionForm>({
       fields: () => fields,
-      model: {
-        read: () => model,
-        write: values => model = values,
-      },
+      values: model,
       onChange,
     })
 
     fields = reactionFields()
     controller.refreshReactions()
 
-    expect(model).toEqual({ enabled: true, mode: 'active', summary: 'active' })
+    expect(model.value).toEqual({ enabled: true, mode: 'active', summary: 'active' })
     expect(controller.getReactionProps('name')).toEqual({ placeholder: 'active' })
     expect(controller.getReactionState('name')).toEqual({ disabled: false, required: true })
     expect(onChange).toHaveBeenCalledOnce()

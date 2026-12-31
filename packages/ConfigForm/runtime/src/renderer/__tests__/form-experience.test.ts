@@ -1,7 +1,7 @@
 import type { ConfigFormDefaultSlotContext } from '@moluoxixi/config-form-headless'
 import type { Component } from 'vue'
 import type { ConfigFormRendererExpose } from '../types'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { h, shallowRef } from 'vue'
@@ -11,18 +11,20 @@ describe('form experience presentation', () => {
   it('links help and warnings to the control and respects density and explicit gaps', async () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
-        fields: [
-          {
-            id: 'name',
-            field: 'name',
-            component: 'input',
-            label: 'Name',
-            description: 'Full name',
-            help: 'Use your legal name',
-            warning: 'Check spelling',
-          },
-        ],
-        model: createConfigFormModel(shallowRef({ name: '' })),
+        form: useForm({
+          initialValues: { name: '' },
+          fields: [
+            {
+              id: 'name',
+              field: 'name',
+              component: 'input',
+              label: 'Name',
+              description: 'Full name',
+              help: 'Use your legal name',
+              warning: 'Check spelling',
+            },
+          ],
+        }),
         density: 'compact',
       },
     })
@@ -42,15 +44,17 @@ describe('form experience presentation', () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       attachTo: document.body,
       props: {
-        fields: [
-          {
-            id: 'items',
-            component: 'section',
-            valueScope: { kind: 'array', field: 'items', minItems: 0 },
-            slots: { default: [{ id: 'name', field: 'name', component: 'input', label: 'Name', required: true }] },
-          },
-        ],
-        model: createConfigFormModel(values),
+        form: useForm({
+          values,
+          fields: [
+            {
+              id: 'items',
+              component: 'section',
+              valueScope: { kind: 'array', field: 'items', minItems: 0 },
+              slots: { default: [{ id: 'name', field: 'name', component: 'input', label: 'Name', required: true }] },
+            },
+          ],
+        }),
         errorSummary: true,
       },
     })
@@ -67,7 +71,7 @@ describe('form experience presentation', () => {
     ;(controls[0]!.element as HTMLElement).focus()
     await summary.get('button').trigger('click')
     expect(document.activeElement).toBe(controls[1]!.element)
-    api.setInstanceValue(api.listFieldInstances('name')[1]!.address, 'Corrected')
+    api.form.setInstanceValue(api.form.listFieldInstances('name')[1]!.address, 'Corrected')
     expect(await api.submit()).toBe(true)
     expect(wrapper.find('[data-config-form-error-summary]').exists()).toBe(false)
     wrapper.unmount()
@@ -76,15 +80,14 @@ describe('form experience presentation', () => {
   it('allows focus opt-out and passes submit/reset into a sticky actions slot', async () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
-        fields: [{ id: 'name', field: 'name', component: 'input', required: true }],
-        model: createConfigFormModel(shallowRef({ name: '' })),
+        form: useForm({ initialValues: { name: '' }, fields: [{ id: 'name', field: 'name', component: 'input', required: true }] }),
         focusFirstError: false,
         stickyActions: true,
       },
       slots: {
-        actions: ({ submit, resetFields }: ConfigFormDefaultSlotContext) => [
+        actions: ({ submit, resetForm }: ConfigFormDefaultSlotContext) => [
           h('button', { type: 'button', onClick: submit }, 'Submit'),
-          h('button', { type: 'button', onClick: resetFields }, 'Reset'),
+          h('button', { type: 'button', onClick: resetForm }, 'Reset'),
         ],
       },
     })
@@ -93,9 +96,9 @@ describe('form experience presentation', () => {
     expect(await api.submit()).toBe(false)
     expect(focus).not.toHaveBeenCalled()
     expect(wrapper.get('[data-config-form-actions]').attributes('data-sticky')).toBe('true')
-    api.setValue('name', 'Edited')
+    api.form.setValue('name', 'Edited')
     await wrapper.get('[data-config-form-actions] button:last-child').trigger('click')
-    expect(api.getValue('name')).toBe('')
+    expect(api.form.getValue('name')).toBe('')
     wrapper.unmount()
   })
 })

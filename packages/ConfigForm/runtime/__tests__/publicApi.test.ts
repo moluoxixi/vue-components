@@ -17,8 +17,9 @@ describe('public api', () => {
     expect(ConfigFormRenderer).toBeDefined()
     expect(createConfigFormRendererExpose).toBeTypeOf('function')
     expect(withConfigFormInstall).toBeTypeOf('function')
-    expectTypeOf<RendererProps['fields']>().not.toBeNever()
-    expectTypeOf<RendererProps['defaultValues']>().toEqualTypeOf<Partial<{ name: string }> | undefined>()
+    expectTypeOf<RendererProps>().not.toHaveProperty('fields')
+    expectTypeOf<RendererProps['form']['fields']>().not.toBeNever()
+    expectTypeOf<RendererProps['form']>().toEqualTypeOf<PublicApi.UseFormReturn<{ name: string }>>()
     expectTypeOf<RendererExpose['scrollToField']>().toBeFunction()
   })
 

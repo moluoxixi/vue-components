@@ -41,7 +41,7 @@ describe('renderer data lifecycle', () => {
     }) })
 
     expect(request.mock.calls.map(([input]) => input.query)).toEqual([{ q: 'a' }, { q: 'b' }])
-    api.setValue('country', 'c')
+    api.form.setValue('country', 'c')
     expect(request.mock.calls[0]![1].aborted).toBe(true)
     expect(request.mock.calls[1]![1].aborted).toBe(false)
     requests[1]!.resolve(response(['B']))
@@ -79,7 +79,7 @@ describe('renderer data lifecycle', () => {
       runtime: { variables: [], dataSources: [source()] },
       optionBindings: [binding('choice', params)],
     }) })
-    const optionKey = `option:${api.getInstanceKey(address)}`
+    const optionKey = `option:${api.form.getInstanceKey(address)}`
     const cancellation = new AbortController()
     const loading = api.loadDataSource('choices', { params, signal: cancellation.signal })
     cancellation.abort('cancelled')
@@ -130,7 +130,8 @@ describe('renderer data lifecycle', () => {
     const ids = Array.from({ length: 101 }, (_, index) => `field${index}`)
     const bounded = await fixture({
       values: Object.fromEntries(ids.map(id => [id, null])),
-      props: { fields: ids.map(id => ({ id, field: id, component: Control })), dataSourceHost: { request: async () => response([]) } },
+      fields: ids.map(id => ({ id, field: id, component: Control })),
+      props: { dataSourceHost: { request: async () => response([]) } },
       plan: plan({
         runtime: { variables: [], dataSources: [source()] },
         valueSchema: { valueScopes: [], scopedFields: ids.map(id => ({ nodeId: id, field: id })) },
@@ -152,8 +153,8 @@ describe('renderer data lifecycle', () => {
       optionBindings: [binding()],
     }) })
 
-    api.setValue('result', 9)
-    await expect(api.resetFields()).resolves.toBe(true)
+    api.form.setValue('result', 9)
+    await expect(api.form.resetForm()).resolves.toBe(true)
     await flushPromises()
     expect(request.mock.calls[0]![1].aborted).toBe(true)
     expect(api.getVariables().v).toBe(0)

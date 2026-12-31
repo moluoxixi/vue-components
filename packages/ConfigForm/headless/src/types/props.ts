@@ -1,10 +1,12 @@
 import type { ConfigFormReaction, ConfigFormValidateTrigger } from '@moluoxixi/config-form-core'
-import type { Component, VNodeChild } from 'vue'
+import type { Component, DeepReadonly, UnwrapNestedRefs, VNodeChild } from 'vue'
 import type { ZodTypeAny } from 'zod'
+import type { FormNotifications } from './emits'
 import type { ConfigFormFieldMeta, ConfigFormMeta } from './meta'
 import type { ConfigFormFieldAddress, ConfigFormNodeValueScope } from './scope'
 
 export type ConfigFormValues = Record<string, any>
+export type FormValueView<T extends ConfigFormValues> = DeepReadonly<UnwrapNestedRefs<T>>
 export type ConfigFormFieldKey<TValues extends ConfigFormValues = ConfigFormValues> = Extract<keyof TValues, string>
 export type ConfigFormCondition<TValues extends ConfigFormValues = ConfigFormValues> = boolean | ((values: TValues) => boolean)
 export type ConfigFormColumnSpan = number
@@ -63,7 +65,7 @@ export interface ConfigFormComponentSlotContext<
   /** 当前容器节点配置，供 render slot 读取容器元信息。 */
   node: ConfigFormComponentNode<TValues, TComponent, TFieldAttrs, TCellAttrs>
   /** 当前表单值快照。 */
-  model: TValues
+  model: FormValueView<TValues>
   /** 当前表单的 dirty/touched 状态。 */
   meta: ConfigFormMeta
   /** 真实 Vue 组件传出的原始 slot 作用域参数。 */
@@ -79,7 +81,7 @@ export interface ConfigFormFieldSlotContext<
   /** 当前字段配置，供 slot 读取字段元信息。 */
   field: ConfigFormField<TValues, TComponent, TFieldAttrs, TCellAttrs>
   /** 当前表单值快照。 */
-  model: TValues
+  model: FormValueView<TValues>
   /** 当前字段的 dirty/touched 状态。 */
   meta: ConfigFormFieldMeta
   /** 当前字段值。 */
@@ -100,7 +102,7 @@ export interface ConfigFormReadonlyRenderContext<
   /** 当前字段配置；异构 slot 树只承诺共享的组件边界。 */
   field: ConfigFormField<TValues, Component | string, TFieldAttrs, TCellAttrs>
   /** 当前表单值快照。 */
-  model: TValues
+  model: FormValueView<TValues>
   /** 当前字段值。 */
   value: TValue
   /** 编辑组件原本会收到的静态 props，不包含值和事件监听。 */
@@ -281,13 +283,7 @@ export interface ConfigFormProps<
   TCellAttrs = ConfigFormAttrs,
   TFieldAttrs = ConfigFormAttrs,
   TComponent = Component | string,
-> {
-  /** 表单节点配置；字段节点绑定表单值，容器节点只渲染组件和 slots。 */
-  fields: ConfigFormNode<TValues, TComponent, TFieldAttrs, TCellAttrs>[]
-  /** reset 使用的显式初始值；未提供时捕获首次 model。 */
-  defaultValues?: Partial<TValues>
-  /** 表单级展示态；命中后所有字段进入 readonly。 */
-  readonly?: ConfigFormCondition<TValues>
+> extends FormNotifications<TValues> {
   /** 字段未声明 readonlyRender 时使用的表单级展示渲染函数。 */
   readonlyRender?: ConfigFormReadonlyRender<TValues, TComponent, TFieldAttrs, TCellAttrs>
   /** 透传给 renderer 原生 form 壳的 attributes。 */

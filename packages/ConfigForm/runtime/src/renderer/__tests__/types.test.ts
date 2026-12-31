@@ -39,9 +39,9 @@ describe('config form renderer attr types', () => {
     if (false) {
       const emit = null as unknown as ConfigFormRendererEmits<TestValues>
       const expose = null as unknown as ConfigFormRendererExpose<TestValues>
-      emit('metaChange', expose.getMeta())
-      expose.setTouched('name')
-      expose.setTouched(false)
+      emit('metaChange', expose.form.meta.value)
+      expose.form.setTouched('name')
+      expose.form.setTouched(false)
     }
   })
 })

@@ -1,5 +1,6 @@
 import type { ConfigFormRendererProps } from '@moluoxixi/config-form'
-import type { ElementConfigFormDefaultSlotContext, ElementConfigFormProps } from '../index'
+import type { ElementConfigFormDefaultSlotContext, ElementConfigFormNode, ElementConfigFormProps } from '../index'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { describe, expect, it } from 'vitest'
 
 interface UserForm {
@@ -23,12 +24,11 @@ const elementFields = [
     label: '姓名',
     span: 12,
   },
-] satisfies ElementConfigFormProps<UserForm>['fields']
+] satisfies ElementConfigFormNode<UserForm>[]
 
 const elementProps = {
-  model: { read: () => ({ name: '', status: '' }), write: (_values: UserForm) => {} },
+  form: useForm<UserForm>({ initialValues: { name: '', status: '' }, fields: elementFields }),
   cellAttrs: { class: 'default-cell' },
-  fields: elementFields,
   formAttrs: { autocomplete: 'off' },
   inline: true,
   layoutAttrs: { class: 'profile-grid' },
@@ -57,10 +57,10 @@ const elementInvalidFields = [
     id: 'name',
     label: '姓名',
   },
-] satisfies ElementConfigFormProps<UserForm>['fields']
+] satisfies ElementConfigFormNode<UserForm>[]
 
 const elementInvalidProps = {
-  fields: elementFields,
+  form: elementProps.form,
   formAttrs: {
     // @ts-expect-error Native form attrs do not accept UI Form props.
     labelPosition: 'top',

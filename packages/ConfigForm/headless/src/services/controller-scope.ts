@@ -19,19 +19,12 @@ import {
 } from '@moluoxixi/config-form-core'
 import { cloneControllerValue } from './controller-values'
 
-export function resolveControllerValueSchema<TValues extends ConfigFormJsonObject>(
+export function resolveControllerValueSchema<TValues extends ConfigFormValues>(
   nodes: ControllerNode<TValues>[],
   explicit?: ConfigFormValueSchema,
-): ConfigFormValueSchema | undefined {
-  if (explicit) {
-    return {
-      scopedFields: explicit.scopedFields.map(definition => cloneControllerValue(definition)),
-      valueScopes: explicit.valueScopes.map(definition => cloneControllerValue(definition)),
-    }
-  }
-
-  const derived = deriveControllerValueSchema(nodes)
-  return derived.valueScopes.length > 0 ? derived : undefined
+) {
+  const schema = explicit ? cloneControllerValue(explicit) : deriveControllerValueSchema(nodes)
+  return { schema, scoped: !!explicit || schema.valueScopes.length > 0 }
 }
 
 export function createControllerScopeService(
@@ -126,11 +119,14 @@ export function createControllerScopeService(
   }
 }
 
-export function deriveControllerValueSchema<TValues extends ConfigFormJsonObject>(
+export function deriveControllerValueSchema<TValues extends ConfigFormValues>(
   nodes: ControllerNode<TValues>[],
+  compiled?: ConfigFormValueSchema,
 ): ConfigFormValueSchema {
-  const valueScopes: ConfigFormValueScopeDefinition[] = []
-  const scopedFields: ConfigFormScopedFieldDefinition[] = []
+  const valueScopes: ConfigFormValueScopeDefinition[] = [...compiled?.valueScopes ?? []]
+  const scopedFields: ConfigFormScopedFieldDefinition[] = [...compiled?.scopedFields ?? []]
+  const knownFields = compiled && new Set(scopedFields.map(field => field.nodeId))
+  const knownScopes = compiled && new Set(valueScopes.map(scope => scope.nodeId))
 
   const visit = (
     node: ControllerNode<TValues>,
@@ -141,7 +137,8 @@ export function deriveControllerValueSchema<TValues extends ConfigFormJsonObject
       throw new Error('ConfigForm node slots must not contain circular references.')
     const nextAncestors = new Set(ancestors).add(node)
 
-    if ('field' in node) {
+    let childOwner = ownerScopeId
+    if ('field' in node && !knownFields?.has(node.id)) {
       scopedFields.push({
         field: node.field,
         nodeId: node.id,
@@ -150,11 +147,11 @@ export function deriveControllerValueSchema<TValues extends ConfigFormJsonObject
           ? {}
           : { defaultValue: cloneControllerValue(node.defaultValue) as ConfigFormScopedFieldDefinition['defaultValue'] }),
       })
-      return
     }
-
-    let childOwner = ownerScopeId
-    if (node.valueScope) {
+    else if (knownScopes?.has(node.id)) {
+      childOwner = node.id
+    }
+    else if ('valueScope' in node && node.valueScope) {
       valueScopes.push({
         field: node.valueScope.field,
         kind: node.valueScope.kind,
@@ -257,11 +254,24 @@ export function createControllerModelObserver(service: ControllerScopeService, i
     }
   }
 
+  function assertUniqueRows(value: unknown[], scope: ConfigFormValueScopeDefinition) {
+    const rows = new Set<unknown>()
+    for (const row of value) {
+      const key = scope.itemKey && row !== null && typeof row === 'object'
+        ? (row as Record<string, unknown>)[scope.itemKey] ?? row
+        : row
+      if (rows.has(key))
+        throw new Error(`Array scope ${scope.nodeId} contains duplicate row identities.`)
+      rows.add(key)
+    }
+  }
+
   function observe(values: ConfigFormValues): void {
     const next = new Map<string, ObservedModelArray>()
     visit(values, undefined, [], [], (value, scope, valuePath, parentScope) => {
+      assertUniqueRows(value, scope)
       const rows = service.store.listRows(scope.nodeId, parentScope)
-      next.set(JSON.stringify(valuePath), {
+      next.set(getConfigFormValueScopeInstanceKey(scope.nodeId, parentScope), {
         scopeId: scope.nodeId,
         parentScope,
         valuePath,
@@ -274,24 +284,18 @@ export function createControllerModelObserver(service: ControllerScopeService, i
     observed = next
   }
 
-  function prepare(values: ConfigFormValues) {
-    const byReference = new Map<unknown[], ObservedModelArray[]>()
-    observed.forEach((array) => {
-      byReference.set(array.value, [...(byReference.get(array.value) ?? []), array])
-    })
+  function prepare(values: ConfigFormValues, hostWrite = false) {
     const retainedArrays: ConfigFormValueScopeRetainedArray[] = []
     let changed = false
     let count = 0
-    visit(values, undefined, [], [], (value, scope, valuePath) => {
+    visit(values, undefined, [], [], (value, scope, valuePath, parentScope) => {
       count += 1
-      const atPath = observed.get(JSON.stringify(valuePath))
-      const atPathMatches = atPath?.value === value
-      const observedByReference = byReference.get(value)?.find(array => array.scopeId === scope.nodeId)
-      const previous = atPathMatches
-        ? atPath
-        : observedByReference ?? (reconcilesByPath ? atPath : undefined)
-      if (atPath?.value !== value || atPath.rows.length !== value.length
-        || atPath.rows.some((row, index) => row !== value[index])) {
+      // Paths contain positions. A nested array belongs to the stable parent row.
+      const prior = observed.get(getConfigFormValueScopeInstanceKey(scope.nodeId, parentScope))
+      const sameArray = prior?.value === value
+      const previous = sameArray || reconcilesByPath || hostWrite ? prior : undefined
+      if (!sameArray || prior.rows.length !== value.length
+        || prior.rows.some((row, index) => row !== value[index])) {
         changed = true
       }
 
@@ -312,7 +316,7 @@ export function createControllerModelObserver(service: ControllerScopeService, i
       }
       // An unkeyed array that only matched by path has neither a row reference nor a
       // business key to compare, so its row identities follow the row positions.
-      const positionalIds = previous && !scope.itemKey && !atPathMatches && !observedByReference
+      const positionalIds = previous && !scope.itemKey && !sameArray
         ? previous.rowIds
         : undefined
       const rowIds = value.map((row, index) => {
@@ -326,6 +330,7 @@ export function createControllerModelObserver(service: ControllerScopeService, i
         }
         return positionalIds?.[index] ?? null
       })
+      assertUniqueRows(value, scope)
       // Core rejects an empty retained identity list, and an array with no rows has
       // nothing to retain, so such an array is simply not reported as retained.
       if (previous && rowIds.length > 0) {
@@ -344,6 +349,35 @@ export function createControllerModelObserver(service: ControllerScopeService, i
     return { changed: changed || count !== observed.size, retainedArrays }
   }
 
+  function retired(next: ControllerScopeService | undefined): ConfigFormScopePath[] {
+    const retained = next?.listRowIds()
+    const removed: ConfigFormScopePath[] = []
+    for (const { scopeId, parentScope, rowIds } of observed.values()) {
+      const ids = new Set(retained?.get(getConfigFormValueScopeInstanceKey(scopeId, parentScope)))
+      for (const rowId of rowIds) {
+        if (!ids.has(rowId))
+          removed.push([...parentScope, { scopeId, rowId }])
+      }
+    }
+    return removed
+  }
+
+  function rowIds() {
+    const ids = new Map<string, string[]>()
+    for (const [key, { rowIds }] of observed)
+      ids.set(key, [...rowIds])
+    return ids
+  }
+
+  function rowLocation(scope: ConfigFormScopePath) {
+    const row = scope.at(-1)!
+    const array = observed.get(getConfigFormValueScopeInstanceKey(row.scopeId, scope.slice(0, -1)))
+    const index = array?.rowIds.indexOf(row.rowId) ?? -1
+    if (!array || index < 0)
+      throw new Error(`The host did not retain row "${row.rowId}".`)
+    return { index, path: [...array.valuePath, index] }
+  }
+
   observe(initial)
-  return { observe, prepare }
+  return { observe, prepare, retired, rowIds, rowLocation }
 }

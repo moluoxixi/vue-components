@@ -36,6 +36,15 @@ async function fixture(provider: WorkbenchAdapterId = 'element-plus') {
   const name = Object.values(home.graph.nodesById).find(node => node.kind === 'field' && node.component.endsWith('.input'))
   if (name?.kind !== 'field')
     throw new Error('Fixture needs a name field.')
+  const active = Object.values(home.graph.nodesById).find(node => node.kind === 'field' && node.component.endsWith('.switch'))
+  if (active?.kind !== 'field')
+    throw new Error('Fixture needs an active switch.')
+  home.interactions.push({
+    kind: 'stateProjection',
+    id: 'name-visibility',
+    target: { kind: 'state', nodeId: name.id, key: 'visible' },
+    value: { version: 1, ast: { kind: 'reference', scope: 'values', path: [active.field] } },
+  })
   name.required = true
   name.validation = {
     version: 2,
@@ -54,7 +63,7 @@ async function fixture(provider: WorkbenchAdapterId = 'element-plus') {
   const buttonId = 'open-details'
   home.graph.nodesById[buttonId] = { id: buttonId, kind: 'element', component: provider === 'element-plus' ? 'element.button' : 'antd.button', props: { text: 'Open details' } }
   home.graph.root.push({ nodeId: buttonId, placement: {} })
-  home.interactions.push({ kind: 'primaryUiAction', id: 'open-details', nodeId: buttonId, trigger: 'activate', action: { kind: 'open', targetSurfaceId: 'details', parameters: [] } })
+  home.interactions.push({ kind: 'primaryUiAction', id: 'open-details', nodeId: buttonId, trigger: 'activate', validate: { scope: 'fields', fieldIds: [name.id] }, action: { kind: 'open', targetSurfaceId: 'details', parameters: [] } })
   const details: ProjectDialogSurface = {
     id: 'details',
     kind: 'dialog',
@@ -62,7 +71,22 @@ async function fixture(provider: WorkbenchAdapterId = 'element-plus') {
     parameters: [],
     outputs: [],
     graph: structuredClone(home.graph),
-    interactions: [{ kind: 'primaryUiAction', id: 'open-drawer', nodeId: buttonId, trigger: 'activate', action: { kind: 'open', targetSurfaceId: 'drawer', parameters: [] } }],
+    interactions: [
+      {
+        kind: 'stateProjection',
+        id: 'lock-name',
+        target: { kind: 'state', nodeId: name.id, key: 'disabled' },
+        value: { version: 1, ast: { kind: 'unary', operator: '!', operand: { kind: 'reference', scope: 'values', path: [active.field] } } },
+      },
+      {
+        kind: 'primaryUiAction',
+        id: 'open-drawer',
+        nodeId: buttonId,
+        trigger: 'activate',
+        validate: { scope: 'surface' },
+        action: { kind: 'open', targetSurfaceId: 'drawer', parameters: [] },
+      },
+    ],
     presentation: { kind: 'dialog', title: 'Details', width: { desktop: { value: 560, unit: 'px' } }, mask: true, close: { escape: true, mask: true, button: true } },
   }
   const drawer: ProjectDrawerSurface = {
@@ -75,6 +99,7 @@ async function fixture(provider: WorkbenchAdapterId = 'element-plus') {
     graph: structuredClone(home.graph),
     presentation: { kind: 'drawer', title: 'Drawer', placement: 'right', size: { desktop: { value: 480, unit: 'px' } }, mask: true, close: { escape: true, mask: true, button: true } },
   }
+  drawer.graph.form.readonly = true
   document.surfacesById.details = details
   document.surfacesById.drawer = drawer
   document.surfacesById.settings = { ...duplicateProjectSurface(home, 'settings', 'Settings', '/settings'), interactions: [] }
@@ -203,13 +228,27 @@ describe('structured export consumer', () => {
     await verifyArchive(generated.data, source.document)
   })
 
-  it('typechecks and builds ConfigForm bindings with the same src layout and aliases', async () => {
-    const input = await fixture()
+  it.each<WorkbenchAdapterId>(['element-plus', 'antd-vue'])('typechecks and builds ConfigForm bindings with the same src layout and aliases for %s', async (provider) => {
+    const input = await fixture(provider)
     const source = createProjectSourceInput({ ...input, registry: input.adapter.registrySnapshot, componentResolver: input.adapter.sourceComponentResolver })
     const generated = await generateConfigFormBindings({ ...source.source, bindingResolver: input.adapter.sourceBindingResolver })
     if (!generated.success)
       throw new Error(JSON.stringify(generated.diagnostics))
+    const entry = sourceText(generated.data.files, 'src/bindings.ts')
+    expect(entry).toContain(provider === 'element-plus' ? 'element-plus/dist/index.css' : 'ant-design-vue/dist/reset.css')
     expect(sourceText(generated.data.files, 'src/surfaces/home/config.ts')).toContain('@moluoxixi')
+    const surface = sourceText(generated.data.files, 'src/surfaces/home/Surface.vue')
+    expect(surface).toContain('useForm({ values, fields')
+    expect(surface).toContain(':form="form"')
+    expect(surface).not.toMatch(/:(?:fields|reaction-projection|model)=/u)
+    expect(sourceText(generated.data.files, 'src/surfaces/home/config.ts')).toContain('"scope":"fields","surfaceId":"home"')
+    expect(sourceText(generated.data.files, 'src/surfaces/details/config.ts')).toContain('"scope":"surface","surfaceId":"details"')
+    expect(sourceText(generated.data.files, 'src/surfaces/details/Surface.vue')).toContain('form.validate()')
+    const { dependencies } = JSON.parse(sourceText(generated.data.files, 'package.json'))
+    for (const directory of ['headless', 'runtime', provider === 'element-plus' ? 'element' : 'antd']) {
+      const manifest = JSON.parse(await readFile(join(workbenchRoot, '..', directory, 'package.json'), 'utf8'))
+      expect(dependencies[manifest.name]).toBe(`^${manifest.version}`)
+    }
     await verifyArchive(generated.data, source.document)
   })
 

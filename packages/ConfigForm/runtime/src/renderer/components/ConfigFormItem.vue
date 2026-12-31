@@ -12,6 +12,7 @@ const props = withDefaults(
     required?: boolean
     errors?: readonly string[]
     controlId?: string
+    disabledReason?: string
     errorId?: string
     helpId?: string
     description?: string
@@ -45,7 +46,7 @@ const props = withDefaults(
     >
       {{ props.label }}
     </label>
-    <div :class="props.controlClass" data-config-form-control :style="props.controlStyle">
+    <div :class="props.controlClass" data-config-form-control :style="props.controlStyle" :title="props.disabledReason">
       <slot />
     </div>
     <div

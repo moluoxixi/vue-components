@@ -1,17 +1,18 @@
-import type { ConfigFormController, ConfigFormControllerOptions, ConfigFormLifecycleKind } from '../index'
+import type { ConfigFormLifecycleKind, FormConfiguration, UseFormReturn } from '../index'
 import { describe, expect, it, vi } from 'vitest'
-import { createConfigFormController } from '../index'
+import { shallowRef } from 'vue'
+import { useForm } from '../index'
 
 interface Values { name: string }
 type Boundary = 'reset' | 'clear' | 'clear instance' | 'schema' | 'dispose'
 
-function fixture(options: Partial<ConfigFormControllerOptions<Values>> = {}) {
-  let values: Values = { name: 'unchanged' }
+function fixture(options: Partial<FormConfiguration<Values>> = {}) {
+  const values = shallowRef<Values>({ name: 'unchanged' })
   const onSubmit = vi.fn()
   const onError = vi.fn()
   const onDiagnostic = vi.fn()
-  const controller = createConfigFormController<Values>({
-    model: { read: () => values, write: next => values = next },
+  const controller = useForm<Values>({
+    values,
     fields: () => [{ id: 'name', field: 'name', component: 'input', required: true }],
     onSubmit,
     onError,
@@ -21,9 +22,9 @@ function fixture(options: Partial<ConfigFormControllerOptions<Values>> = {}) {
   return { controller, onSubmit, onError, onDiagnostic }
 }
 
-function cancel(controller: ConfigFormController<Values>, boundary: Boundary): void {
+function cancel(controller: UseFormReturn<Values>, boundary: Boundary): void {
   if (boundary === 'reset')
-    void controller.resetFields()
+    void controller.resetForm()
   if (boundary === 'clear')
     controller.clearValidate()
   if (boundary === 'clear instance')
@@ -51,13 +52,13 @@ describe('headless submit operation isolation', () => {
         }
       },
     })
-    await expect(controller.submit()).resolves.toBe(false)
+    await expect(controller.handleSubmit()()).resolves.toBe(false)
     expect(controller.getValues()).toEqual({ name: 'unchanged' })
     expect(onSubmit).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
-    expect(controller.getValidating()).toBe(false)
+    expect(controller.isValidating.value).toBe(false)
     if (boundary !== 'dispose') {
-      await expect(controller.submit()).resolves.toBe(true)
+      await expect(controller.handleSubmit()()).resolves.toBe(true)
       expect(onSubmit).toHaveBeenCalledOnce()
     }
   })
@@ -72,7 +73,7 @@ describe('headless submit operation isolation', () => {
         }
       },
     })
-    await expect(controller.submit()).resolves.toBe(false)
+    await expect(controller.handleSubmit()()).resolves.toBe(false)
     expect(onSubmit).not.toHaveBeenCalled()
     expect(controller.getValues()).toEqual({ name: 'unchanged' })
   })
@@ -85,13 +86,13 @@ describe('headless submit operation isolation', () => {
         onLifecycle: (current) => {
           if (current === kind && once) {
             once = false
-            void controller.resetFields()
+            void controller.resetForm()
           }
         },
       })
-      await expect(controller.submit()).resolves.toBe(false)
+      await expect(controller.handleSubmit()()).resolves.toBe(false)
       expect(onSubmit).not.toHaveBeenCalled()
-      await expect(controller.submit()).resolves.toBe(true)
+      await expect(controller.handleSubmit()()).resolves.toBe(true)
       expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ name: 'unchanged' })
     },
   )
@@ -120,17 +121,17 @@ describe('headless submit operation isolation', () => {
         return new Promise<void>(() => {})
       },
     })
-    const pending = controller.submit()
+    const pending = controller.handleSubmit()()
     await entered
     expect(signal.aborted).toBe(false)
-    await expect(controller.submit()).resolves.toBe(false)
+    await expect(controller.handleSubmit()()).resolves.toBe(false)
     cancel(controller, boundary)
     expect(signal.aborted).toBe(true)
     await expect(pending).resolves.toBe(false)
     expect(onSubmit).not.toHaveBeenCalled()
     expect(onDiagnostic).not.toHaveBeenCalled()
     if (boundary !== 'dispose') {
-      await expect(controller.submit()).resolves.toBe(true)
+      await expect(controller.handleSubmit()()).resolves.toBe(true)
       expect(onSubmit).toHaveBeenCalledOnce()
     }
   })
@@ -148,14 +149,14 @@ describe('headless submit operation isolation', () => {
         return new Promise<string>(() => {})
       },
     }] })
-    const pending = controller.submit()
-    expect(controller.getValidating()).toBe(true)
+    const pending = controller.handleSubmit()()
+    expect(controller.isValidating.value).toBe(true)
     cancel(controller, boundary)
     await expect(pending).resolves.toBe(false)
-    expect(controller.getValidating()).toBe(false)
+    expect(controller.isValidating.value).toBe(false)
     expect(onSubmit).not.toHaveBeenCalled()
     if (boundary !== 'dispose') {
-      await expect(controller.submit()).resolves.toBe(true)
+      await expect(controller.handleSubmit()()).resolves.toBe(true)
       expect(onSubmit).toHaveBeenCalledOnce()
     }
   })
@@ -166,11 +167,11 @@ describe('headless submit operation isolation', () => {
       onMetaChange: (meta) => {
         if (meta.touched && resetOnTouched) {
           resetOnTouched = false
-          void controller.resetFields()
+          void controller.resetForm()
         }
       },
     })
-    await expect(controller.submit()).resolves.toBe(false)
+    await expect(controller.handleSubmit()()).resolves.toBe(false)
     expect(onSubmit).not.toHaveBeenCalled()
     let transformOnce = true
     const transformed = fixture({ fields: () => [{
@@ -180,12 +181,12 @@ describe('headless submit operation isolation', () => {
       transform: (value) => {
         if (transformOnce) {
           transformOnce = false
-          void transformed.controller.resetFields()
+          void transformed.controller.resetForm()
         }
         return value
       },
     }] })
-    await expect(transformed.controller.submit()).resolves.toBe(false)
+    await expect(transformed.controller.handleSubmit()()).resolves.toBe(false)
     expect(transformed.onSubmit).not.toHaveBeenCalled()
   })
 })

@@ -27,8 +27,8 @@ flowchart TD
 | 层 / 包                      | 责任                                                               |
 | ---------------------------- | ------------------------------------------------------------------ |
 | Core                         | JSON、值引用、reaction、Data Source 和布局等纯协议与服务           |
-| Headless                     | Vue 字段模型、状态、校验、提交与 controller，不渲染 DOM            |
-| Runtime                      | 组件解析、值绑定、布局、readonly 和宿主 Data 生命周期              |
+| Headless                     | `useForm` 持有字段、值作用域、联动、校验与提交状态                 |
+| Runtime                      | 组件解析、控件事件绑定、布局、只读展示和数据源视图订阅             |
 | Runtime UI adapters          | Element Plus / Ant Design Vue 真实组件与绑定预设                   |
 | Model                        | 项目、资产、引用、版本校验、事务、历史、Repository 和 transfer     |
 | Compiler                     | 编译、能力诊断、Canonical IR 和增量缓存                            |
@@ -48,6 +48,17 @@ Source 不依赖 Designer、Workbench、具体 UI 组件或 Repository。宿主�
 provider component resolver、ConfigForm binding resolver 和 Resource reader；原生 Vue
 生成不接收 binding resolver。Studio SDK 的生产入口不导入 SFC、CSS、Monaco 或 DOM。
 
+## 生产表单的所有权
+
+`@moluoxixi/config-form-headless` 定义 `useForm`，`@moluoxixi/config-form` 再导出同一函数。
+创建表单时传入 `fields`、`valueSchema`、`readonly` 和 `reactionProjection`。用
+`initialValues` 初始化内部值，或用 `values` 接入宿主的可写 ref。手写控件通过
+`form.defineField` 或 `form.bindField` 使用同一实例的值、校验、行身份和提交过程。
+
+`<ConfigForm :form="form" />` 与两种 UI 适配器直接读取实例。视图切换或卸载时释放订阅和控件绑定，
+表单保留字段、值和服务端错误。创建表单的 Vue 作用域结束时销毁实例，在作用域外创建时由宿主调用
+`form.dispose()`。行重排按 `nodeId` 和包含稳定 `rowId` 的 `scope` 定位字段。
+
 ## 视觉属性的本轮方案
 
 通用视觉面板沿用节点 `props.style` 和现有属性命令，覆盖尺寸、间距、外观和排版。
@@ -62,7 +73,7 @@ Compiler、Vue backend、Runtime 和两种源码模式必须保留相同的视�
 
 ## Inspector 的表单复用
 
-每个 Inspector 只有一个 `DesignerPropertyForm` 模型和 renderer 实例。节点的普通属性、
+每个 Inspector 的 `DesignerPropertyForm` 创建一个 `useForm` 实例并交给渲染器。节点的普通属性、
 通用视觉属性与校验字段，或表单级属性与响应式布局字段，都由 setter 和权威值投影成
 Headless `defineField` 条目。尺寸、颜色等专用 setter 保留各自的交互，共用字段绑定与
 本地编辑状态。
@@ -85,7 +96,7 @@ Vue 组件，不把这些界面或命令伪装成字段。
 
 断点启用是创建或删除覆盖配置的命令，直接使用开关控件；覆盖对象不映射为 boolean
 字段。列数、跨度和标签宽度等可编辑值仍使用统一属性表单。画布与体验预览的 ConfigForm 渲染
-实际 UI，校验实验室的 Headless controller 执行实际规则，这些使用场景保留。
+实际 UI。校验实验室用独立的 `useForm` 实例执行样例校验，完成后立即销毁。
 
 ## 保存与并发
 
@@ -105,7 +116,8 @@ AI 与可视化编辑共用事务、revision、CAS 和幂等提交规则。文�
 - 原生工程不依赖 ConfigForm、`@moluoxixi/*`、`@config-form/*`，不复制解释器或
   Prototype Runtime。Required 与 RuleSet 生成可读的工程内代码。
   CSS 产物不依赖 Zod；Tailwind v4 的部分校验使用 Zod，以生成器实际产物为准。
-- ConfigForm 绑定产物使用公开包，是另一种明确产物。两种模式独立生成和失败。
+- ConfigForm 绑定产物通过公开的 `useForm` 创建每个页面或浮层的表单。带校验的交互先在当前实例
+  执行字段或整表校验，成功后再调用宿主动作。两种输出独立生成。
 - 生成器不产生业务函数桩、HTTP 占位、字符串 action ref 或待绑定事件元数据。
 
 生产 Runtime 的 `props.onX` 宿主函数只存在于内存配置，不进入设计文档、IR、

@@ -6,8 +6,8 @@ import type {
 import type { VueWrapper } from '@vue/test-utils'
 import type { Component } from 'vue'
 import type { ConfigFormSurfaceRuntimePlan } from '../../runtime'
-import type { ConfigFormRendererComponentProps, ConfigFormRendererExpose } from '../types'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import type { ConfigFormRendererComponentProps, ConfigFormRendererExpose, ConfigFormRendererNode } from '../types'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach } from 'vitest'
 import { defineComponent, h, shallowRef } from 'vue'
@@ -50,14 +50,17 @@ afterEach(() => {
 export async function fixture(settings: {
   plan?: ConfigFormSurfaceRuntimePlan
   values?: Record<string, unknown>
+  fields?: ConfigFormRendererNode[]
+  readonly?: boolean
   props?: Partial<ConfigFormRendererComponentProps>
   configForm?: boolean
 } = {}) {
   const values = shallowRef(settings.values ?? { country: 'a', second: 'b', choice: null, result: 0 })
+  const currentPlan = settings.plan ?? plan()
+  const fields = settings.fields ?? ['country', 'second', 'choice', 'result'].map(id => ({ id, field: id, component: Control }))
   const wrapper = mount((settings.configForm ? ConfigForm : ConfigFormRenderer) as Component, { props: {
-    fields: ['country', 'second', 'choice', 'result'].map(id => ({ id, field: id, component: Control })),
-    model: createConfigFormModel(values),
-    plan: settings.plan ?? plan(),
+    form: useForm({ values, fields, valueSchema: currentPlan.valueSchema, readonly: () => settings.readonly }),
+    plan: { runtime: currentPlan.runtime, optionBindings: currentPlan.optionBindings },
     ...settings.props,
   } })
   wrappers.push(wrapper)

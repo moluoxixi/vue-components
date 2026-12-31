@@ -4,17 +4,16 @@ import type {
   ConfigFormValueReferenceScope,
 } from '@moluoxixi/config-form-core'
 import type {
-  ConfigFormController,
   ConfigFormFieldInstance,
+  UseFormReturn,
 } from '@moluoxixi/config-form-headless'
 import type { ConfigFormSurfaceRuntimePlan } from '../../runtime'
 import { selectConfigFormScopePath } from '@moluoxixi/config-form-core'
 
-type ScopeController = Pick<ConfigFormController, 'listFieldInstances'>
+type ScopeController = Pick<UseFormReturn, 'listFieldInstances' | 'valueSchema'>
 
 /** Resolve stable field IDs for Data/value-reference consumers without an event payload. */
 export function createRendererValueContext(
-  plan: ConfigFormSurfaceRuntimePlan | undefined,
   controller: ScopeController,
   values: Readonly<Record<string, unknown>>,
   scope: ConfigFormScopePath = [],
@@ -22,10 +21,8 @@ export function createRendererValueContext(
   variables: Readonly<Record<string, unknown>> = {},
   instances: readonly ConfigFormFieldInstance[] = controller.listFieldInstances(),
 ): ConfigFormValueContext {
-  if (!plan)
-    return { variables }
-
-  const declared = new Set(plan.valueSchema.scopedFields.map(field => field.nodeId))
+  const schema = controller.valueSchema.value
+  const declared = new Set(schema.scopedFields.map(field => field.nodeId))
   return {
     variables,
     resolveField: (nodeId, selector) => {
@@ -36,7 +33,7 @@ export function createRendererValueContext(
         scope,
         selector,
         {
-          schema: plan.valueSchema,
+          schema,
           sourceNodeId,
         },
       )
@@ -97,7 +94,7 @@ export function selectRendererFieldInstance(
 }
 
 export function isRendererScopeActive(
-  controller: Pick<ConfigFormController, 'listRows'>,
+  controller: Pick<UseFormReturn, 'listRows'>,
   scope: ConfigFormScopePath,
 ): boolean {
   const parent: Array<{ scopeId: string, rowId: string }> = []

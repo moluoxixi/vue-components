@@ -48,7 +48,7 @@ Workbench 是 ConfigForm Studio 的设计应用与集成验证入口。首页“
 - 默认导出直接使用 Vue、Vue Router 与目标 UI 组件的原始工程源码，Required 与
   RuleSet v2 是工程内可读校验代码；它不依赖 ConfigForm、`@moluoxixi/*`、
   `@config-form/*` 或内部 Runtime。第二种导出只组合公开 ConfigForm adapter、
-  Headless model 与绑定配置。Tailwind v4 原生工程的部分校验使用 Zod。绑定产物是集成代码包，
+  Headless 表单实例与绑定配置。Tailwind v4 原生工程的部分校验使用 Zod。绑定产物是集成代码包，
   不是独立应用；默认打开当前页面配置，使用方法随 `README.md` 导出。两者都不生成 `src/runtime/**`，也不复制 Compiler、
   Prototype Runtime、事件注册表或业务函数桩。
 - Raw 与 ConfigForm binding 使用同一 pinned compilation 独立生成、独立失败；弹窗按
@@ -78,18 +78,19 @@ Experience 模式由共享 Prototype Runtime 按 `instanceId` 管理 Surface 状
 
 ```ts
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { createRendererConfig } from './pages/home/form.config'
 
-const renderer = createRendererConfig(resolver, { dataSourceHost })
-const model = createConfigFormModel(values)
-
-const runtimeConfig = {
-  ...renderer,
-  fields: renderer.fields.map(field =>
+const { fields, readonly, ...view } = createRendererConfig(resolver, { dataSourceHost })
+const form = useForm({
+  values,
+  valueSchema: view.plan.valueSchema,
+  readonly: () => readonly,
+  fields: fields.map(field =>
     field.id === 'save' ? { ...field, props: { ...field.props, onClick: saveDraft } } : field,
   ),
-}
+})
+const runtimeConfig = { ...view, form }
 ```
 
 ## Studio 责任

@@ -66,12 +66,18 @@ const publicContractPackages = [
   {
     directory: 'headless',
     exports: [
+      'useForm',
       'createConfigFormComponentMaterialRegistry',
       'createConfigFormComponentRegistry',
       'defineConfigFormComponentMaterial',
     ],
     name: '@moluoxixi/config-form-headless',
     types: [
+      'UseFormOptions',
+      'UseFormReturn',
+      'FormFieldBinding',
+      'FormFieldOptions',
+      'FormSubmitValues',
       'ConfigFormComponentMaterial',
       'ConfigFormComponentMaterialMap',
       'ConfigFormComponentMaterialRegistry',
@@ -174,6 +180,26 @@ const adapters = [
     exports: ['ELEMENT_PLUS_READONLY_ADAPTERS', 'createElementPlusPlugin'],
     name: '@moluoxixi/config-form-plugin-element-plus',
     types: ['ElementPlusPluginOptions'],
+  },
+  {
+    directory: 'plugin-reka-ui',
+    exports: [
+      'REKA_UI_FIELD_BINDINGS',
+      'REKA_UI_READONLY_ADAPTERS',
+      'RekaCheckbox',
+      'RekaCombobox',
+      'RekaNumberField',
+      'RekaPinInput',
+      'RekaRadioGroup',
+      'RekaSelect',
+      'RekaSlider',
+      'RekaSwitch',
+      'RekaTagsInput',
+      'createRekaUiPlugin',
+    ],
+    external: 'reka-ui',
+    name: '@moluoxixi/config-form-plugin-reka-ui',
+    types: ['RekaUiFieldBinding', 'RekaUiOption', 'RekaUiPluginOptions'],
   },
 ]
 
@@ -401,6 +427,7 @@ function verifyRuntimePackage() {
       'resolveConfigFormFieldLayout',
       'resolveConfigFormLayout',
       'resolveConfigFormNodeSpan',
+      'useForm',
       'withConfigFormInstall',
     ].sort()
     const actual = Object.keys(loaded).sort()
@@ -427,6 +454,7 @@ function verifyRuntimePackage() {
         resolveConfigFormFieldLayout,
         resolveConfigFormLayout,
         resolveConfigFormNodeSpan,
+        useForm,
         withConfigFormInstall,
       } from '@moluoxixi/config-form'
       import type {
@@ -443,9 +471,33 @@ function verifyRuntimePackage() {
         ConfigFormRendererProps,
         ConfigFormRuntimeEditorBridge,
         ConfigFormResponsiveLayout,
+        FormFieldBinding,
+        FormFieldOptions,
+        FormSubmitValues,
         InstallableConfigFormComponent,
+        UseFormOptions,
+        UseFormReturn,
       } from '@moluoxixi/config-form'
 
+      import { computed, shallowRef } from 'vue'
+
+      type Values = { email: string }
+      const options: UseFormOptions<Values> = { initialValues: { email: '' } }
+      const form: UseFormReturn<Values> = useForm(options)
+      const field: FormFieldOptions<Values, string> = { required: true }
+      const binding: FormFieldBinding<string> = form.defineField('email', field)
+      form.handleSubmit((values: FormSubmitValues<Values>) => void values)
+      const renderer: ConfigFormRendererProps<Values> = { form }
+      // @ts-expect-error only the owner accepts business fields
+      const invalidView: ConfigFormRendererProps<Values> = { form, fields: [] }
+      // @ts-expect-error a readonly computed cannot accept form writes
+      useForm({ values: computed(() => ({ email: '' })) })
+      void invalidView
+      const hostForm = useForm({ values: shallowRef<Values>({ email: '' }) })
+      const [email] = hostForm.defineField('email')
+      email.value = 'new@example.org'
+      hostForm.resetForm()
+      void [binding, renderer, hostForm]
       const responsive: ConfigFormResponsiveLayout = { tablet: { columns: 12 } }
       const registration: ConfigFormComponentRegistration = { component: ConfigFormRenderer }
       const components: ConfigFormComponentRegistry = { renderer: registration }
@@ -552,6 +604,10 @@ for (const adapter of adapters) {
     fail(`${adapter.name} inlines @vue/shared`)
   if (!/\bfrom\s+['"]vue['"]/.test(bundle))
     fail(`${adapter.name} does not preserve Vue as an external import`)
+  if (adapter.external && (!manifest.peerDependencies?.[adapter.external]
+    || ![...bundle.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].some(match => match[1] === adapter.external))) {
+    fail(`${adapter.name} must keep ${adapter.external} as an external peer`)
+  }
 
   const importCheck = `
     const loaded = await import(${JSON.stringify(adapter.name)})

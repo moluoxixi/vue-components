@@ -2,7 +2,7 @@
 import type { SurfaceFieldNode } from '@moluoxixi/config-form-model'
 import { useDesignerLocale } from '@designer/locale'
 import { FlaskConical } from '@lucide/vue'
-import { createConfigFormController } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { compileRules } from '@moluoxixi/zod3-to-rule'
 import { computed, ref, watch } from 'vue'
 
@@ -40,9 +40,9 @@ async function run(): Promise<void> {
     if (!context || typeof context !== 'object' || Array.isArray(context))
       throw new TypeError(locale.t('validation.labContextInvalid', 'Other field values must be a JSON object.'))
     const values: Record<string, unknown> = { ...context, [props.node.field]: value }
-    const controller = createConfigFormController({
-      model: { read: () => values, write: () => {} },
-      fields: () => [
+    const form = useForm({
+      initialValues: values,
+      fields: [
         {
           id: props.node.id,
           field: props.node.field,
@@ -54,10 +54,14 @@ async function run(): Promise<void> {
         },
       ],
     })
-    const success = await controller.validate()
-    if (request === sequence)
-      result.value = { success, messages: Object.values(controller.getErrors()).flat() }
-    controller.clearValidate()
+    try {
+      const success = await form.validate()
+      if (request === sequence)
+        result.value = { success, messages: Object.values(form.errors.value).flat() }
+    }
+    finally {
+      form.dispose()
+    }
   }
   catch (error) {
     if (request === sequence)
