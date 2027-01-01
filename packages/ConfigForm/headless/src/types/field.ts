@@ -1,3 +1,4 @@
+import type { Component } from 'vue'
 import type { ZodType, ZodTypeDef } from 'zod'
 import type {
   ConfigFormAttrs,
@@ -71,7 +72,7 @@ export type ConfigFormComponentNodeInput<
 
 export interface DefineConfigFormFieldFactory<TValues extends ConfigFormValues> {
   <
-    TComponent = unknown,
+    TComponent = Component | string,
     TFieldAttrs extends object = ConfigFormAttrs,
     TCellAttrs extends object = ConfigFormAttrs,
   >(
@@ -79,7 +80,7 @@ export interface DefineConfigFormFieldFactory<TValues extends ConfigFormValues> 
   ): ConfigFormFieldInput<TValues, TComponent, TFieldAttrs, TCellAttrs>
     & ConfigFormField<TValues, TComponent, TFieldAttrs, TCellAttrs>
   <
-    TComponent = unknown,
+    TComponent = Component | string,
     TFieldAttrs extends object = ConfigFormAttrs,
     TCellAttrs extends object = ConfigFormAttrs,
   >(

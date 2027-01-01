@@ -1,5 +1,6 @@
 import type { ConfigFormRendererProps } from '@moluoxixi/config-form'
-import type { AntdConfigFormDefaultSlotContext, AntdConfigFormProps } from '../index'
+import type { AntdConfigFormDefaultSlotContext, AntdConfigFormNode, AntdConfigFormProps } from '../index'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { describe, expect, it } from 'vitest'
 
 interface UserForm {
@@ -22,12 +23,11 @@ const antdFields = [
     label: '状态',
     span: 8,
   },
-] satisfies AntdConfigFormProps<UserForm>['fields']
+] satisfies AntdConfigFormNode<UserForm>[]
 
 const antdProps = {
-  model: { read: () => ({ status: '' }), write: (_values: UserForm) => {} },
+  form: useForm<UserForm>({ initialValues: { status: '' }, fields: antdFields }),
   cellAttrs: { class: 'default-cell' },
-  fields: antdFields,
   formAttrs: { autocomplete: 'off' },
   inline: true,
   layoutAttrs: { class: 'status-grid' },
@@ -56,10 +56,10 @@ const antdInvalidFields = [
     id: 'status',
     label: '状态',
   },
-] satisfies AntdConfigFormProps<UserForm>['fields']
+] satisfies AntdConfigFormNode<UserForm>[]
 
 const antdInvalidProps = {
-  fields: antdFields,
+  form: antdProps.form,
   formAttrs: {
     // @ts-expect-error Native form attrs do not accept UI Form props.
     labelCol: { span: 6 },

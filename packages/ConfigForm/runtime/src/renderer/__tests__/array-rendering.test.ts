@@ -1,11 +1,11 @@
-import type { ConfigFormValueSchema } from '@moluoxixi/config-form-headless'
+import type { ConfigFormReactionProjection, ConfigFormValueSchema } from '@moluoxixi/config-form-headless'
 import type { Component } from 'vue'
 import type { ConfigFormRendererExpose, ConfigFormRendererNode } from '../types'
 import { createConfigFormValueScopeStore, getConfigFormValueScopeInstanceKey } from '@moluoxixi/config-form-core'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { h, shallowRef } from 'vue'
+import { h, nextTick, shallowRef } from 'vue'
 import { ConfigFormRenderer } from '../index'
 import { projectRendererDesignValueSchema } from '../services/design-value-schema'
 import { arraySlotColumns } from '../services/renderer-slots'
@@ -42,14 +42,14 @@ describe('array rendering presentation', () => {
     const fields: ConfigFormRendererNode[] = [{
       id: 'orders',
       component: 'section',
-      valueScope: { kind: 'array', field: 'orders', minItems: 0 },
+      valueScope: { kind: 'array', field: 'orders', minItems: 0, maxItems: 1 },
       props: { title: 'Orders', arrayDisplay: 'table' },
       slots: { default: [{ id: 'sku', component: 'input', field: 'sku', label: 'SKU' }] },
     }]
     const errorHandler = vi.fn()
     const wrapper = mount(ConfigFormRenderer as Component, {
       global: { config: { errorHandler } },
-      props: { fields, model: createConfigFormModel(shallowRef({ orders: [] })) },
+      props: { form: useForm({ initialValues: { orders: [] }, fields }) },
     })
     const api = wrapper.vm as unknown as ConfigFormRendererExpose
     try {
@@ -59,9 +59,11 @@ describe('array rendering presentation', () => {
       expect(append.attributes()).toMatchObject({ 'aria-label': 'Add row', 'title': 'Add row', 'type': 'button' })
       expect(append.find('svg').exists()).toBe(true)
       await append.trigger('click')
-      expect(api.listRows('orders')).toHaveLength(1)
+      expect(api.form.listRows('orders')).toHaveLength(1)
+      expect(append.element).toBe(wrapper.get('[data-config-form-row-action="append"]').element)
+      expect(append.element.parentElement?.title).toContain('limit')
       const staleRemove = wrapper.get('[data-config-form-row-action="remove"]').element as HTMLButtonElement
-      api.removeRow('orders', api.listRows('orders')[0]!.rowId)
+      api.form.removeRow('orders', api.form.listRows('orders')[0]!.rowId)
       staleRemove.click()
       expect(errorHandler).toHaveBeenCalled()
     }
@@ -69,23 +71,44 @@ describe('array rendering presentation', () => {
   })
 
   it('isolates projected element visibility and props in each array row', async () => {
+    const projection = shallowRef<ConfigFormReactionProjection>()
     const wrapper = mount(ConfigFormRenderer as Component, { props: {
-      fields: [{ id: 'orders', component: 'section', valueScope: { kind: 'array', field: 'orders' }, slots: { default: [{ id: 'row-action', component: 'button', props: { title: 'Original' } }] } }],
-      model: createConfigFormModel(shallowRef({ orders: [{}, {}] })),
+      form: useForm({ reactionProjection: () => projection.value, initialValues: { orders: [{}, {}] }, fields: [{ id: 'orders', component: 'section', valueScope: { kind: 'array', field: 'orders' }, slots: { default: [{ id: 'row-action', component: 'button', props: { title: 'Original' } }] } }] }),
     } })
     const api = wrapper.vm as unknown as ConfigFormRendererExpose
-    const rows = api.listRows('orders')
+    const rows = api.form.listRows('orders')
     const key = (rowId: string) => getConfigFormValueScopeInstanceKey('row-action', [{ scopeId: 'orders', rowId }])
     try {
-      await wrapper.setProps({ reactionProjection: {
-        values: api.getValues(),
+      projection.value = {
+        values: api.form.getValues(),
         props: { [key(rows[1]!.rowId)]: { title: 'Second row' } },
         states: { [key(rows[0]!.rowId)]: { visible: false }, [key(rows[1]!.rowId)]: { disabled: true } },
         validate: [],
-      } })
+      }
+      await nextTick()
       expect(wrapper.findAll('[data-config-node-id="row-action"]')).toHaveLength(1)
       expect(wrapper.get('button[data-config-node-id="row-action"]').attributes()).toMatchObject({ title: 'Second row', disabled: '' })
     }
     finally { wrapper.unmount() }
   })
+})
+
+it('honors form-level readonly for row operations and explains disabled actions on their wrapper', () => {
+  const form = useForm({ initialValues: { rows: [{ name: 'Ada' }] }, readonly: () => true, fields: [{
+    id: 'rows',
+    component: 'section',
+    valueScope: { kind: 'array', field: 'rows' },
+    slots: { default: [{ id: 'row-name', component: 'input', field: 'name' }] },
+  }] })
+  const wrapper = mount(ConfigFormRenderer as Component, { props: { form } })
+  try {
+    const append = wrapper.get('[data-config-form-row-action="append"]')
+    expect(append.attributes('disabled')).toBeDefined()
+    expect(append.element.parentElement?.title).toMatch(/enable|edit/i)
+    expect(wrapper.find('input').exists()).toBe(false)
+  }
+  finally {
+    wrapper.unmount()
+    form.dispose()
+  }
 })

@@ -5,6 +5,7 @@ import { computed, markRaw } from 'vue'
 import { WORKBENCH_MESSAGES } from '../locale'
 import { ExperienceSurfaceRenderer } from './components'
 import { useRuntimeHostDesignGeometry, useRuntimeHostProtocol } from './composables'
+import { rendererView } from './services/form'
 import { projectThemeStyle } from './services/theme'
 
 const protocol = useRuntimeHostProtocol()
@@ -23,19 +24,16 @@ const {
   experienceArtifacts,
   experienceContext,
   experienceGeneration,
-  fieldChange,
-  modelValue,
+  form,
   namespace,
   postExperienceInstanceState,
   prototypeHost,
-  renderer,
   runtimeError,
   runtimeLocale,
   runtimeMode,
   runtimeSessionKey,
-  updateModel,
 } = protocol
-const model = { immutable: true, read: () => modelValue.value, write: updateModel }
+const designView = computed(() => active.value && rendererView(active.value.artifact.renderer))
 const runtimeErrorTitle = computed(
   () => WORKBENCH_MESSAGES[
     runtimeLocale.value === 'zh-CN' ? 'zh-CN' : 'en-US'
@@ -85,8 +83,7 @@ const { designEditor, handleDesignContextMenu, handleDesignPointerDown, handleDe
     <div v-if="runtimeMode === 'design' && active" ref="stage" class="runtime-host-stage" :style="stageStyle">
       <ConfigFormRenderer
         :key="runtimeSessionKey"
-        ref="renderer"
-        :model="model"
+        :form="form"
         class="surface-design-form"
         mode="design"
         :breakpoint="design?.breakpoint"
@@ -94,10 +91,7 @@ const { designEditor, handleDesignContextMenu, handleDesignPointerDown, handleDe
         aria-hidden="true"
         :inert="true"
         :namespace="namespace"
-        v-bind="active.artifact.renderer"
-        @field-change="fieldChange"
-        @errors-change="protocol.postRuntimeState()"
-        @meta-change="protocol.postRuntimeState()"
+        v-bind="designView"
       />
     </div>
     <div v-else-if="runtimeMode === 'experience' && experience && experienceContext" class="runtime-host-stage">

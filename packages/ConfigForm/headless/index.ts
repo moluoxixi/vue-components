@@ -1,3 +1,4 @@
+export * from './src/composables'
 export * from './src/registries'
 export * from './src/schemas'
 export * from './src/services'

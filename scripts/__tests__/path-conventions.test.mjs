@@ -37,6 +37,7 @@ const declarationFinalizerPackages = [
   '@moluoxixi/config-form-local',
   '@moluoxixi/config-form-plugin-antd-vue',
   '@moluoxixi/config-form-plugin-element-plus',
+  '@moluoxixi/config-form-plugin-reka-ui',
   '@moluoxixi/config-form-prototype-runtime',
   '@moluoxixi/config-form-source',
   '@moluoxixi/config-form-studio',

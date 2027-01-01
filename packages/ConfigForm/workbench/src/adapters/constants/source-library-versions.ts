@@ -5,10 +5,10 @@ export const WORKBENCH_SOURCE_LIBRARY_VERSIONS: Readonly<Record<string, string>>
 
 export const WORKBENCH_CONFIG_FORM_BINDING_VERSIONS = Object.freeze({
   adapter: {
-    'antd-vue': '^0.2.5',
-    'element-plus': '^0.2.6',
+    'antd-vue': '^0.3.2',
+    'element-plus': '^0.3.2',
   },
-  headless: '^0.3.0',
-  runtime: '^0.3.0',
+  headless: '^0.3.4',
+  runtime: '^0.3.4',
   zod: '^3.24.2',
 })

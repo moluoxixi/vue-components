@@ -1,13 +1,12 @@
 import type { ConfigFormDataSourceHost } from '@moluoxixi/config-form-core'
 import type {
-  ConfigFormCondition,
-  ConfigFormModelAdapter,
-  ConfigFormReactionProjection,
   ConfigFormReadonlyRender,
   ConfigFormValues,
+  FormNotifications,
+  UseFormReturn,
 } from '@moluoxixi/config-form-headless'
 import type { Component } from 'vue'
-import type { ConfigFormSurfaceRuntimePlan } from '../../runtime'
+import type { ConfigFormSurfaceRuntimePlan, FormRuntimeOptions } from '../../runtime'
 import type {
   ConfigFormComponentRegistry,
   ConfigFormControlBindingResolver,
@@ -15,23 +14,19 @@ import type {
   ConfigFormRendererFieldAttrs,
   ConfigFormRendererFormAttrs,
   ConfigFormRendererLayoutAttrs,
-  ConfigFormRendererNode,
   ConfigFormRendererSemanticActivation,
   ConfigFormRenderMode,
   ConfigFormRuntimeEditorBridge,
 } from './contracts'
 import type { ConfigFormBreakpoint, ConfigFormResponsiveLayout } from './responsive'
 
-export interface ConfigFormRendererProps<TValues extends ConfigFormValues = ConfigFormValues> {
-  /** read() must access Vue reactive state; write() must commit synchronously. */
-  model: ConfigFormModelAdapter<TValues>
-  fields: ConfigFormRendererNode<TValues>[]
-  /** Complete compiled Surface data/value execution input. */
-  plan?: ConfigFormSurfaceRuntimePlan
+export interface ConfigFormRendererProps<TValues extends ConfigFormValues = ConfigFormValues> extends FormNotifications<TValues> {
+  form: UseFormReturn<TValues>
+  runtime?: FormRuntimeOptions
+  /** View subscriptions. Field paths and row ownership come from the form. */
+  plan?: Pick<ConfigFormSurfaceRuntimePlan, 'runtime' | 'optionBindings'>
   dataSourceHost?: ConfigFormDataSourceHost
   components?: ConfigFormComponentRegistry
-  defaultValues?: Partial<TValues>
-  readonly?: ConfigFormCondition<TValues>
   readonlyRender?: ConfigFormReadonlyRender<
     TValues,
     Component | string,
@@ -66,7 +61,6 @@ export interface ConfigFormRendererProps<TValues extends ConfigFormValues = Conf
   mode?: ConfigFormRenderMode
   breakpoint?: ConfigFormBreakpoint
   editor?: ConfigFormRuntimeEditorBridge<TValues>
-  reactionProjection?: ConfigFormReactionProjection<TValues>
   /** Receives only declared semantic activations from compiled provider nodes. */
   onSemanticActivate?: (activation: ConfigFormRendererSemanticActivation) => unknown
 }

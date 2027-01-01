@@ -12,13 +12,16 @@ describe('public api', () => {
   it('exposes the canonical Renderer entry and field helpers', () => {
     type RendererProps = PublicApi.ConfigFormProps<{ name: string }>
     type RendererExpose = PublicApi.ConfigFormExpose<{ name: string }>
+    type FormContext = NonNullable<Parameters<typeof ConfigForm<{ name: string }>>[1]>
 
     expect(ConfigForm).toBeDefined()
     expect(ConfigFormRenderer).toBeDefined()
     expect(createConfigFormRendererExpose).toBeTypeOf('function')
     expect(withConfigFormInstall).toBeTypeOf('function')
-    expectTypeOf<RendererProps['fields']>().not.toBeNever()
-    expectTypeOf<RendererProps['defaultValues']>().toEqualTypeOf<Partial<{ name: string }> | undefined>()
+    expectTypeOf<FormContext['emit']>().toEqualTypeOf<PublicApi.ConfigFormEmits<{ name: string }>>()
+    expectTypeOf<RendererProps>().not.toHaveProperty('fields')
+    expectTypeOf<RendererProps['form']['fields']>().not.toBeNever()
+    expectTypeOf<RendererProps['form']>().toEqualTypeOf<PublicApi.UseFormReturn<{ name: string }>>()
     expectTypeOf<RendererExpose['scrollToField']>().toBeFunction()
   })
 

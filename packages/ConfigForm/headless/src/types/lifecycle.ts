@@ -42,13 +42,14 @@ export type ConfigFormLifecycleHook<
   context: ConfigFormLifecycleContext<TValues>,
 ) => boolean | void | Promise<boolean | void>
 
-export type ConfigFormControllerDiagnosticCode
-  = | 'CONFIG_FORM_LIFECYCLE_ERROR'
+export type ConfigFormDiagnosticCode
+  = | 'CONFIG_FORM_HOST_VALUES_INVALID'
+    | 'CONFIG_FORM_LIFECYCLE_ERROR'
     | 'CONFIG_FORM_LIFECYCLE_REENTRY_LIMIT'
     | 'CONFIG_FORM_SUBMIT_ERROR'
 
-export interface ConfigFormControllerDiagnostic {
-  code: ConfigFormControllerDiagnosticCode
+export interface ConfigFormDiagnostic {
+  code: ConfigFormDiagnosticCode
   message: string
   kind?: ConfigFormLifecycleKind
   cause?: unknown

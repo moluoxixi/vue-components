@@ -1,5 +1,4 @@
 import type { DesignerPropertyFormEntry, DesignerPropertyParseResult } from '../types'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { areDesignerJsonValuesEqual } from '../../../graph'
 
@@ -17,7 +16,7 @@ export function useDesignerPropertyFormState(options: {
   }
 
   const model = shallowRef<Record<string, unknown>>({})
-  const modelPort = createConfigFormModel(computed({
+  const values = computed({
     get: () => model.value,
     set: (next) => {
       if (!options.readonly()) {
@@ -27,7 +26,7 @@ export function useDesignerPropertyFormState(options: {
         ]))
       }
     },
-  }))
+  })
   const errors = shallowRef<Record<string, string | undefined>>({})
   const projection = computed(() => Object.fromEntries(options.entries().map(entry => [fieldKey(entry), {
     displayValue: options.project(entry),
@@ -87,5 +86,5 @@ export function useDesignerPropertyFormState(options: {
     }
   }
 
-  return { captureCommit, commit, entriesByField, errors, fieldKey, model, modelPort }
+  return { captureCommit, commit, entriesByField, errors, fieldKey, model, values }
 }

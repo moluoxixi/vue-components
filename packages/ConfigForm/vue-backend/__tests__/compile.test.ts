@@ -14,7 +14,7 @@ import {
   CANONICAL_PROJECT_IR_VERSION,
   CONFIG_FORM_COMPILER_VERSION,
 } from '@moluoxixi/config-form-compiler'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, shallowRef } from 'vue'
@@ -360,10 +360,11 @@ describe('vue Surface backend', () => {
     expect(nested).not.toHaveProperty('conditions')
     expect(nested).not.toHaveProperty('reactions')
 
+    const { fields, readonly, ...view } = result.artifact.renderer
     const wrapper = mount(ConfigFormRenderer, {
       props: {
-        ...result.artifact.renderer,
-        model: createConfigFormModel(shallowRef<Record<string, unknown>>({ name: 'Ada' })),
+        ...view,
+        form: useForm({ values: shallowRef<Record<string, unknown>>({ name: 'Ada' }), fields, valueSchema: view.plan.valueSchema, readonly: () => readonly }),
       },
     })
     expect(wrapper.find('[data-runtime-layout]').exists()).toBe(true)

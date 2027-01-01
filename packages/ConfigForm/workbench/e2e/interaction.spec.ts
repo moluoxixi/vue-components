@@ -789,6 +789,8 @@ for (const adapter of [
     page,
   }) => {
     test.slow()
+    const browserErrors: string[] = []
+    page.on('pageerror', error => browserErrors.push(error.stack ?? error.message))
     await createProject(page, adapter.id)
     await openWorkspaceResource(page, 'Layers')
 
@@ -847,6 +849,7 @@ for (const adapter of [
     await expect(historyPanel).toContainText('Duplicate component')
     await expect(historyPanel).not.toContainText('Remove components')
     await expect(page.getByRole('button', { name: 'Redo' })).toBeDisabled()
+    expect(browserErrors).toEqual([])
   })
 }
 

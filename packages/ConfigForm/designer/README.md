@@ -8,8 +8,8 @@ ConfigForm 的物料无关设计器核心。当前版本提供物料注册、Sur
 
 工作区提供选择路径导航和可用鼠标/键盘调整的两侧面板。属性按基础、布局、外观、数据与
 高级设置分组，可搜索并折叠；字段支持 `description/help/warning`，表单支持 `density`。
-Validation 实验室接受当前字段样例及其他字段值，使用 Headless controller 执行真实
-Required/RuleSet；样例属于本地编辑状态。安全表达式支持嵌套 AND/OR/NOT 条件树和高级
+Validation 实验室接受当前字段样例及其他字段值，通过 `useForm` 执行真实
+Required/RuleSet 校验。样例属于本地编辑状态。安全表达式支持嵌套 AND/OR/NOT 条件树和高级
 JSON，切换编辑模式保留无法可视化的原表达式。表达式求值能力由宿主注入，Designer 不
 依赖 Prototype Runtime。
 
@@ -69,8 +69,8 @@ export const designerRegistry = createDesignerRegistry({
 
 ## 属性面板复用 ConfigForm
 
-一个 Inspector 使用一个 `DesignerPropertyForm`、一个模型和一个宿主注入的 `renderer`
-实例。节点的普通属性、视觉属性和校验字段，或表单级属性与断点布局字段，统一投影为
+每个 Inspector 由 `DesignerPropertyForm` 创建一个 `useForm` 实例，通过 `form` 传给宿主注入的渲染器。
+节点的普通属性、视觉属性和校验字段，或表单级属性与断点布局字段，统一投影为
 Headless `defineField` 条目；数字、开关等常规控件和尺寸、颜色等专用 setter 共用字段
 绑定与本地编辑状态。
 
@@ -86,7 +86,7 @@ Headless `defineField` 条目；数字、开关等常规控件和尺寸、颜色
 
 断点启用开关直接调用创建或删除覆盖配置的命令，不把覆盖对象包装成 boolean 表单
 字段；断点列数、跨度和标签宽度仍属于属性表单。画布、体验预览使用 ConfigForm 渲染实际
-内容，校验实验室使用 Headless controller 执行实际规则，均保留各自职责。
+内容。校验实验室为每次试跑创建独立表单，完成后调用 `form.dispose()`。
 
 这些表单配置属于 Inspector 的内存投影，组件、解析函数和草稿不进入设计文档。
 `defineField` 继续作为执行配置的轻量入口，设计意图仍由 SurfaceGraph 与物料合同表达。

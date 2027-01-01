@@ -8,13 +8,10 @@ adapter 不直接引入 `ant-design-vue`，只读取组件对象上的 `name`。
 <script setup lang="ts">
 import type { FormRuntimeOptions } from '@moluoxixi/config-form'
 import { ConfigForm } from '@moluoxixi/config-form'
-import { createConfigFormModel, defineField } from '@moluoxixi/config-form-headless'
-import { shallowRef } from 'vue'
+import { defineField, useForm } from '@moluoxixi/config-form-headless'
 import { createAntdVuePlugin } from '@moluoxixi/config-form-plugin-antd-vue'
 import Input from 'ant-design-vue/es/input'
 import Switch from 'ant-design-vue/es/switch'
-
-const model = createConfigFormModel(shallowRef<Record<string, unknown>>({}))
 
 const runtime = {
   plugins: [createAntdVuePlugin()],
@@ -34,10 +31,11 @@ const fields = [
     defaultValue: true,
   }),
 ]
+const form = useForm<Record<string, unknown>>({ initialValues: {}, fields })
 </script>
 
 <template>
-  <ConfigForm :model="model" :fields="fields" :runtime="runtime" />
+  <ConfigForm :form="form" :runtime="runtime" />
 </template>
 ```
 

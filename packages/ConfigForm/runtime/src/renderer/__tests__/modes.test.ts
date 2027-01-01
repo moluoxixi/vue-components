@@ -1,9 +1,10 @@
+import type { ConfigFormReactionProjection } from '@moluoxixi/config-form-headless'
 import type { Component } from 'vue'
 import type { ConfigFormRuntimeNodeMetadata } from '../types'
-import { createConfigFormModel, defineField } from '@moluoxixi/config-form-headless'
+import { defineField, useForm } from '@moluoxixi/config-form-headless'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, shallowRef } from 'vue'
+import { defineComponent, h, nextTick, shallowRef } from 'vue'
 import { ConfigFormRenderer } from '../index'
 
 interface SurfaceValues {
@@ -43,8 +44,7 @@ describe('configFormRenderer design and preview modes', () => {
     }]
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
-        fields,
-        model: createConfigFormModel(shallowRef({ name: 'Ada' })),
+        form: useForm({ initialValues: { name: 'Ada' }, fields }),
       },
     })
 
@@ -76,10 +76,12 @@ describe('configFormRenderer design and preview modes', () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
         editor: { registerNode },
-        fields: [
-          defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' }),
-        ],
-        model: createConfigFormModel(shallowRef({ name: 'Ada' })),
+        form: useForm({
+          initialValues: { name: 'Ada' },
+          fields: [
+            defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' }),
+          ],
+        }),
       },
     })
 
@@ -94,6 +96,98 @@ describe('configFormRenderer design and preview modes', () => {
     expect(cleanups[0]).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['field', 'component'])('keeps only current registrations when a %s reorder is undone', async (kind) => {
+    const node = (id: string) => kind === 'field' ? { id, field: id, component: Input } : { id, component: Host }
+    const first = node('first')
+    const second = node('second')
+    const fields = shallowRef([first, second])
+    const active = new Map<ConfigFormRuntimeNodeMetadata, HTMLElement>()
+    const wrapper = mount(ConfigFormRenderer as Component, {
+      props: {
+        form: useForm({ initialValues: {}, fields: () => fields.value }),
+        mode: 'design',
+        editor: {
+          registerNode(metadata: ConfigFormRuntimeNodeMetadata, element: HTMLElement) {
+            active.set(metadata, element)
+            return () => active.delete(metadata)
+          },
+        },
+      },
+    })
+
+    for (const order of [[second, first], [first, second], [second], [first]]) {
+      fields.value = order
+      await nextTick()
+      expect(active.size).toBe(order.length)
+      for (const [metadata, element] of active) {
+        expect(element.dataset.configNodeId).toBe(metadata.nodeId)
+        expect(element.dataset.configPath).toBe(metadata.path)
+        expect(element).toBe(wrapper.get(`[data-config-node-id="${metadata.nodeId}"]`).element)
+      }
+    }
+    wrapper.unmount()
+    expect(active.size).toBe(0)
+  })
+
+  it('keeps a transparent component and its child registered on their shared root element', () => {
+    const Transparent = defineComponent({
+      inheritAttrs: false,
+      setup: (_, { slots }) => () => slots.default?.()[0],
+    })
+    const active = new Map<string, HTMLElement>()
+    const wrapper = mount(ConfigFormRenderer as Component, {
+      props: {
+        inline: true,
+        mode: 'design',
+        form: useForm({ initialValues: {}, fields: [{
+          id: 'wrapper',
+          component: Transparent,
+          slots: { default: { id: 'content', component: 'button' } },
+        }] }),
+        editor: {
+          registerNode(metadata: ConfigFormRuntimeNodeMetadata, element: HTMLElement) {
+            active.set(metadata.nodeId, element)
+            return () => active.delete(metadata.nodeId)
+          },
+        },
+      },
+    })
+    const button = wrapper.get('button').element
+    expect(active.get('wrapper')).toBe(button)
+    expect(active.get('content')).toBe(button)
+    wrapper.unmount()
+    expect(active.size).toBe(0)
+  })
+
+  it('retires the previous owner of a reused cell without dropping other row instances', async () => {
+    const template = (id: string) => ({
+      id: 'rows',
+      component: 'section',
+      valueScope: { kind: 'array' as const, field: 'rows' },
+      slots: { default: [{ id, component: 'button', props: { key: 'action' } }] },
+    })
+    const fields = shallowRef([template('old')])
+    const active = new Set<ConfigFormRuntimeNodeMetadata>()
+    const wrapper = mount(ConfigFormRenderer as Component, {
+      props: {
+        form: useForm({ initialValues: { rows: [{}, {}] }, fields: () => fields.value }),
+        editor: {
+          registerNode(metadata: ConfigFormRuntimeNodeMetadata) { active.add(metadata) },
+          unregisterNode(metadata: ConfigFormRuntimeNodeMetadata) { active.delete(metadata) },
+        },
+      },
+    })
+    const actions = () => [...active].filter(node => node.scope?.length)
+    const rows = actions().map(node => node.scope![0]!.rowId)
+    expect(new Set(rows).size).toBe(2)
+    fields.value = [template('next')]
+    await nextTick()
+    expect(actions().map(node => node.nodeId)).toEqual(['next', 'next'])
+    expect(actions().map(node => node.scope![0]!.rowId)).toEqual(rows)
+    wrapper.unmount()
+    expect(active.size).toBe(0)
+  })
+
   it('cleans old registrations before registering nodes with a replacement editor bridge', async () => {
     const firstCleanup = vi.fn()
     const secondCleanup = vi.fn()
@@ -102,9 +196,8 @@ describe('configFormRenderer design and preview modes', () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
         editor: { registerNode: firstRegister },
-        fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })],
         mode: 'design',
-        model: createConfigFormModel(shallowRef({ name: 'Ada' })),
+        form: useForm({ initialValues: { name: 'Ada' }, fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })] }),
       },
     })
 
@@ -120,14 +213,16 @@ describe('configFormRenderer design and preview modes', () => {
   it('restores configured tabindex after mounted design mode transitions', async () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
-        fields: [defineField<SurfaceValues>({
-          component: Input,
-          field: 'name',
-          id: 'name-node',
-          props: { tabindex: 3 },
-        })],
         mode: 'preview',
-        model: createConfigFormModel(shallowRef({ name: 'Ada' })),
+        form: useForm({
+          initialValues: { name: 'Ada' },
+          fields: [defineField<SurfaceValues>({
+            component: Input,
+            field: 'name',
+            id: 'name-node',
+            props: { tabindex: 3 },
+          })],
+        }),
       },
     })
     const input = wrapper.get('[data-testid="surface-input"]')
@@ -150,9 +245,8 @@ describe('configFormRenderer design and preview modes', () => {
             'data-config-node-id': 'spoofed-id',
           }),
         },
-        fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })],
         mode: 'design',
-        model: createConfigFormModel(shallowRef({ name: 'Ada' })),
+        form: useForm({ initialValues: { name: 'Ada' }, fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })] }),
       },
     })
 
@@ -165,9 +259,8 @@ describe('configFormRenderer design and preview modes', () => {
   it('blocks control side effects directly in design mode', async () => {
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
-        fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })],
         mode: 'design',
-        model: createConfigFormModel(shallowRef({ name: 'Ada' })),
+        form: useForm({ initialValues: { name: 'Ada' }, fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })] }),
       },
     })
 
@@ -176,16 +269,19 @@ describe('configFormRenderer design and preview modes', () => {
   })
 
   it('merges an external reaction projection into real field props and states', async () => {
+    const projection = shallowRef<ConfigFormReactionProjection>({
+      values: { name: 'Ada' },
+      props: { name: { placeholder: 'Generated by reaction' } },
+      states: { name: { disabled: true, required: true } },
+      validate: [],
+    })
     const wrapper = mount(ConfigFormRenderer as Component, {
       props: {
-        fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })],
-        model: createConfigFormModel(shallowRef({ name: 'Ada' })),
-        reactionProjection: {
-          values: { name: 'Ada' },
-          props: { name: { placeholder: 'Generated by reaction' } },
-          states: { name: { disabled: true, required: true } },
-          validate: [],
-        },
+        form: useForm({
+          initialValues: { name: 'Ada' },
+          fields: [defineField<SurfaceValues>({ component: Input, field: 'name', id: 'name-node' })],
+          reactionProjection: () => projection.value,
+        }),
       },
     })
 
@@ -196,14 +292,13 @@ describe('configFormRenderer design and preview modes', () => {
       'placeholder': 'Generated by reaction',
     })
 
-    await wrapper.setProps({
-      reactionProjection: {
-        values: { name: 'Ada' },
-        props: { name: { placeholder: 'Updated' } },
-        states: { name: { disabled: false, required: false } },
-        validate: [],
-      },
-    })
+    projection.value = {
+      values: { name: 'Ada' },
+      props: { name: { placeholder: 'Updated' } },
+      states: { name: { disabled: false, required: false } },
+      validate: [],
+    }
+    await nextTick()
     expect(input.attributes('placeholder')).toBe('Updated')
     expect(input.attributes('disabled')).toBeUndefined()
     expect(input.attributes('aria-required')).toBeUndefined()
@@ -214,27 +309,32 @@ describe('configFormRenderer design and preview modes', () => {
       props: { text: String },
       setup: props => () => h('button', { 'data-testid': 'projected-action' }, props.text),
     })
+    const projection = shallowRef<ConfigFormReactionProjection>({ values: { name: 'Ada' }, props: {}, states: { section: { visible: false }, action: { visible: false } }, validate: [] })
     const wrapper = mount(ConfigFormRenderer as Component, { props: {
-      fields: [
-        { id: 'section', component: Host, slots: { default: { id: 'name-node', field: 'name', component: Input } } },
-        { id: 'action', component: Action, props: { text: 'Original' } },
-      ],
-      model: createConfigFormModel(shallowRef({ name: 'Ada' })),
-      reactionProjection: { values: { name: 'Ada' }, props: {}, states: { section: { visible: false }, action: { visible: false } }, validate: [] },
+      form: useForm({
+        initialValues: { name: 'Ada' },
+        fields: [
+          { id: 'section', component: Host, slots: { default: { id: 'name-node', field: 'name', component: Input } } },
+          { id: 'action', component: Action, props: { text: 'Original' } },
+        ],
+        reactionProjection: () => projection.value,
+      }),
     } })
     expect(wrapper.find('[data-testid="surface-host"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="projected-action"]').exists()).toBe(false)
-    await wrapper.setProps({ reactionProjection: {
+    projection.value = {
       values: { name: 'Ada' },
       props: { action: { text: 'Projected' } },
       states: { 'section': { visible: true }, 'name-node': { visible: false }, 'action': { visible: true, disabled: true } },
       validate: [],
-    } })
+    }
+    await nextTick()
     expect(wrapper.find('[data-testid="surface-host"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="surface-input"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="projected-action"]').text()).toBe('Projected')
     expect(wrapper.get('[data-testid="projected-action"]').attributes('disabled')).toBe('')
-    await wrapper.setProps({ reactionProjection: { values: { name: 'Ada' }, props: {}, states: {}, validate: [] } })
+    projection.value = { values: { name: 'Ada' }, props: {}, states: {}, validate: [] }
+    await nextTick()
     expect(wrapper.get<HTMLInputElement>('[data-testid="surface-input"]').element.value).toBe('Ada')
     expect(wrapper.get('[data-testid="projected-action"]').text()).toBe('Original')
     expect(wrapper.get('[data-testid="projected-action"]').attributes('disabled')).toBeUndefined()

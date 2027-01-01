@@ -94,8 +94,8 @@ Raw 工程使用官方 Vite 插件和可静态扫描的完整 utility；ConfigFo
 `SourceComponentResolver` 由 Studio 组合根根据锁定的 adapter 身份提供组件 import、
 目标 UI 包、样式，以及 Material 语义触发器到 provider 事件/listener prop 的固定投影。
 Raw 输入只接收这个 resolver，不感知 ConfigForm binding。`SourceConfigFormBindingResolver`
-独立提供公开 ConfigForm adapter 与 model import，仅在调用 `generateConfigFormBindings` 时
-传入；两者不保留合并 resolver 或兼容别名。语义投影只用于生成代码，不是事件编辑或
+独立提供公开适配器、`useForm` 导入和样式依赖，仅在调用 `generateConfigFormBindings` 时传入。
+绑定页面和浮层各自持有表单。交互校验通过后，生成的处理器读取当前 `props.actions` 执行宿主动作。语义投影只用于生成代码，不是事件编辑或
 事件转发：普通激活不携带组件参数，row/item 激活只读取 provider 明确声明的一个 item
 参数。
 

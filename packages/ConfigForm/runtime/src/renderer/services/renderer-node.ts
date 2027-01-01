@@ -8,7 +8,7 @@ import type {
   ConfigFormRuntimeNodeMetadata,
 } from '../types'
 import type { RendererPipelineContext, RenderNode } from '../types/internal'
-import { isConfigFormField, isConfigFormNodeVisible } from '@moluoxixi/config-form-headless'
+import { isConfigFormField } from '@moluoxixi/config-form-headless'
 import { h } from 'vue'
 import { resolveConfigFormNodeSpan } from '../utils'
 import { assertAcyclicNode, getNodeKey } from './rendering'
@@ -42,22 +42,20 @@ export function createNodeRenderer<TValues extends ConfigFormValues>(
   renderComponentNode: RenderComponentNode<TValues>,
 ): RenderNode<TValues> {
   return (node, wrapCell, path, ancestors, scope, slot) => {
-    const { activePresentationLayout, bem, controller, editorBridge, props, responsiveLayouts } = context
+    const { activePresentationLayout, bem, editorBridge, props, responsiveLayouts } = context
     assertAcyclicNode(node, ancestors)
     const nextAncestors = new Set(ancestors).add(node)
-    const reactionState = controller.resolveInstanceReactionState(
-      { nodeId: node.id, scope },
-      isConfigFormField(node) ? node.field : undefined,
-    )
-    const visible = reactionState?.visible ?? isConfigFormNodeVisible(node, controller.model.value)
-    if (!visible)
-      return null
+    if (!isConfigFormField(node)) {
+      const state = props.form.getContainerState({ nodeId: node.id, scope })
+      if (!state.visible)
+        return null
+    }
 
     const metadata = editorBridge.createNodeMetadata(node, path, scope, slot)
     const body = isConfigFormField(node)
       ? renderBoundNode(node, path, nextAncestors, metadata, !wrapCell, scope)
       : renderComponentNode(node, path, nextAncestors, metadata, !wrapCell, scope)
-    if (!wrapCell)
+    if (!wrapCell || body === null)
       return body
 
     const cellAttrs = props.cellAttrs ?? {}

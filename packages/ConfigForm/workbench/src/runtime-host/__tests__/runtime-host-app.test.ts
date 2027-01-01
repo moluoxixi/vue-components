@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { UseFormReturn } from '@moluoxixi/config-form-headless'
 import type { PrototypeProjectContextV1 } from '@moluoxixi/config-form-prototype-runtime/session'
 import { compileCanonicalProject, compileCanonicalSurface } from '@moluoxixi/config-form-compiler'
 import {
@@ -13,7 +14,6 @@ import { RUNTIME_HOST_CHANNEL, RUNTIME_HOST_PROTOCOL_VERSION, RuntimeHostApp } f
 import { createCompilerFixture, createExperienceCompilerFixture } from './compiler-fixture'
 
 const adapter = vi.hoisted(() => ({ load: vi.fn().mockResolvedValue({ runtimeResolver: {} }) }))
-const renderer = vi.hoisted(() => ({ setValues: vi.fn() }))
 vi.mock('../../adapters', () => ({ loadWorkbenchRuntimeAdapter: adapter.load }))
 vi.mock('@moluoxixi/config-form-vue-backend', () => ({
   compileCanonicalSurfaceRuntime: vi.fn(
@@ -45,6 +45,7 @@ vi.mock('@moluoxixi/config-form-vue-backend', () => ({
             fields: [
               {
                 id: `${surfaceId}-action`,
+                field: 'name',
                 ...(interaction
                   ? {
                       semanticEvents: {
@@ -55,7 +56,7 @@ vi.mock('@moluoxixi/config-form-vue-backend', () => ({
               },
             ],
             plan: {
-              valueSchema: { valueScopes: [], scopedFields: [] },
+              valueSchema: { valueScopes: [], scopedFields: [{ nodeId: `${surfaceId}-action`, field: 'name' }] },
               runtime: { variables: [], dataSources: [] },
               optionBindings: [],
             },
@@ -72,27 +73,14 @@ vi.mock('@moluoxixi/config-form', async () => {
     ConfigFormRenderer: defineComponent({
       name: 'ConfigFormRendererStub',
       props: {
-        fields: { type: Array, default: () => [] },
-        model: { type: Object, required: true },
+        form: { type: Object, required: true },
         onSemanticActivate: { type: Function, required: false },
       },
-      setup(props, { expose }) {
-        expose({
-          getInstanceErrors: () => [],
-          getInstanceKey: (address: { nodeId: string }) => address.nodeId,
-          getInstanceMeta: () => ({ touched: false }),
-          getValues: () => props.model.read(),
-          listFieldInstances: () => [],
-          setErrors: vi.fn(),
-          setInstanceTouched: vi.fn(),
-          setValues: renderer.setValues,
-          validate: () => true,
-          validateInstance: () => true,
-        })
+      setup(props) {
         return () =>
           h('div', [
-            h('pre', { 'data-runtime-model': '' }, JSON.stringify(props.model.read())),
-            ...props.fields.map((field) => {
+            h('pre', { 'data-runtime-model': '' }, JSON.stringify(props.form.getValues())),
+            ...props.form.fields.value.map((field: unknown) => {
               const node = field as { id: string, semanticEvents?: Record<string, string> }
               const trigger = Object.keys(node.semanticEvents ?? {})[0]
               return h(
@@ -299,7 +287,8 @@ describe('runtime host app v7', () => {
     await vi.waitFor(() =>
       expect(post.mock.calls.some(([message]) => (message as { type?: string }).type === 'ready')).toBe(true),
     )
-    renderer.setValues.mockImplementationOnce(() => {
+    const form = wrapper.getComponent({ name: 'ConfigFormRendererStub' }).props('form')
+    vi.spyOn(form, 'setValues').mockImplementationOnce(() => {
       throw new Error('Cannot apply values')
     })
     dispatch({ type: 'design.state', surfaceId: 'home', payload: state }, 2)
@@ -372,6 +361,10 @@ describe('runtime host app v7', () => {
       1,
     )
     await vi.waitFor(() => expect(wrapper.get('[data-runtime-model]').text()).toBe('{"name":"Initial"}'))
+    const form = wrapper.getComponent({ name: 'ConfigFormRendererStub' }).props('form') as UseFormReturn
+    expect(form.listFieldInstances()).toHaveLength(1)
+    const readMeta = vi.spyOn(form, 'getInstanceMeta')
+    const readErrors = vi.spyOn(form, 'getInstanceErrors')
     dispatch({ type: 'design.state', surfaceId: 'home', payload: { ...state, values: { name: 'Latest' } } }, 2)
     await vi.waitFor(() => expect(wrapper.get('[data-runtime-model]').text()).toBe('{"name":"Latest"}'))
     dispatch({ type: 'design.state', surfaceId: 'home', payload: { ...state, values: { name: 'Replay' } } }, 2)
@@ -387,6 +380,11 @@ describe('runtime host app v7', () => {
     )
     dispatch({ type: 'experience.command', sessionId: 'experience-1', command: { type: 'history.back' } }, 3)
     expect(wrapper.get('[data-runtime-model]').text()).toBe('{"name":"Latest"}')
+    const snapshots = post.mock.calls.map(([message]) => message as { type: string, payload?: { values: unknown } })
+      .filter(message => message.type === 'design.runtimeState')
+    expect(snapshots.map(message => message.payload?.values)).toEqual([{ name: 'Latest' }])
+    expect(readMeta).not.toHaveBeenCalled()
+    expect(readErrors).not.toHaveBeenCalled()
     dispatch({ type: 'design.state', surfaceId: 'home', payload: { ...state, values: { name: 'Final' } } }, 3)
     await vi.waitFor(() => expect(wrapper.get('[data-runtime-model]').text()).toBe('{"name":"Final"}'))
     expect(post.mock.calls.some(([v]) => (v as { type?: string }).type === 'ready')).toBe(true)

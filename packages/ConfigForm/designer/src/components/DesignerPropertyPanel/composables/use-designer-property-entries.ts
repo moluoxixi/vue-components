@@ -36,7 +36,8 @@ export function useDesignerPropertyEntries(
   callbacks: UseDesignerPropertyEntriesCallbacks,
 ) {
   const locale = useDesignerLocale()
-  const selectedNodes = computed(() => (props.nodes?.length ? props.nodes : props.node ? [props.node] : []))
+  // Vue can clear the primary selection before updating the list of selected nodes.
+  const selectedNodes = computed(() => props.node ? (props.nodes?.length ? props.nodes : [props.node]) : [])
   const capabilityInputs = computed(() => selectedNodes.value.map(node => ({
     node,
     material: node.id === props.node?.id && props.material

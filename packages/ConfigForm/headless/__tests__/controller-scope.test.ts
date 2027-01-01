@@ -6,7 +6,8 @@ import type {
   ConfigFormValueSchema,
 } from '../index'
 import { describe, expect, it, vi } from 'vitest'
-import { createConfigFormController } from '../index'
+import { shallowRef } from 'vue'
+import { useForm } from '../index'
 
 interface NestedValues {
   name: string
@@ -16,17 +17,6 @@ interface NestedValues {
     name: string
     items: Array<{ id: string, name: string }>
   }>
-}
-
-function createModel<T extends object>(initial: T) {
-  let value = initial
-  return {
-    adapter: {
-      read: () => value,
-      write: (next: T) => value = next,
-    },
-    read: () => value,
-  }
 }
 
 function createRowIdFactory() {
@@ -103,7 +93,7 @@ function nestedInitial(): NestedValues {
 }
 
 function findInstance(
-  controller: ReturnType<typeof createConfigFormController<NestedValues>>,
+  controller: ReturnType<typeof useForm<NestedValues>>,
   nodeId: string,
   predicate: (path: readonly (number | string)[]) => boolean = () => true,
 ) {
@@ -115,30 +105,30 @@ function findInstance(
 
 describe('configForm scoped controller', () => {
   it('reconciles immutable model replacements and controller writes', () => {
-    const model = createModel(nestedInitial())
-    const controller = createConfigFormController<NestedValues>({
+    const model = shallowRef(nestedInitial())
+    const controller = useForm<NestedValues>({
       fields: () => nestedFields(),
-      model: { ...model.adapter, immutable: true },
+      values: model,
     })
     const address = { nodeId: 'profile-name', scope: [] }
     expect(controller.getInstanceValue(address)).toBe('Profile')
     expect(controller.getInstanceMeta(address)).toEqual({ dirty: false, touched: false })
 
-    model.adapter.write({ ...model.read(), profile: { name: 'External' } })
+    model.value = { ...model.value, profile: { name: 'External' } }
     expect(controller.getInstanceValue(address)).toBe('External')
     expect(controller.getInstanceMeta(address)).toEqual({ dirty: true, touched: false })
 
     controller.setInstanceValue(address, 'Profile')
-    expect(model.read().profile.name).toBe('Profile')
+    expect(model.value.profile.name).toBe('Profile')
     expect(controller.getInstanceMeta(address)).toEqual({ dirty: false, touched: false })
   })
 
   it('derives object and two-level array ownership without merging equal field names', () => {
-    const model = createModel(nestedInitial())
-    const controller = createConfigFormController<NestedValues>({
+    const model = shallowRef(nestedInitial())
+    const controller = useForm<NestedValues>({
       createRowId: createRowIdFactory(),
       fields: () => nestedFields(),
-      model: model.adapter,
+      values: model,
     })
 
     const root = findInstance(controller, 'root-name')
@@ -156,16 +146,16 @@ describe('configForm scoped controller', () => {
     controller.setValue('name', 'Root changed')
     controller.setInstanceValue(profile.address, 'Profile changed')
     controller.setInstanceValue(items[1]!.address, 'Item two')
-    expect(model.read().name).toBe('Root changed')
-    expect(model.read().profile).toEqual({ name: 'Profile changed' })
-    expect(model.read().groups[0]!.items[0]!.name).toBe('Item one')
-    expect(model.read().groups[0]!.items[1]!.name).toBe('Item two')
+    expect(model.value.name).toBe('Root changed')
+    expect(model.value.profile).toEqual({ name: 'Profile changed' })
+    expect(model.value.groups[0]!.items[0]!.name).toBe('Item one')
+    expect(model.value.groups[0]!.items[1]!.name).toBe('Item two')
     expect(controller.getFieldMeta('name')).toEqual({ dirty: true, touched: false })
     expect(controller.getInstanceMeta(profile.address).dirty).toBe(true)
     expect(controller.getInstanceMeta(groups[0]!.address).dirty).toBe(false)
     expect(controller.getInstanceMeta(items[0]!.address).dirty).toBe(false)
     expect(controller.getInstanceMeta(items[1]!.address).dirty).toBe(true)
-    expect(Object.keys(controller.getMeta().fields).sort()).toEqual([
+    expect(Object.keys(controller.meta.value.fields).sort()).toEqual([
       root,
       profile,
       ...groups,
@@ -187,13 +177,13 @@ describe('configForm scoped controller', () => {
     expect(() => controller.appendRow('groups-scope')).toThrowError(/cannot accept another row/i)
 
     controller.moveRow('groups-scope', appended.row.rowId, 0)
-    expect(model.read().groups[0]?.id).toBe('g-3')
+    expect(model.value.groups[0]?.id).toBe('g-3')
     controller.removeRow('groups-scope', copied.row.rowId)
-    expect(model.read().groups.map(group => group.id)).toEqual(['g-3', 'g-1', 'g-2'])
+    expect(model.value.groups.map(group => group.id)).toEqual(['g-3', 'g-1', 'g-2'])
 
     const g2 = controller.listRows('groups-scope').find(row => row.value.id === 'g-2')!
     controller.appendRow('items-scope', { id: 'i-4', name: 'Item four' }, g2.scope)
-    expect(model.read().groups[2]?.items).toEqual([
+    expect(model.value.groups[2]?.items).toEqual([
       { id: 'i-3', name: 'Item three' },
       { id: 'i-4', name: 'Item four' },
     ])
@@ -225,15 +215,15 @@ describe('configForm scoped controller', () => {
         valueScope: { field: 'unkeyed', kind: 'array' },
       },
     ]
-    const model = createModel<ReplaceValues>({
+    const model = shallowRef<ReplaceValues>({
       keyed: [{ id: 'a', value: 'A' }, { id: 'b', value: 'B' }],
       unkeyed: [{ value: 'one' }, { value: 'two' }],
       title: 'initial',
     })
-    const controller = createConfigFormController<ReplaceValues>({
+    const controller = useForm<ReplaceValues>({
       createRowId: createRowIdFactory(),
       fields: () => fields,
-      model: model.adapter,
+      values: model,
     })
     const keyedBefore = controller.listRows('keyed-scope')
     const unkeyedBefore = controller.listRows('unkeyed-scope')
@@ -263,14 +253,14 @@ describe('configForm scoped controller', () => {
     ])
     expect(unkeyedAfter.map(row => row.rowId)).not.toEqual(unkeyedBefore.map(row => row.rowId))
     expect(controller.getInstanceMeta(keyedA.address).touched).toBe(true)
-    expect(controller.getMeta().fields).not.toHaveProperty(unkeyedFirst.instanceKey)
-    expect(controller.getErrors()).toEqual({ [keyedA.instanceKey]: ['keyed error'] })
-    expect(controller.getIssues()[0]?.valuePath).toEqual(['keyed', 1, 'value'])
+    expect(controller.meta.value.fields).not.toHaveProperty(unkeyedFirst.instanceKey)
+    expect(controller.errors.value).toEqual({ [keyedA.instanceKey]: ['keyed error'] })
+    expect(controller.issues.value[0]?.valuePath).toEqual(['keyed', 1, 'value'])
   })
 
   it('keeps untouched nested identities, errors, and touched state through partial updates and resets', async () => {
     interface PartialValues { title?: string, rows: Array<{ value: string }> }
-    const model = createModel<PartialValues>({ rows: [{ value: 'row' }] })
+    const model = shallowRef<PartialValues>({ rows: [{ value: 'row' }] })
     const fields: ConfigFormNode<PartialValues, string>[] = [
       { component: 'input', field: 'title', id: 'title' },
       {
@@ -280,32 +270,32 @@ describe('configForm scoped controller', () => {
         valueScope: { field: 'rows', kind: 'array' },
       },
     ]
-    const controller = createConfigFormController<PartialValues>({
+    const controller = useForm<PartialValues>({
       fields: () => fields,
-      model: model.adapter,
+      values: model,
     })
     const row = controller.listRows('rows')[0]!
     const instance = controller.listFieldInstances('row-value')[0]!
     controller.setInstanceTouched(instance.address)
     controller.setErrors({ [instance.instanceKey]: ['kept error'] })
     controller.setValues({ title: 'changed' })
-    expect(model.read().title).toBe('changed')
-    await expect(controller.resetFields('title')).resolves.toBe(true)
-    expect(model.read()).not.toHaveProperty('title')
+    expect(model.value.title).toBe('changed')
+    await expect(controller.resetForm('title')).resolves.toBe(true)
+    expect(model.value).not.toHaveProperty('title')
     expect(controller.listRows('rows')[0]!.rowId).toBe(row.rowId)
     expect(controller.getInstanceMeta(instance.address).touched).toBe(true)
     expect(controller.getInstanceErrors(instance.address)).toEqual(['kept error'])
 
     expect(() => controller.setValues({ title: 'not committed', rows: 'invalid' } as unknown as PartialValues)).toThrow()
-    expect(model.read()).toEqual({ rows: [{ value: 'row' }] })
+    expect(model.value).toEqual({ rows: [{ value: 'row' }] })
     expect(controller.listRows('rows')[0]!.rowId).toBe(row.rowId)
     expect(controller.getInstanceValue(instance.address)).toBe('row')
   })
 
   it('preserves two-level unkeyed rows through root setValues and partial reset', async () => {
     interface PartialValues { title?: string, rows: Array<{ items: Array<{ value: string }> }> }
-    const model = createModel<PartialValues>({ rows: [{ items: [{ value: 'initial' }] }] })
-    const controller = createConfigFormController<PartialValues>({
+    const model = shallowRef<PartialValues>({ rows: [{ items: [{ value: 'initial' }] }] })
+    const controller = useForm<PartialValues>({
       fields: () => [{
         component: 'section',
         id: 'rows',
@@ -317,7 +307,7 @@ describe('configForm scoped controller', () => {
         }] },
         valueScope: { field: 'rows', kind: 'array' },
       }],
-      model: model.adapter,
+      values: model,
     })
     const rows = controller.listRows('rows')
     const items = controller.listRows('items', rows[0]!.scope)
@@ -327,9 +317,9 @@ describe('configForm scoped controller', () => {
     controller.setErrors({ [instance.instanceKey]: ['kept error'] })
 
     controller.setValues({ title: 'partial' })
-    await expect(controller.resetFields('title')).resolves.toBe(true)
+    await expect(controller.resetForm('title')).resolves.toBe(true)
 
-    expect(model.read()).toEqual({ rows: [{ items: [{ value: 'changed' }] }] })
+    expect(model.value).toEqual({ rows: [{ items: [{ value: 'changed' }] }] })
     expect(controller.listRows('rows').map(row => row.rowId)).toEqual(rows.map(row => row.rowId))
     expect(controller.listRows('items', rows[0]!.scope).map(row => row.rowId)).toEqual(items.map(row => row.rowId))
     expect(controller.getInstanceMeta(instance.address)).toEqual({ dirty: true, touched: true })
@@ -345,29 +335,29 @@ describe('configForm scoped controller', () => {
       asyncSignal = context.signal
       return new Promise<string>(resolve => releaseAsync = resolve)
     })
-    const model = createModel(nestedInitial())
-    const controller = createConfigFormController<NestedValues>({
+    const model = shallowRef(nestedInitial())
+    const controller = useForm<NestedValues>({
       createRowId: createRowIdFactory(),
       fields: () => nestedFields({ validator } as never),
-      model: model.adapter,
+      values: model,
     })
 
     await expect(controller.validate()).resolves.toBe(false)
-    const requiredIssue = controller.getIssues().find(issue => issue.code === 'required')!
+    const requiredIssue = controller.issues.value.find(issue => issue.code === 'required')!
     expect(requiredIssue).toMatchObject({
       nodeId: 'item-name',
       scope: expect.any(Array),
       valuePath: ['groups', 0, 'items', 1, 'name'],
     })
-    expect(controller.getErrors()[requiredIssue.instanceKey]).toEqual(['必填'])
+    expect(controller.errors.value[requiredIssue.instanceKey]).toEqual(['必填'])
 
     controller.setInstanceTouched(requiredIssue.address)
     const innerRowId = requiredIssue.scope.at(-1)!.rowId
     const parentScope = requiredIssue.scope.slice(0, -1)
     controller.moveRow('items-scope', innerRowId, 0, parentScope)
     expect(controller.getInstanceMeta(requiredIssue.address).touched).toBe(true)
-    expect(controller.getErrors()[requiredIssue.instanceKey]).toEqual(['必填'])
-    expect(controller.getIssues().find(issue => issue.instanceKey === requiredIssue.instanceKey)?.valuePath)
+    expect(controller.errors.value[requiredIssue.instanceKey]).toEqual(['必填'])
+    expect(controller.issues.value.find(issue => issue.instanceKey === requiredIssue.instanceKey)?.valuePath)
       .toEqual(['groups', 0, 'items', 0, 'name'])
 
     controller.setInstanceValue(requiredIssue.address, 'pending')
@@ -379,8 +369,8 @@ describe('configForm scoped controller', () => {
     expect(asyncSignal.aborted).toBe(true)
     releaseAsync('late error')
     await expect(pending).resolves.toBe(false)
-    expect(controller.getErrors()).not.toHaveProperty(requiredIssue.instanceKey)
-    expect(controller.getMeta().fields).not.toHaveProperty(requiredIssue.instanceKey)
+    expect(controller.errors.value).not.toHaveProperty(requiredIssue.instanceKey)
+    expect(controller.meta.value.fields).not.toHaveProperty(requiredIssue.instanceKey)
   })
 
   it('aborts validation owned by an unkeyed scope invalidated by replaceValues', async () => {
@@ -403,11 +393,11 @@ describe('configForm scoped controller', () => {
       },
       valueScope: { field: 'rows', kind: 'array' },
     }]
-    const model = createModel<ReplaceAsyncValues>({ rows: [{ value: 'before' }] })
-    const controller = createConfigFormController<ReplaceAsyncValues>({
+    const model = shallowRef<ReplaceAsyncValues>({ rows: [{ value: 'before' }] })
+    const controller = useForm<ReplaceAsyncValues>({
       createRowId: createRowIdFactory(),
       fields: () => fields,
-      model: model.adapter,
+      values: model,
     })
     const instance = controller.listFieldInstances('replace-value')[0]!
     controller.setInstanceTouched(instance.address)
@@ -416,23 +406,23 @@ describe('configForm scoped controller', () => {
     controller.setValues({ rows: [{ value: 'after' }] }, true)
     expect(signal.aborted).toBe(true)
     expect(controller.listFieldInstances('replace-value')[0]!.instanceKey).not.toBe(instance.instanceKey)
-    expect(controller.getMeta().fields).not.toHaveProperty(instance.instanceKey)
+    expect(controller.meta.value.fields).not.toHaveProperty(instance.instanceKey)
     release('late replacement error')
     await expect(pending).resolves.toBe(false)
-    expect(controller.getErrors()).not.toHaveProperty(instance.instanceKey)
+    expect(controller.errors.value).not.toHaveProperty(instance.instanceKey)
   })
 
   it.each(['instance', 'node'] as const)('keeps form readonly above scoped %s overrides', async (key) => {
-    const model = createModel(nestedInitial())
+    const model = shallowRef(nestedInitial())
     const onSubmit = vi.fn()
     const validator = vi.fn()
     let readonly = true
     let states: Record<string, { readonly: boolean }> = {}
-    const controller = createConfigFormController<NestedValues>({
+    const controller = useForm<NestedValues>({
       fields: () => nestedFields({ readonly: true, validator } as never),
-      model: model.adapter,
+      values: model,
       onSubmit,
-      reactionStates: () => states,
+      reactionProjection: () => ({ states }),
       readonly: () => () => readonly,
     })
     const items = controller.listFieldInstances('item-name')
@@ -442,15 +432,15 @@ describe('configForm scoped controller', () => {
     ]))
 
     await expect(controller.validateInstance(items[1]!.address)).resolves.toBe(true)
-    await expect(controller.submit()).resolves.toBe(true)
+    await expect(controller.handleSubmit()()).resolves.toBe(true)
     expect(validator).not.toHaveBeenCalled()
-    expect(controller.getErrors()).toEqual({})
+    expect(controller.errors.value).toEqual({})
     expect(onSubmit).toHaveBeenCalledWith(nestedInitial())
     expect(items.every(instance => !controller.getInstanceMeta(instance.address).touched)).toBe(true)
 
     readonly = false
     await expect(controller.validateInstance(items[1]!.address)).resolves.toBe(false)
-    expect(controller.getIssues()).toEqual([expect.objectContaining({
+    expect(controller.issues.value).toEqual([expect.objectContaining({
       code: 'required',
       instanceKey: items[1]!.instanceKey,
     })])
@@ -460,9 +450,9 @@ describe('configForm scoped controller', () => {
 
   it('preserves hidden and disabled submission policies under form readonly', async () => {
     interface PolicyValues { rows: Array<Record<string, string>> }
-    const model = createModel<PolicyValues>({ rows: [{ disabled: '', hidden: '', kept: '', visible: '' }] })
+    const model = shallowRef<PolicyValues>({ rows: [{ disabled: '', hidden: '', kept: '', visible: '' }] })
     const onSubmit = vi.fn()
-    const controller = createConfigFormController<PolicyValues>({
+    const controller = useForm<PolicyValues>({
       fields: () => [{
         component: 'section',
         id: 'rows',
@@ -474,20 +464,20 @@ describe('configForm scoped controller', () => {
         ] },
         valueScope: { field: 'rows', kind: 'array' },
       }],
-      model: model.adapter,
+      values: model,
       onSubmit,
-      reactionStates: () => Object.fromEntries(['disabled', 'hidden', 'kept', 'visible'].map(id => [id, { readonly: false }])),
+      reactionProjection: () => ({ states: Object.fromEntries(['disabled', 'hidden', 'kept', 'visible'].map(id => [id, { readonly: false }])) }),
       readonly: () => true,
     })
 
-    await expect(controller.submit()).resolves.toBe(true)
+    await expect(controller.handleSubmit()()).resolves.toBe(true)
     expect(onSubmit).toHaveBeenCalledWith({ rows: [{ kept: '', visible: '' }] })
-    expect(controller.getMeta().touched).toBe(false)
+    expect(controller.meta.value.touched).toBe(false)
   })
 
   it('submits natural JSON with instance policies and deeply rebuilds reset baseline', async () => {
     const initial = nestedInitial()
-    const model = createModel(initial)
+    const model = shallowRef(initial)
     const onSubmit = vi.fn()
     const fields = nestedFields({ readonly: true })
     const root = fields[0] as Extract<ConfigFormNode<NestedValues, string>, { field: unknown }>
@@ -500,14 +490,14 @@ describe('configForm scoped controller', () => {
     const groupField = (groupContainer.slots!.default as ConfigFormNode<NestedValues, string>[])[0] as Extract<ConfigFormNode<NestedValues, string>, { field: unknown }>
     groupField.disabled = true
 
-    const controller = createConfigFormController<NestedValues>({
+    const controller = useForm<NestedValues>({
       createRowId: createRowIdFactory(),
       fields: () => fields,
-      model: model.adapter,
+      values: model,
       onSubmit,
     })
 
-    await expect(controller.submit()).resolves.toBe(true)
+    await expect(controller.handleSubmit()()).resolves.toBe(true)
     expect(onSubmit).toHaveBeenCalledWith({
       groups: [
         {
@@ -527,11 +517,11 @@ describe('configForm scoped controller', () => {
     controller.setErrors({ [item.instanceKey]: ['error'] })
     initial.groups[0]!.items[0]!.name = 'mutated source'
 
-    await expect(controller.resetFields()).resolves.toBe(true)
-    expect(model.read()).toEqual(nestedInitial())
-    expect(controller.getErrors()).toEqual({})
-    expect(controller.getMeta()).toMatchObject({ dirty: false, touched: false })
-    expect(Object.values(controller.getMeta().fields).every(meta => !meta.dirty && !meta.touched)).toBe(true)
+    await expect(controller.resetForm()).resolves.toBe(true)
+    expect(model.value).toEqual(nestedInitial())
+    expect(controller.errors.value).toEqual({})
+    expect(controller.meta.value).toMatchObject({ dirty: false, touched: false })
+    expect(Object.values(controller.meta.value.fields).every(meta => !meta.dirty && !meta.touched)).toBe(true)
   })
 
   it('accepts compiler valueSchema and includes address/scope in instance lifecycle input', async () => {
@@ -547,13 +537,13 @@ describe('configForm scoped controller', () => {
       scopedFields: [{ field: 'label', nodeId: 'compiled-label', scopeId: 'compiled-lines' }],
       valueScopes: [{ field: 'lines', kind: 'array', nodeId: 'compiled-lines' }],
     }
-    const model = createModel<CompiledValues>({ lines: [{ label: 'before' }] })
+    const model = shallowRef<CompiledValues>({ lines: [{ label: 'before' }] })
     const lifecycles: ConfigFormLifecycleContext<CompiledValues>[] = []
     const onFieldChange = vi.fn()
-    const controller = createConfigFormController<CompiledValues>({
+    const controller = useForm<CompiledValues>({
       createRowId: createRowIdFactory(),
       fields: () => fields,
-      model: model.adapter,
+      values: model,
       onFieldChange,
       onLifecycle: (kind, context) => {
         if (kind === 'form.valuesChange')
@@ -566,7 +556,7 @@ describe('configForm scoped controller', () => {
     controller.applyFieldInstanceChange({ address: instance.address, value: 'after' })
     await Promise.resolve()
 
-    expect(model.read()).toEqual({ lines: [{ label: 'after' }] })
+    expect(model.value).toEqual({ lines: [{ label: 'after' }] })
     expect(onFieldChange).toHaveBeenCalledWith(expect.objectContaining({
       address: instance.address,
       field: 'label',

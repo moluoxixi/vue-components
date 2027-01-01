@@ -1,4 +1,5 @@
 import type { ConfigFormScopePath } from '@moluoxixi/config-form-core'
+import type { FormConfiguration, FormSubmitValues } from './form-actions'
 import type { ConfigFormMeta } from './meta'
 import type {
   ConfigFormErrors,
@@ -42,7 +43,14 @@ export interface ConfigFormEmits<TValues extends ConfigFormValues = ConfigFormVa
   /** dirty 或 touched 状态变化后触发。 */
   (event: 'metaChange', meta: ConfigFormMeta): void
   /** submit 校验通过后触发。 */
-  (event: 'submit', values: TValues): void
+  (event: 'submit', values: FormSubmitValues<TValues>): void
+  /** 字段错误集合变更时触发。 */
+  (event: 'errorsChange', errors: ConfigFormErrors): void
   /** submit 校验未通过时触发，透出 Headless 标准错误集合。 */
   (event: 'error', errors: ConfigFormErrors): void
 }
+
+export type FormNotifications<T extends ConfigFormValues> = Pick<
+  FormConfiguration<T>,
+  'onChange' | 'onError' | 'onErrorsChange' | 'onFieldChange' | 'onMetaChange' | 'onSubmit'
+>

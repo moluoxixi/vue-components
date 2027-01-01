@@ -22,6 +22,7 @@ ConfigForm 的 Vue 工程，也可选择导出用于已有项目的 ConfigForm �
 | [Headless](./headless/README.md)                                          | 字段模型、状态、校验与提交                       |
 | [Runtime](./runtime/README.md)                                            | Vue 配置表单与 Renderer                          |
 | [Element Plus](./element/README.md) / [Ant Design Vue](./antd/README.md)  | 生产 UI 适配                                     |
+| [Reka UI](./plugin-reka-ui/README.md)                                     | 可选运行时插件，支持配置化与手写表单             |
 | [Model](./model/README.md)                                                | 项目文档、资产、事务与 Repository                |
 | [Compiler](./compiler/README.md) / [Vue backend](./vue-backend/README.md) | Canonical IR 与 Runtime 投影                     |
 | [Designer](./designer/README.md)                                          | 单 Surface 设计器与物料注册                      |

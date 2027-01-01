@@ -1,28 +1,26 @@
 <script setup lang="ts">
-import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
+import type { FormSubmitValues } from '@moluoxixi/config-form-headless'
 import type { ElementKnownValues } from '../types'
 import { ElementConfigForm } from '@moluoxixi/config-form-element'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { ElButton } from 'element-plus'
 import { computed, shallowRef } from 'vue'
 import { createElementKnownValues, elementContainerFields } from '../services'
 
-const model = shallowRef<ElementKnownValues>(createElementKnownValues('container'))
-const submitted = shallowRef<Partial<ElementKnownValues>>({})
+const form = useForm<ElementKnownValues>({ fields: elementContainerFields, initialValues: createElementKnownValues('container') })
+const submitted = shallowRef<FormSubmitValues<ElementKnownValues>>({})
 const submittedText = computed(() => JSON.stringify(submitted.value, null, 2))
 
-function submit(values: ConfigFormValues): void {
-  submitted.value = values as ElementKnownValues
+function submit(values: FormSubmitValues<ElementKnownValues>): void {
+  submitted.value = values
 }
-const modelPort = createConfigFormModel(model)
 </script>
 
 <template>
   <section class="config-form-demo__section" data-testid="element-container-scenario">
     <ElementConfigForm
-      :model="modelPort"
+      :form="form"
       data-testid="element-container-form"
-      :fields="elementContainerFields"
       gap="16px"
       :layout-attrs="{ id: 'element-container-row' }"
       @submit="submit"

@@ -1,17 +1,17 @@
 <script setup lang="ts" generic="TValues extends ConfigFormValues = ConfigFormValues">
 import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
-import type { ConfigFormRendererEmits, ConfigFormRendererExpose, ConfigFormRendererProps } from './types'
-import type { RendererControllerState } from './types/internal'
-import { computed, defineComponent, nextTick, useAttrs, useId, useTemplateRef } from 'vue'
+import type { ConfigFormRendererEmits, ConfigFormRendererExpose, ConfigFormRendererNode, ConfigFormRendererProps } from './types'
+import { computed, defineComponent, nextTick, useAttrs, useId, useTemplateRef, watch } from 'vue'
+import { createFormRuntime, projectRuntimeFields } from '../runtime'
 import {
   useDesignInteractionGuard,
-  useRendererController,
   useRendererDataLifecycle,
   useRendererLayout,
   useRuntimeEditorBridge,
 } from './composables'
 import { createRendererBindingService } from './services/binding'
 import { createComponentListenerService } from './services/component-listeners'
+import { createRendererNotifications } from './services/notifications'
 import { createRendererPipeline } from './services/renderer-pipeline'
 import { createBem } from './services/rendering'
 
@@ -44,18 +44,24 @@ const attrs = useAttrs()
 const formRef = useTemplateRef<HTMLFormElement>('formRef')
 const formId = useId()
 
-let controller: RendererControllerState<TValues>
-const dataLifecycle = useRendererDataLifecycle({ props, emit, controller: () => controller })
-controller = useRendererController({
-  emit,
-  props,
-  onScopeInvalidated: dataLifecycle.cancelScope,
-  onLifecycle: dataLifecycle.lifecycle,
-  shouldRunLifecycle: dataLifecycle.hasLifecycle,
+const dataLifecycle = useRendererDataLifecycle({ props, emit })
+const runtime = computed(() => props.runtime && createFormRuntime({
+  ...props.runtime,
+  components: { ...props.runtime.components, ...props.components },
+}))
+const fields = computed(() => {
+  const nodes = props.form.fields.value as ConfigFormRendererNode<TValues>[]
+  return runtime.value ? projectRuntimeFields(nodes, runtime.value) : nodes
 })
-const { meta, model } = controller
-const resetFields = () => controller.resetFields()
-const validationIssues = computed(() => controller.getIssues())
+const validationIssues = computed(() => props.form.issues.value)
+const meta = computed(() => props.form.meta.value)
+const actions = computed(() => ({
+  meta: meta.value,
+  model: props.form.values.value,
+  resetForm: () => props.form.resetForm(),
+  submit,
+  validating: props.form.isValidating.value,
+}))
 
 function revealInstance(instanceKey: string): void {
   const target = Array.from(formRef.value?.querySelectorAll<HTMLElement>('[data-instance-key]') ?? []).find(
@@ -70,14 +76,14 @@ function revealInstance(instanceKey: string): void {
 }
 
 function scrollToFirstError(): void {
-  const first = controller.getIssues()[0]
+  const first = validationIssues.value[0]
   if (first)
     revealInstance(first.instanceKey)
 }
 
 async function submit(): Promise<boolean> {
-  const result = await controller.submit()
-  if (props.focusFirstError && controller.getIssues().length > 0) {
+  const result = await props.form.handleSubmit()()
+  if (props.focusFirstError && validationIssues.value.length > 0) {
     await nextTick()
     scrollToFirstError()
   }
@@ -94,21 +100,35 @@ const componentListeners = createComponentListenerService({
 const binding = createRendererBindingService(props)
 const { activePresentationLayout, responsiveLabelWidths, responsiveLayouts } = useRendererLayout(props)
 const bem = createBem(() => props.namespace)
-const renderLayout = createRendererPipeline({
+const { renderLayout, clearBindings } = createRendererPipeline({
   activePresentationLayout,
   bem,
   binding,
-  cancelScope: dataLifecycle.cancelScope,
   componentListeners,
-  controller,
   designGuard,
   editorBridge,
   formId,
   getOptionState: dataLifecycle.data.getOptionState,
+  // Conditions and slots read the same protected values as hand-written controls.
+  get fields() { return fields.value },
+  get values() { return props.form.values.value },
   props,
   responsiveLabelWidths,
   responsiveLayouts,
 })
+
+const notifications = createRendererNotifications<TValues>(emit, {
+  onScopeInvalidated: dataLifecycle.cancelScope,
+  onLifecycle: dataLifecycle.lifecycle,
+  shouldRunLifecycle: dataLifecycle.hasLifecycle,
+})
+watch(() => props.form, (form, _, cleanup) => {
+  const detach = form.connectRenderer(notifications)
+  cleanup(() => {
+    clearBindings()
+    detach()
+  })
+}, { immediate: true, flush: 'sync' })
 
 const formAttrs = computed<Record<string, unknown>>(() => ({
   ...attrs,
@@ -129,45 +149,14 @@ function scrollToField(field: (keyof TValues & string) | string): void {
 }
 
 defineExpose<ConfigFormRendererExpose<TValues>>({
-  appendRow: controller.appendRow,
-  applyFieldInstanceChange: controller.applyFieldInstanceChange,
-  clearInstanceValidate: controller.clearInstanceValidate,
-  clearValidate: controller.clearValidate,
-  duplicateRow: controller.duplicateRow,
+  get form() { return props.form },
   getDataSourceState: dataLifecycle.data.getDataSourceState,
-  getErrors: controller.getErrors,
-  getFieldMeta: controller.getFieldMeta,
-  getInstanceErrors: controller.getInstanceErrors,
-  getInstanceKey: controller.getInstanceKey,
-  getInstanceMeta: controller.getInstanceMeta,
-  getInstanceValue: controller.getInstanceValue,
-  getIssues: controller.getIssues,
-  getMeta: controller.getMeta,
   getOptionState: dataLifecycle.data.getOptionState,
-  getValidating: controller.getValidating,
-  getValue: controller.getValue,
-  getValues: controller.getValues,
   getVariables: dataLifecycle.data.getVariables,
-  insertRow: controller.insertRow,
-  isInstanceValidating: controller.isInstanceValidating,
-  listFieldInstances: controller.listFieldInstances,
-  listRows: controller.listRows,
   loadDataSource: (sourceId, options) => dataLifecycle.data.loadDataSource(sourceId, options),
-  moveRow: controller.moveRow,
-  removeRow: controller.removeRow,
-  resetFields: controller.resetFields,
   scrollToField,
   scrollToFirstError,
-  setErrors: controller.setErrors,
-  setInstanceTouched: controller.setInstanceTouched,
-  setInstanceValue: controller.setInstanceValue,
-  setTouched: controller.setTouched,
-  setValue: controller.setValue,
-  setValues: controller.setValues,
   submit,
-  validate: controller.validate,
-  validateField: controller.validateField,
-  validateInstance: controller.validateInstance,
 })
 </script>
 
@@ -199,17 +188,9 @@ defineExpose<ConfigFormRendererExpose<TValues>>({
     </section>
     <ConfigFormTree />
 
-    <slot
-      v-bind="{
-        meta,
-        model,
-        submit,
-        resetFields,
-        validating: controller.getValidating(),
-      }"
-    />
+    <slot v-bind="actions" />
     <div v-if="$slots.actions" data-config-form-actions :data-sticky="props.stickyActions || undefined">
-      <slot name="actions" v-bind="{ meta, model, submit, resetFields, validating: controller.getValidating() }" />
+      <slot name="actions" v-bind="actions" />
     </div>
   </form>
 </template>

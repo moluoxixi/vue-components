@@ -20,7 +20,7 @@ import type {
   ResolvedFormNode,
 } from '../../types'
 
-/** Compiler-owned natural value topology consumed by the Headless controller. */
+/** Compiler-owned natural value topology passed to useForm. */
 export interface ConfigFormSurfaceRuntimeValueSchema {
   readonly valueScopes: readonly ConfigFormValueScopeDefinition[]
   readonly scopedFields: readonly ConfigFormScopedFieldDefinition[]
@@ -91,7 +91,7 @@ export type ReadonlyAdapter = (context: ReadonlyRenderContext) => VNodeChild
 /** 只读展示适配器上下文。 */
 export interface ReadonlyRenderContext {
   /** 当前表单的响应式 values 视图。 */
-  values: FormValues
+  values: Readonly<FormValues>
   /** 当前字段的原始值。 */
   value: unknown
   /** 当前字段名。 */

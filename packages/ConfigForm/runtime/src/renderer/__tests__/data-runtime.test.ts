@@ -19,8 +19,8 @@ describe('renderer page variables and data sources', () => {
     snapshot.last = 'changed'
     expect(api.getVariables().last).toBe(1)
 
-    api.setValue('result', 100)
-    await api.resetFields()
+    api.form.setValue('result', 100)
+    await api.form.resetForm()
 
     expect(values.value.result).toBe(0)
     expect(api.getVariables()).toEqual({ first: 0, next: 1, last: 1 })
@@ -28,9 +28,11 @@ describe('renderer page variables and data sources', () => {
 
   it('shares a named source and cache between option and explicit consumers', async () => {
     const request = vi.fn(async () => response([{ label: 'A', value: 'a' }]))
+    const onVariablesChange = vi.fn()
+    const onDataSourceStateChange = vi.fn()
     const { api, wrapper } = await fixture({
       configForm: true,
-      props: { dataSourceHost: { request } },
+      props: { dataSourceHost: { request }, onVariablesChange, onDataSourceStateChange },
       plan: plan({
         runtime: { dataSources: [source()], variables: [{ id: 'v', name: 'V', initialValue: 1 }] },
         optionBindings: [binding()],
@@ -42,25 +44,24 @@ describe('renderer page variables and data sources', () => {
     await api.loadDataSource('choices')
     expect(request).toHaveBeenCalledTimes(1)
     expect(api.getDataSourceState('choices')).toMatchObject({ status: 'success', scopeKey: '[]' })
-    expect(wrapper.emitted('variablesChange')).toEqual([[{ v: 1 }]])
+    expect(onVariablesChange.mock.calls).toEqual([[{ v: 1 }]])
+    expect(wrapper.emitted('variablesChange')).toEqual(onVariablesChange.mock.calls)
+    expect(wrapper.emitted('dataSourceStateChange')).toEqual(onDataSourceStateChange.mock.calls)
     const state = api.getOptionState(address)!
     ;(state.options[0] as Record<string, unknown>).label = 'mutated'
     expect(api.getOptionState(address)!.options[0]).toEqual({ label: 'A', value: 'a' })
-    expect(() => structuredClone(wrapper.emitted('dataSourceStateChange'))).not.toThrow()
+    expect(() => structuredClone(onDataSourceStateChange.mock.calls)).not.toThrow()
   })
 
   it('resolves readonly component props from the same option state and preserves static options', async () => {
     const render = vi.fn(({ componentProps }) => JSON.stringify(componentProps.options))
     const { wrapper } = await fixture({
-      props: {
-        readonly: true,
-        readonlyRender: render,
-        dataSourceHost: { request: async () => response(['remote']) },
-        fields: [
-          { id: 'choice', field: 'choice', component: Control },
-          { id: 'second', field: 'second', component: Control, props: { options: ['static'] } },
-        ],
-      },
+      readonly: true,
+      fields: [
+        { id: 'choice', field: 'choice', component: Control },
+        { id: 'second', field: 'second', component: Control, props: { options: ['static'] } },
+      ],
+      props: { readonlyRender: render, dataSourceHost: { request: async () => response(['remote']) } },
       plan: plan({ runtime: { variables: [], dataSources: [source()] }, optionBindings: [binding()] }),
     })
 
@@ -82,7 +83,7 @@ describe('renderer page variables and data sources', () => {
       }),
     })
 
-    api.setValue('country', 'b')
+    api.form.setValue('country', 'b')
     expect(request).toHaveBeenCalledTimes(2)
     expect(request.mock.calls[0]![1].aborted).toBe(true)
     pending[1]!.resolve(response(['B']))
@@ -91,7 +92,7 @@ describe('renderer page variables and data sources', () => {
     await flushPromises()
     expect(api.getOptionState(address)?.options).toEqual(['B'])
     const events = wrapper.emitted('dataSourceStateChange')!.length
-    api.setValue('result', 123)
+    api.form.setValue('result', 123)
     expect(request).toHaveBeenCalledTimes(2)
     expect(wrapper.emitted('dataSourceStateChange')!.length).toBe(events)
   })
@@ -110,7 +111,7 @@ describe('renderer page variables and data sources', () => {
 
     expect(request).toHaveBeenCalledTimes(1)
     const explicit = api.loadDataSource('choices', { params: { q: 'a' } })
-    api.setValue('country', 'b')
+    api.form.setValue('country', 'b')
     expect(request).toHaveBeenCalledTimes(2)
     expect(request.mock.calls[0]![1].aborted).toBe(false)
     calls[1]!.resolve(response(['B']))
@@ -162,7 +163,7 @@ describe('renderer page variables and data sources', () => {
     const onState = vi.fn()
     const { api, wrapper } = await fixture({ props: { dataSourceHost: { request }, onDataSourceStateChange: onState }, plan: runtimePlan })
 
-    await api.resetFields()
+    await api.form.resetForm()
     expect(request.mock.calls[0]![1].aborted).toBe(true)
     await wrapper.setProps({ plan: structuredClone(runtimePlan) })
     await flushPromises()

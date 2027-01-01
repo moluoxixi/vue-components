@@ -12,7 +12,7 @@ export type ConfigFormNodeValueScope = Omit<
   'nodeId' | 'parentId'
 >
 
-/** Compiler-ready value topology accepted by the Headless controller. */
+/** Compiler-provided value topology accepted by useForm. */
 export interface ConfigFormValueSchema {
   valueScopes: readonly ConfigFormValueScopeDefinition[]
   scopedFields: readonly ConfigFormScopedFieldDefinition[]

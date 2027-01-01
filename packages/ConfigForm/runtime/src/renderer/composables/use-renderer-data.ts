@@ -10,7 +10,6 @@ import type {
 import type { ConfigFormFieldAddress, ConfigFormValues } from '@moluoxixi/config-form-headless'
 import type { ConfigFormSurfaceRuntimeLoadOptions, ConfigFormSurfaceRuntimeOptionState } from '../../runtime'
 import type { ConfigFormRendererEmits, ConfigFormRendererProps } from '../types'
-import type { RendererControllerState } from '../types/internal'
 import {
   cloneConfigFormDataValue,
   collectConfigFormValueReferences,
@@ -51,7 +50,6 @@ interface RequestEntry {
 export function useRendererData<TValues extends ConfigFormValues>(options: {
   props: Readonly<ConfigFormRendererProps<TValues>>
   emit: ConfigFormRendererEmits<TValues>
-  controller: () => RendererControllerState<TValues>
   canPublish: () => boolean
 }) {
   const { props } = options
@@ -78,10 +76,11 @@ export function useRendererData<TValues extends ConfigFormValues>(options: {
   }
 
   function readContext(scope: ConfigFormScopePath = [], nodeId: string | undefined = scope.at(-1)?.scopeId): ConfigFormValueContext {
+    if (!props.plan)
+      return { variables: getVariables() }
     return createRendererValueContext(
-      props.plan,
-      options.controller(),
-      options.controller().getValues(),
+      props.form,
+      props.form.getValues(),
       scope,
       nodeId,
       getVariables(),
@@ -390,12 +389,12 @@ export function useRendererData<TValues extends ConfigFormValues>(options: {
         }
       }
     }
-    const instances = options.controller().listFieldInstances()
     const bindings = props.plan?.optionBindings ?? []
+    const instances = bindings.length ? props.form.listFieldInstances() : []
     const validKeys = new Set(instances.map(instance => `option:${instance.instanceKey}`))
     consumers.forEach((consumer) => {
       if ((consumer.address && (!validKeys.has(consumer.key) || !bindings.some(binding => binding.nodeId === consumer.address?.nodeId)))
-        || !isRendererScopeActive(options.controller(), consumer.scope)) {
+        || !isRendererScopeActive(props.form, consumer.scope)) {
         remove(consumer)
       }
     })
@@ -419,7 +418,7 @@ export function useRendererData<TValues extends ConfigFormValues>(options: {
     try {
       if (!enabled || !engine || !options.canPublish())
         throw new ConfigFormDataSourceError('CONFIG_FORM_DATA_SOURCE_INACTIVE', 'Data-source loading requires a mounted non-design Renderer.', sourceId)
-      if (!isRendererScopeActive(options.controller(), scope))
+      if (!isRendererScopeActive(props.form, scope))
         throw new ConfigFormDataSourceError('CONFIG_FORM_DATA_SOURCE_SCOPE_REMOVED', 'The data-source row no longer exists.', sourceId)
       consumer = createConsumer(`load:${JSON.stringify([sourceId, scope])}`, sourceId, scope)
       const prepared = prepareRequest(sourceId, settings.params, readContext(scope))
@@ -455,7 +454,7 @@ export function useRendererData<TValues extends ConfigFormValues>(options: {
   function getOptionState(address: ConfigFormFieldAddress): ConfigFormSurfaceRuntimeOptionState | undefined {
     void revision.value
     try {
-      const consumer = consumers.get(`option:${options.controller().getInstanceKey(address)}`)
+      const consumer = consumers.get(`option:${props.form.getInstanceKey(address)}`)
       if (!consumer)
         return undefined
       return cloneConfigFormDataValue({ ...consumer.state, options: Array.isArray(consumer.state.data) ? consumer.state.data : [] })

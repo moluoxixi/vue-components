@@ -8,7 +8,7 @@ import type {
   AntdConfigFormSlots,
 } from '../../../types'
 import { ConfigFormRenderer, createConfigFormRendererExpose } from '@moluoxixi/config-form'
-import { computed, useTemplateRef } from 'vue'
+import { computed, getCurrentInstance, provide, useTemplateRef } from 'vue'
 import { resolveAntdConfigFormFieldBinding } from '../../../adapters'
 import { ANTD_CONFIG_FORM_COMPONENTS } from '../../../registries'
 import '../../../styles/index.scss'
@@ -28,6 +28,7 @@ const props = withDefaults(defineProps<AntdConfigFormProps<TValues>>(), {
 
 const emit = defineEmits<AntdConfigFormEmits<TValues>>()
 defineSlots<AntdConfigFormSlots<TValues>>()
+provide('moluoxixi:config-form:renderer-events', { owner: getCurrentInstance(), emit })
 const rendererRef = useTemplateRef<ConfigFormRendererExpose<TValues>>('rendererRef')
 const expose: AntdConfigFormExpose<TValues> = createConfigFormRendererExpose(rendererRef)
 const components = computed(() => ({
@@ -51,11 +52,6 @@ defineExpose(expose)
     default-value-prop="value"
     namespace="mx-antd-config-form"
     :resolve-binding="resolveBinding"
-    @change="emit('change', $event)"
-    @error="emit('error', $event)"
-    @field-change="emit('fieldChange', $event)"
-    @meta-change="emit('metaChange', $event)"
-    @submit="emit('submit', $event)"
   >
     <template #default="slotProps">
       <slot v-bind="slotProps" />

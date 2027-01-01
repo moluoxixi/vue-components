@@ -15,6 +15,13 @@ export function applyConfigFormReactions<TValues extends ConfigFormValues>(
   nodes: ConfigFormNode<TValues, unknown, unknown, unknown>[],
   inputValues: TValues,
 ): ConfigFormReactionProjection<TValues> {
-  const reactions = collectAllConfigFormNodes(nodes).flatMap(node => node.reactions ?? [])
+  return applyNodeReactions(collectAllConfigFormNodes(nodes), inputValues)
+}
+
+export function applyNodeReactions<TValues extends ConfigFormValues>(
+  nodes: ConfigFormNode<TValues, unknown, unknown, unknown>[],
+  inputValues: TValues,
+): ConfigFormReactionProjection<TValues> {
+  const reactions = nodes.flatMap(node => node.reactions ?? [])
   return applyConfigFormReactionList(reactions, inputValues)
 }

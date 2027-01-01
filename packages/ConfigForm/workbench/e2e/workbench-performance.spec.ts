@@ -4,8 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
-import { openProperties, openWorkspaceResource, setWorkbenchDevice, showWorkbenchDesign } from './helpers'
-import { projectJSON } from './performance-fixture'
+import { openProperties, openWorkspaceResource } from './helpers'
+import { clickTitle, openPerformanceProject } from './performance-fixture'
 import { canvas, coldStart, dragFrames, node, preview, response, viewer } from './performance-probes'
 
 const samples = Number(process.env.CF_PERF_SAMPLES ?? 20)
@@ -27,36 +27,14 @@ function ids(page: Page, frame = canvas) {
 }
 
 async function openProject(page: Page, size: number) {
-  await page.locator('[data-create-trigger="project-manager-import"]').click()
-  const pane = page.locator('.json-import-pane')
-  await pane.getByRole('textbox', { name: 'Config Model JSON' }).fill(await projectJSON(size))
-  await pane.getByRole('button', { name: 'Analyze JSON' }).click()
-  const nodes = pane.locator('.json-import-report dt', { hasText: /^Nodes$/ }).locator('..').locator('dd')
-  await expect(nodes).toHaveText(String(size))
-  await pane.getByRole('button', { name: 'Create imported project' }).click()
-  await page.locator('.page-manager__link').first().click()
-  await showWorkbenchDesign(page)
-  await setWorkbenchDevice(page, 'Tablet')
-  await openProperties(page)
-
-  const runtime = page.frameLocator(canvas)
-  await expect(runtime.locator(node)).toHaveCount(size)
-  await expect(runtime.locator('input')).toHaveCount(size - 4)
-  await expect(runtime.locator(node).nth(3)).toHaveText('Title 3')
+  await openPerformanceProject(page, size)
   const order = await ids(page) // The importer remaps IDs.
   expect(order.every(Boolean) && new Set(order).size === size).toBe(true)
   return order
 }
 
 async function selectTitle(page: Page, index: number) {
-  const title = page.frameLocator(canvas).locator(node).nth(index)
-  const close = page.getByRole('button', { name: 'Close resources' })
-  if (await close.isVisible())
-    await close.click()
-  await title.scrollIntoViewIfNeeded()
-  await expect(title).toBeInViewport()
-  const box = (await title.boundingBox())!
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  const title = await clickTitle(page, index)
   const handle = page.locator(`[data-designer-drag-node-id="${await title.getAttribute('data-config-node-id')}"]`)
   await expect(handle).toBeVisible()
   return handle
@@ -74,7 +52,7 @@ async function drag(page: Page, order: string[]) {
     page.mouse.move(target.x + target.width * 0.25, y))
   await expect(runtime.locator(node).nth(2)).toHaveAttribute('data-config-node-state', /candidate/)
   await expect(page.locator('[data-designer-drag-overlay]')).toBeVisible()
-  const frames = await dragFrames(page, target.x + target.width * 0.75, y)
+  const frames = await dragFrames(page, () => page.mouse.move(target.x + target.width * 0.75, y, { steps: 24 }))
   const drop = await response(page, { kind: 'drop', id: order[3]! }, () => page.mouse.up())
   const expected = [...order]
   expected.splice(3, 1)

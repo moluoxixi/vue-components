@@ -171,7 +171,7 @@ describe('config form binding resolution', () => {
         success: true,
         value: {
           component: { moduleSpecifier: '@moluoxixi/config-form-element', importName: 'ElementConfigForm' },
-          model: { moduleSpecifier: '@moluoxixi/config-form-headless', importName: 'createConfigFormModel' },
+          useForm: { moduleSpecifier: '@moluoxixi/config-form-headless', importName: 'useForm' },
           styleImports: ['fixture-theme/styles.css'],
           dependencies: {
             '@moluoxixi/config-form-element': '1.0.0',

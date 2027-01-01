@@ -8,7 +8,7 @@ import type {
   ElementConfigFormSlots,
 } from '../../../types'
 import { ConfigFormRenderer, createConfigFormRendererExpose } from '@moluoxixi/config-form'
-import { computed, useTemplateRef } from 'vue'
+import { computed, getCurrentInstance, provide, useTemplateRef } from 'vue'
 import { ELEMENT_CONFIG_FORM_COMPONENTS } from '../../../registries'
 import '../../../styles/index.scss'
 
@@ -27,6 +27,7 @@ const props = withDefaults(defineProps<ElementConfigFormProps<TValues>>(), {
 
 const emit = defineEmits<ElementConfigFormEmits<TValues>>()
 defineSlots<ElementConfigFormSlots<TValues>>()
+provide('moluoxixi:config-form:renderer-events', { owner: getCurrentInstance(), emit })
 const rendererRef = useTemplateRef<ConfigFormRendererExpose<TValues>>('rendererRef')
 const expose: ElementConfigFormExpose<TValues> = createConfigFormRendererExpose(rendererRef)
 const components = computed(() => ({
@@ -43,11 +44,6 @@ defineExpose(expose)
     v-bind="{ ...$attrs, ...props }"
     :components="components"
     namespace="mx-element-config-form"
-    @change="emit('change', $event)"
-    @error="emit('error', $event)"
-    @field-change="emit('fieldChange', $event)"
-    @meta-change="emit('metaChange', $event)"
-    @submit="emit('submit', $event)"
   >
     <template #default="slotProps">
       <slot v-bind="slotProps" />

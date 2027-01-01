@@ -11,7 +11,7 @@ import type { SurfaceNode } from '@moluoxixi/config-form-model'
 import type { Component } from 'vue'
 import type { DesignerPropertyFormEntry, DesignerPropertyFormLayout, DesignerPropertyParseResult } from '../../types'
 import { useDesignerLocale } from '@designer/locale'
-import { defineField } from '@moluoxixi/config-form-headless'
+import { defineField, useForm } from '@moluoxixi/config-form-headless'
 import { computed, markRaw, toRaw } from 'vue'
 import { useDesignerPropertyFormState } from '../../composables'
 import { DEFAULT_DESIGNER_PROPERTY_CONTROLS } from '../../constants/property-controls'
@@ -75,7 +75,7 @@ function fieldValue(entry: DesignerPropertyFormEntry): unknown {
   return match ? Number(match[1]) : value
 }
 
-const { captureCommit, commit, entriesByField, errors, fieldKey, model, modelPort } = useDesignerPropertyFormState({
+const { captureCommit, commit, entriesByField, errors, fieldKey, model, values } = useDesignerPropertyFormState({
   entries: () => props.entries,
   identity: () => props.identity ?? props.node?.id,
   readonly: () => props.readonly,
@@ -199,6 +199,7 @@ function field(entry: DesignerPropertyFormEntry): ConfigFormField {
 }
 
 const fields = computed(() => props.layout ? props.layout(field) : props.entries.map(field))
+const form = useForm({ values, fields: () => fields.value })
 
 const invalidNumber = Symbol('invalid-number')
 
@@ -253,9 +254,8 @@ function handleFieldChange(payload: ConfigFormFieldChangePayload<Record<string, 
 <template>
   <component
     :is="formRenderer"
-    :model="modelPort"
+    :form="form"
     :components="props.components"
-    :fields="fields"
     :columns="props.columns ?? 1"
     :field-span="1"
     :gap="props.gap ?? '13px'"

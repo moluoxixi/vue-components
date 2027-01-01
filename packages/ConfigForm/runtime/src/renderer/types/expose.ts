@@ -1,48 +1,16 @@
 import type { ConfigFormDataSourceState, ConfigFormScopePath } from '@moluoxixi/config-form-core'
 import type {
-  ConfigFormController,
   ConfigFormFieldAddress,
   ConfigFormFieldKey,
   ConfigFormValues,
+  UseFormReturn,
 } from '@moluoxixi/config-form-headless'
 import type { ConfigFormSurfaceRuntimeLoadOptions, ConfigFormSurfaceRuntimeOptionState } from '../../runtime'
 
-export interface ConfigFormRendererExpose<TValues extends ConfigFormValues = ConfigFormValues> extends Pick<
-  ConfigFormController<TValues>,
-  | 'appendRow'
-  | 'applyFieldInstanceChange'
-  | 'clearInstanceValidate'
-  | 'clearValidate'
-  | 'duplicateRow'
-  | 'getErrors'
-  | 'getFieldMeta'
-  | 'getInstanceErrors'
-  | 'getInstanceKey'
-  | 'getInstanceMeta'
-  | 'getInstanceValue'
-  | 'getIssues'
-  | 'getMeta'
-  | 'getValidating'
-  | 'getValue'
-  | 'getValues'
-  | 'insertRow'
-  | 'isInstanceValidating'
-  | 'listFieldInstances'
-  | 'listRows'
-  | 'moveRow'
-  | 'removeRow'
-  | 'resetFields'
-  | 'setErrors'
-  | 'setInstanceTouched'
-  | 'setInstanceValue'
-  | 'setTouched'
-  | 'setValue'
-  | 'setValues'
-  | 'submit'
-  | 'validate'
-  | 'validateField'
-  | 'validateInstance'
-> {
+export interface ConfigFormRendererExpose<TValues extends ConfigFormValues = ConfigFormValues> {
+  readonly form: UseFormReturn<TValues>
+  /** Submit from the UI and reveal the first invalid control. */
+  submit: () => Promise<boolean>
   getVariables: () => Readonly<Record<string, unknown>>
   /** Latest started consumer for this source/scope; per-field state uses getOptionState. */
   getDataSourceState: (sourceId: string, options?: { scope?: ConfigFormScopePath }) => ConfigFormDataSourceState

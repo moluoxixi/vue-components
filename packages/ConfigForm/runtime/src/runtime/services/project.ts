@@ -5,7 +5,7 @@ import type { FormRuntime } from '../types'
 import { isConfigFormField } from '@moluoxixi/config-form-headless'
 import { resolveReadonlyAdapter } from './readonly'
 
-/** Plugins preprocess fields; the Headless controller remains the only executor. */
+/** Plugins preprocess fields before useForm executes their rules. */
 export function projectRuntimeFields<TValues extends ConfigFormValues>(
   nodes: ConfigFormRendererNode<TValues>[],
   runtime: FormRuntime,
@@ -26,7 +26,7 @@ export function projectRuntimeFields<TValues extends ConfigFormValues>(
       const adapter = resolveReadonlyAdapter(runtime.readonlyAdapters, resolved as ResolvedBoundNode)
       if (adapter && !projected.readonlyRender) {
         projected.readonlyRender = ({ model, value, componentProps }) => adapter({
-          values: model,
+          values: model as Readonly<Record<string, unknown>>,
           value,
           field: projected.field,
           node: { ...resolved, props: componentProps } as ResolvedBoundNode,

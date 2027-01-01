@@ -1,8 +1,5 @@
 import type {
   ConfigFormDefaultSlotContext,
-  ConfigFormErrors,
-  ConfigFormFieldChangePayload,
-  ConfigFormMeta,
   ConfigFormValues,
 } from '@moluoxixi/config-form-headless'
 import type { PublicProps, VNode } from 'vue'
@@ -13,14 +10,8 @@ import type { ConfigFormRendererProps } from './props'
 
 export type ConfigFormRendererComponentProps<TValues extends ConfigFormValues = ConfigFormValues>
   = ConfigFormRendererProps<TValues> & {
-    onChange?: (values: TValues) => unknown
-    onError?: (errors: ConfigFormErrors) => unknown
-    onErrorsChange?: (errors: ConfigFormErrors) => unknown
-    onFieldChange?: (payload: ConfigFormFieldChangePayload<TValues>) => unknown
-    onMetaChange?: (meta: ConfigFormMeta) => unknown
     onVariablesChange?: (variables: Readonly<Record<string, unknown>>) => unknown
     onDataSourceStateChange?: (change: ConfigFormSurfaceRuntimeDataSourceStateChange) => unknown
-    onSubmit?: (values: TValues) => unknown
   }
 
 export type ConfigFormRendererComponentInstance<TValues extends ConfigFormValues = ConfigFormValues>

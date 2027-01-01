@@ -1,28 +1,26 @@
 <script setup lang="ts">
-import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
+import type { FormSubmitValues } from '@moluoxixi/config-form-headless'
 import type { AntdKnownValues } from '../types'
 import { AntdConfigForm } from '@moluoxixi/config-form-antd-vue'
-import { createConfigFormModel } from '@moluoxixi/config-form-headless'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { Button as AButton } from 'ant-design-vue'
 import { computed, shallowRef } from 'vue'
 import { antdContainerFields, createAntdKnownValues } from '../services'
 
-const model = shallowRef<AntdKnownValues>(createAntdKnownValues('container'))
-const submitted = shallowRef<Partial<AntdKnownValues>>({})
+const form = useForm<AntdKnownValues>({ fields: antdContainerFields, initialValues: createAntdKnownValues('container') })
+const submitted = shallowRef<FormSubmitValues<AntdKnownValues>>({})
 const submittedText = computed(() => JSON.stringify(submitted.value, null, 2))
 
-function submit(values: ConfigFormValues): void {
-  submitted.value = values as AntdKnownValues
+function submit(values: FormSubmitValues<AntdKnownValues>): void {
+  submitted.value = values
 }
-const modelPort = createConfigFormModel(model)
 </script>
 
 <template>
   <section class="config-form-demo__section" data-testid="antd-container-scenario">
     <AntdConfigForm
-      :model="modelPort"
+      :form="form"
       data-testid="antd-container-form"
-      :fields="antdContainerFields"
       gap="16px"
       :layout-attrs="{ id: 'antd-container-row' }"
       @submit="submit"

@@ -1,10 +1,10 @@
 import type { Component } from 'vue'
 import type { AntdConfigFormExpose } from '../src/types'
-import { createConfigFormModel, defineField, defineFields } from '@moluoxixi/config-form-headless'
+import { defineField, defineFields, useForm } from '@moluoxixi/config-form-headless'
 import { flushPromises, mount } from '@vue/test-utils'
 import { Input, InputNumber, Segmented, Select, Switch, Table } from 'ant-design-vue'
-import { describe, expect, it } from 'vitest'
-import { defineComponent, h, reactive, shallowRef, toRaw } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, reactive, toRaw } from 'vue'
 import { z } from 'zod'
 import {
   ANTD_CONFIG_FORM_COMPONENTS,
@@ -150,9 +150,8 @@ describe('antd config form', () => {
         'namespace': 'consumer-namespace',
       },
       props: {
-        fields: [],
         formAttrs: { 'data-form-attrs': 'true', 'id': 'form-attrs-id' },
-        model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })),
+        form: useForm({ initialValues: { name: '', status: 'draft' }, fields: [] }),
       },
     })
 
@@ -186,8 +185,11 @@ describe('antd config form', () => {
         label: '状态',
       }),
     ]
+    const onError = vi.fn()
+    const onFieldChange = vi.fn()
+    const onMetaChange = vi.fn()
     const wrapper = mount(AntdConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef({ name: '', status: 'locked' })) },
+      props: { onError, onFieldChange, onMetaChange, form: useForm({ initialValues: { name: '', status: 'locked' }, fields }) },
     })
 
     expect(wrapper.find('form.mx-antd-config-form').exists()).toBe(true)
@@ -199,25 +201,24 @@ describe('antd config form', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.get('.mx-antd-config-form__error').text()).toBe('请输入姓名')
-    expect(wrapper.emitted('error')![0]).toEqual([{ name: ['请输入姓名'] }])
+    expect(onError.mock.calls[0]).toEqual([{ name: ['请输入姓名'] }])
 
     await wrapper.get<HTMLInputElement>('[data-testid="antd-input-stub"]').setValue('Ada')
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'name', value: 'Ada' })
-    expect(wrapper.emitted('metaChange')!.at(-1)![0]).toMatchObject({ dirty: true, touched: true })
+    expect(onFieldChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ field: 'name', value: 'Ada' }))
+    expect(wrapper.emitted('fieldChange')).toEqual(onFieldChange.mock.calls)
+    expect(onMetaChange.mock.calls.at(-1)![0]).toMatchObject({ dirty: true, touched: true })
   })
 
   it('resolves semantic text keys and lets consumers override adapter defaults', async () => {
+    const onFieldChange = vi.fn()
+    const onChange = vi.fn()
     const wrapper = mount(AntdConfigForm, {
-      props: {
-        components: { text: InputStub },
-        fields: [defineField<UserForm>({ component: 'text', field: 'name', id: 'name', label: '姓名' })],
-        model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })),
-      },
+      props: { onFieldChange, onChange, components: { text: InputStub }, form: useForm({ initialValues: { name: '', status: 'draft' }, fields: [defineField<UserForm>({ component: 'text', field: 'name', id: 'name', label: '姓名' })] }) },
     })
 
     await wrapper.get<HTMLInputElement>('[data-testid="antd-input-stub"]').setValue('Ada')
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'name', value: 'Ada' })
-    expect(wrapper.emitted('change')![0]).toEqual([{ name: 'Ada', status: 'draft' }])
+    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'name', value: 'Ada' })
+    expect(onChange.mock.calls[0]).toEqual([{ name: 'Ada', status: 'draft' }])
   })
 
   it('renders adapter defaults for every semantic key and applies native bindings', async () => {
@@ -230,14 +231,16 @@ describe('antd config form', () => {
       segmented: { component: Segmented, valueProp: 'value', trigger: 'change' },
     })
 
+    const onFieldChange = vi.fn()
+    const onChange = vi.fn()
     const wrapper = mount(AntdConfigForm, {
-      props: {
+      props: { onFieldChange, onChange, form: useForm({
+        initialValues: { enabled: false, name: '' },
         fields: [
           defineField<SemanticForm>({ component: 'text', field: 'name', id: 'name' }),
           defineField<SemanticForm>({ component: 'boolean', field: 'enabled', id: 'enabled' }),
         ],
-        model: createConfigFormModel(shallowRef({ enabled: false, name: '' })),
-      },
+      }) },
     })
 
     wrapper.getComponent(Input).vm.$emit('update:value', 'Ada')
@@ -245,11 +248,11 @@ describe('antd config form', () => {
     wrapper.getComponent(Switch).vm.$emit('change', true)
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.emitted('fieldChange')).toEqual([
+    expect(onFieldChange.mock.calls).toEqual([
       [expect.objectContaining({ field: 'name', value: 'Ada' })],
       [expect.objectContaining({ field: 'enabled', value: true })],
     ])
-    expect(wrapper.emitted('change')!.at(-1)).toEqual([{ enabled: true, name: 'Ada' }])
+    expect(onChange.mock.calls.at(-1)).toEqual([{ enabled: true, name: 'Ada' }])
   })
 
   it('applies reactions through real Ant Design Vue bindings', async () => {
@@ -275,14 +278,15 @@ describe('antd config form', () => {
       }),
       defineField<SemanticForm>({ component: 'text', field: 'name', id: 'name', props: { placeholder: 'Static placeholder' } }),
     ]
+    const onChange = vi.fn()
     const wrapper = mount(AntdConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef({ enabled: false, name: 'initial' })) },
+      props: { onChange, form: useForm({ initialValues: { enabled: false, name: 'initial' }, fields }) },
     })
 
     wrapper.getComponent(Switch).vm.$emit('change', true)
     await flushPromises()
 
-    expect(wrapper.emitted('change')![0]).toEqual([{ enabled: true, name: 'linked' }])
+    expect(onChange.mock.calls[0]).toEqual([{ enabled: true, name: 'linked' }])
     expect(wrapper.getComponent(Input).props()).toMatchObject({
       disabled: true,
       placeholder: 'Reaction placeholder',
@@ -302,10 +306,10 @@ describe('antd config form', () => {
       requiredMessage: '请输入姓名',
     })]
     const Host = defineComponent({
-      setup: () => () => h('div', [
-        h(AntdConfigForm, { fields, model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })) }),
-        h(AntdConfigForm, { fields, model: createConfigFormModel(shallowRef({ name: '', status: 'draft' })) }),
-      ]),
+      setup() {
+        const forms = [useForm({ fields, initialValues: { name: '', status: 'draft' } }), useForm({ fields, initialValues: { name: '', status: 'draft' } })]
+        return () => h('div', forms.map(form => h(AntdConfigForm, { form })))
+      },
     })
     const wrapper = mount(Host)
     const forms = wrapper.findAll('form')
@@ -341,37 +345,37 @@ describe('antd config form', () => {
       id: 'enabled',
       label: '启用',
     })]
+    const onChange = vi.fn()
+    const onFieldChange = vi.fn()
     const wrapper = mount(AntdConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef({ enabled: false })) },
+      props: { onChange, onFieldChange, form: useForm({ initialValues: { enabled: false }, fields }) },
     })
 
     expect(wrapper.get('.mx-antd-config-form__row').classes()).toContain('mx-antd-config-form__row--grid')
     expect(wrapper.find('.mx-antd-config-form__cell').exists()).toBe(true)
     expect(wrapper.find('.ant-form').exists()).toBe(false)
     await wrapper.get('[data-testid="antd-switch-stub"]').trigger('click')
-    expect(wrapper.emitted('change')![0]).toEqual([{ enabled: true }])
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'enabled', value: true })
+    expect(onChange.mock.calls[0]).toEqual([{ enabled: true }])
+    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'enabled', value: true })
     expect(wrapper.find('.ant-form').exists()).toBe(false)
   })
 
   it('uses registered boolean binding defaults for string keys', async () => {
+    const onFieldChange = vi.fn()
+    const onChange = vi.fn()
     const wrapper = mount(AntdConfigForm, {
-      props: {
-        components: {
-          boolean: {
-            component: SwitchStub,
-            valueProp: 'checked',
-            trigger: 'update:checked',
-          },
+      props: { onFieldChange, onChange, components: {
+        boolean: {
+          component: SwitchStub,
+          valueProp: 'checked',
+          trigger: 'update:checked',
         },
-        fields: [defineField<SwitchForm>({ component: 'boolean', field: 'enabled', id: 'enabled' })],
-        model: createConfigFormModel(shallowRef({ enabled: false })),
-      },
+      }, form: useForm({ initialValues: { enabled: false }, fields: [defineField<SwitchForm>({ component: 'boolean', field: 'enabled', id: 'enabled' })] }) },
     })
 
     await wrapper.get('[data-testid="antd-switch-stub"]').trigger('click')
-    expect(wrapper.emitted('fieldChange')![0][0]).toMatchObject({ field: 'enabled', value: true })
-    expect(wrapper.emitted('change')![0]).toEqual([{ enabled: true }])
+    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'enabled', value: true })
+    expect(onChange.mock.calls[0]).toEqual([{ enabled: true }])
   })
 
   it('递归渲染 slot，并在字段无只读适配器时使用表单级 readonlyRender', async () => {
@@ -386,13 +390,9 @@ describe('antd config form', () => {
       }),
       defineUserField({ component: InputStub, field: 'status', id: 'status', label: '状态' }),
     ]
+    const onSubmit = vi.fn()
     const wrapper = mount(AntdConfigForm, {
-      props: {
-        fields,
-        model: createConfigFormModel(shallowRef({ name: 'Ada', status: 'enabled' })),
-        readonly: true,
-        readonlyRender: ({ value }: { value: unknown }) => h('em', { 'data-testid': 'antd-readonly' }, `状态:${value}`),
-      },
+      props: { onSubmit, form: useForm({ initialValues: { name: 'Ada', status: 'enabled' }, fields, readonly: () => (true) }), readonlyRender: ({ value }: { value: unknown }) => h('em', { 'data-testid': 'antd-readonly' }, `状态:${value}`) },
     })
 
     expect(wrapper.find('[data-testid="antd-container-stub"]').exists()).toBe(true)
@@ -401,7 +401,7 @@ describe('antd config form', () => {
 
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.emitted('submit')![0]).toEqual([{ status: 'enabled' }])
+    expect(onSubmit.mock.calls[0]).toEqual([{ status: 'enabled' }])
   })
 
   it('通过统一 expose 清理错误和重置', async () => {
@@ -414,17 +414,17 @@ describe('antd config form', () => {
       requiredMessage: '请输入姓名',
     })]
     const wrapper = mount(AntdConfigForm, {
-      props: { fields, model: createConfigFormModel(shallowRef(initial)) },
+      props: { form: useForm({ initialValues: initial, fields }) },
     })
-    const form = wrapper.vm as unknown as AntdConfigFormExpose<UserForm>
+    const renderer = wrapper.vm as unknown as AntdConfigFormExpose<UserForm>
 
-    form.setValue('name', '')
-    expect(form.getValue('name')).toBe('')
-    expect(await form.validate()).toBe(false)
-    expect(form.getErrors()).toEqual({ name: ['请输入姓名'] })
-    form.clearValidate('name')
-    expect(form.getErrors()).toEqual({})
-    form.resetFields()
-    expect(form.getValues()).toEqual(initial)
+    renderer.form.setValue('name', '')
+    expect(renderer.form.getValue('name')).toBe('')
+    expect(await renderer.form.validate()).toBe(false)
+    expect(renderer.form.errors.value).toEqual({ name: ['请输入姓名'] })
+    renderer.form.clearValidate('name')
+    expect(renderer.form.errors.value).toEqual({})
+    renderer.form.resetForm()
+    expect(renderer.form.getValues()).toEqual(initial)
   })
 })

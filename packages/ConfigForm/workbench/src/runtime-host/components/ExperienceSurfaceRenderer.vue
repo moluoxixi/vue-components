@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ConfigFormRendererExpose, ConfigFormRendererProps } from '@moluoxixi/config-form'
+import type { ConfigFormReactionProjection } from '@moluoxixi/config-form-core'
 import type { ModelJsonObject } from '@moluoxixi/config-form-model'
 import type {
   MaterialSemanticTrigger,
@@ -12,9 +12,11 @@ import type { VueSurfaceRuntimeArtifact } from '@moluoxixi/config-form-vue-backe
 import type { RuntimeHostFormStateSnapshotV7 } from '../types'
 import { ConfigFormRenderer } from '@moluoxixi/config-form'
 import { getConfigFormValueScopeInstanceKey } from '@moluoxixi/config-form-core'
+import { useForm } from '@moluoxixi/config-form-headless'
 import { createPrototypeInstanceRuntimeSnapshot } from '@moluoxixi/config-form-prototype-runtime/session'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
 import { cloneWorkbenchJson } from '../../utils'
+import { captureRuntimeFormState, rendererView } from '../services/form'
 
 interface ExperienceSurfaceRendererProps {
   artifact: VueSurfaceRuntimeArtifact
@@ -38,9 +40,7 @@ interface FieldChangePayload {
   values?: ModelJsonObject
 }
 
-type RuntimeReactionProjection = NonNullable<
-  ConfigFormRendererProps<ModelJsonObject>['reactionProjection']
->
+type RuntimeReactionProjection = ConfigFormReactionProjection<ModelJsonObject>
 
 const props = defineProps<ExperienceSurfaceRendererProps>()
 const emit = defineEmits<{
@@ -49,21 +49,12 @@ const emit = defineEmits<{
 }>()
 
 const root = useTemplateRef<HTMLElement>('root')
-const renderer = useTemplateRef<ConfigFormRendererExpose<ModelJsonObject>>('renderer')
 const values = shallowRef<ModelJsonObject>(cloneWorkbenchJson(props.bindings.values))
 const projection = shallowRef<PrototypeInstanceProjectionV1>(cloneWorkbenchJson(props.bindings.projection))
 const focusedAddress = shallowRef<PrototypeNodeAddressV1>()
 const handledActivations = new WeakSet<Event>()
 let disposed = false
 let unregister: (() => void) | undefined
-
-const model = {
-  immutable: true,
-  read: () => values.value,
-  write: (next: ModelJsonObject) => {
-    values.value = cloneWorkbenchJson(next)
-  },
-}
 
 function sameScope(left: PrototypeNodeAddressV1['scope'], right: PrototypeNodeAddressV1['scope']): boolean {
   return (
@@ -251,26 +242,14 @@ const reactionProjection = computed<RuntimeReactionProjection>(() => {
   }
 })
 
-function currentState(): RuntimeHostFormStateSnapshotV7 {
-  const currentRenderer = renderer.value
-  const fields = (currentRenderer?.listFieldInstances() ?? []).map(instance => ({
-    address: cloneWorkbenchJson(instance.address),
-    instanceKey: instance.instanceKey,
-    valuePath: [...instance.valuePath],
-  }))
-  return {
-    fields,
-    touched: fields.filter(field => currentRenderer?.getInstanceMeta(field.address).touched)
-      .map(field => field.instanceKey),
-    validation: Object.fromEntries(
-      fields.flatMap((field) => {
-        const errors = currentRenderer?.getInstanceErrors(field.address) ?? []
-        return errors.length > 0 ? [[field.instanceKey, [...errors]]] : []
-      }),
-    ),
-    values: cloneWorkbenchJson(currentRenderer?.getValues() ?? values.value),
-  }
-}
+const view = computed(() => rendererView(props.artifact.renderer))
+const form = useForm({
+  values,
+  fields: () => props.artifact.renderer.fields,
+  get valueSchema() { return props.artifact.renderer.plan.valueSchema },
+  reactionProjection: () => reactionProjection.value,
+  readonly: () => props.artifact.renderer.readonly,
+})
 
 function emitState(): void {
   if (disposed)
@@ -278,7 +257,7 @@ function emitState(): void {
   emit('state', {
     instanceId: props.bindings.instance.instanceId,
     surfaceId: props.bindings.instance.surfaceId,
-    state: currentState(),
+    state: captureRuntimeFormState(form),
     ...(focusedAddress.value
       ? { focusedAddress: cloneWorkbenchJson(focusedAddress.value) }
       : {}),
@@ -298,7 +277,7 @@ function focus(address: PrototypeNodeAddressV1): void {
   void nextTick(() => {
     if (disposed)
       return
-    const instances = renderer.value?.listFieldInstances(address.nodeId) ?? []
+    const instances = form.listFieldInstances(address.nodeId)
     const fieldIndex = instances.findIndex(instance => sameScope(instance.address.scope, address.scope))
     const field = fieldIndex < 0 ? undefined : instances[fieldIndex]
     const shells = Array.from(root.value?.querySelectorAll<HTMLElement>('[data-field]') ?? [])
@@ -315,25 +294,21 @@ function focus(address: PrototypeNodeAddressV1): void {
 }
 
 async function validateFields(addresses: readonly PrototypeNodeAddressV1[]): Promise<boolean> {
-  const currentRenderer = renderer.value
-  if (!currentRenderer)
-    return false
-  const results = await Promise.all(addresses.map(address => currentRenderer.validateInstance(address)))
+  const results = await Promise.all(addresses.map(address => form.validateInstance(address)))
   return results.every(Boolean)
 }
 
 function resolveChangedAddress(payload: FieldChangePayload): PrototypeNodeAddressV1 | undefined {
   if (payload.address)
     return cloneWorkbenchJson(payload.address)
-  const candidates = renderer.value?.listFieldInstances()
-    .filter(instance => instance.field === payload.field) ?? []
+  const candidates = form.listFieldInstances()
+    .filter(instance => instance.field === payload.field)
   const scope = payload.scope ?? []
   return candidates.find(instance => sameScope(instance.address.scope, scope))?.address
 }
 
 function handleFieldChange(payload: FieldChangePayload): void {
-  const nextValues = cloneWorkbenchJson(payload.values ?? renderer.value?.getValues() ?? values.value)
-  values.value = nextValues
+  const nextValues = payload.values ?? form.getValues()
   const address = resolveChangedAddress(payload)
   if (!address) {
     emit('error', new Error(`Runtime field change has no live address: ${payload.field}.`))
@@ -363,7 +338,7 @@ onMounted(() => {
   unregister = props.bindings.registerController({
     replaceValues: replacement => replaceValues(replacement.values),
     replaceProjection,
-    validateSurface: () => renderer.value?.validate() ?? false,
+    validateSurface: form.validate,
     validateFields,
     focus,
     dispose: () => {
@@ -382,17 +357,15 @@ onBeforeUnmount(() => {
 <template>
   <div ref="root" class="runtime-host-experience-instance" :data-surface-id="props.bindings.instance.surfaceId" :data-surface-kind="props.bindings.surface.kind" @click="handleActivate" @submit="handleSubmit">
     <ConfigFormRenderer
-      ref="renderer"
-      :model="model"
+      :form="form"
       :namespace="props.namespace"
-      :reaction-projection="reactionProjection"
       class="surface-experience-form"
       mode="preview"
       error-summary
       :loading-text="props.locale === 'zh-CN' ? '加载中…' : 'Loading…'"
       :validating-text="props.locale === 'zh-CN' ? '校验中…' : 'Validating…'"
       :error-summary-label="props.locale === 'zh-CN' ? '请检查以下字段' : 'Please review the following fields'"
-      v-bind="props.artifact.renderer"
+      v-bind="view"
       :breakpoint="props.breakpoint"
       :on-semantic-activate="handleSemanticActivation"
       @field-change="handleFieldChange"

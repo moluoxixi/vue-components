@@ -18,7 +18,7 @@ import { markRaw } from 'vue'
 /** 定义单个轻量 ConfigForm 字段节点，运行时只做组件标记和 slot 子树复制。 */
 export function defineField<
   TValues extends ConfigFormValues = ConfigFormValues,
-  TComponent = unknown,
+  TComponent = Component | string,
   TFieldAttrs extends object = ConfigFormAttrs,
   TCellAttrs extends object = ConfigFormAttrs,
 >(
@@ -27,7 +27,7 @@ export function defineField<
   & ConfigFormField<TValues, TComponent, TFieldAttrs, TCellAttrs>
 export function defineField<
   TValues extends ConfigFormValues = ConfigFormValues,
-  TComponent = unknown,
+  TComponent = Component | string,
   TFieldAttrs extends object = ConfigFormAttrs,
   TCellAttrs extends object = ConfigFormAttrs,
 >(
@@ -43,7 +43,7 @@ export function defineField(
 /** 先绑定表单模型类型，再定义字段配置。 */
 export function defineFields<TValues extends ConfigFormValues = ConfigFormValues>(): DefineConfigFormFieldsResult<TValues> {
   function defineBoundField<
-    TComponent = unknown,
+    TComponent = Component | string,
     TFieldAttrs extends object = ConfigFormAttrs,
     TCellAttrs extends object = ConfigFormAttrs,
   >(
@@ -51,7 +51,7 @@ export function defineFields<TValues extends ConfigFormValues = ConfigFormValues
   ): ConfigFormFieldInput<TValues, TComponent, TFieldAttrs, TCellAttrs>
     & ConfigFormField<TValues, TComponent, TFieldAttrs, TCellAttrs>
   function defineBoundField<
-    TComponent = unknown,
+    TComponent = Component | string,
     TFieldAttrs extends object = ConfigFormAttrs,
     TCellAttrs extends object = ConfigFormAttrs,
   >(

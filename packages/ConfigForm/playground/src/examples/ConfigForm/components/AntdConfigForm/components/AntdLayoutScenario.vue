@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
+import type { FormSubmitValues } from '@moluoxixi/config-form-headless'
 import type { AntdKnownValues } from '../types'
 import { AntdConfigForm } from '@moluoxixi/config-form-antd-vue'
-import { createConfigFormModel, defineFields } from '@moluoxixi/config-form-headless'
+import { defineFields, useForm } from '@moluoxixi/config-form-headless'
 import { Button as AButton, Switch as ASwitch } from 'ant-design-vue'
 import { computed, shallowRef } from 'vue'
 import { createAntdKnownFields, createAntdKnownValues } from '../services'
@@ -10,26 +10,24 @@ import { createAntdKnownFields, createAntdKnownValues } from '../services'
 const { defineField } = defineFields<AntdKnownValues>()
 const gridMode = shallowRef(false)
 const modeLabel = computed(() => gridMode.value ? 'grid' : 'inline')
-const inlineModel = shallowRef<AntdKnownValues>(createAntdKnownValues('inline'))
-const gridModel = shallowRef<AntdKnownValues>(createAntdKnownValues('grid'))
-const inlineSubmitted = shallowRef<Partial<AntdKnownValues>>({})
-const gridSubmitted = shallowRef<Partial<AntdKnownValues>>({})
+const inlineSubmitted = shallowRef<FormSubmitValues<AntdKnownValues>>({})
+const gridSubmitted = shallowRef<FormSubmitValues<AntdKnownValues>>({})
 const inlineFields = createAntdKnownFields('antd-inline', true, defineField)
 const gridFields = createAntdKnownFields('antd-grid', true, defineField)
+const inlineForm = useForm<AntdKnownValues>({ fields: inlineFields, initialValues: createAntdKnownValues('inline') })
+const gridForm = useForm<AntdKnownValues>({ fields: gridFields, initialValues: createAntdKnownValues('grid') })
 const submittedText = computed(() => JSON.stringify({
   grid: gridSubmitted.value,
   inline: inlineSubmitted.value,
 }, null, 2))
 
-function submitInline(values: ConfigFormValues): void {
-  inlineSubmitted.value = values as AntdKnownValues
+function submitInline(values: FormSubmitValues<AntdKnownValues>): void {
+  inlineSubmitted.value = values
 }
 
-function submitGrid(values: ConfigFormValues): void {
-  gridSubmitted.value = values as AntdKnownValues
+function submitGrid(values: FormSubmitValues<AntdKnownValues>): void {
+  gridSubmitted.value = values
 }
-const inlineModelPort = createConfigFormModel(inlineModel)
-const gridModelPort = createConfigFormModel(gridModel)
 </script>
 
 <template>
@@ -46,10 +44,9 @@ const gridModelPort = createConfigFormModel(gridModel)
 
     <AntdConfigForm
       v-if="!gridMode"
-      :model="inlineModelPort"
+      :form="inlineForm"
       data-testid="antd-layout-inline"
       :field-span="12"
-      :fields="inlineFields"
       inline
       :layout-attrs="{ id: 'antd-layout-inline-row' }"
       @submit="submitInline"
@@ -65,10 +62,9 @@ const gridModelPort = createConfigFormModel(gridModel)
 
     <AntdConfigForm
       v-else
-      :model="gridModelPort"
+      :form="gridForm"
       data-testid="antd-layout-grid-form"
       :field-span="12"
-      :fields="gridFields"
       gap="16px"
       :layout-attrs="{ id: 'antd-layout-grid' }"
       @submit="submitGrid"

@@ -347,6 +347,12 @@ function compilation(providerId: TestProviderId = 'element-plus'): ProjectCompil
         },
         {
           kind: 'stateProjection',
+          id: 'project-status-readonly',
+          target: { kind: 'state', nodeId: 'status', key: 'readonly' },
+          value: { version: 1, ast: { kind: 'literal', value: false } },
+        },
+        {
+          kind: 'stateProjection',
           id: 'project-status-visible',
           target: { kind: 'state', nodeId: 'status', key: 'visible' },
           value: { version: 1, ast: { kind: 'reference', scope: 'values', selector: 'parent', path: ['enabled'] } },
@@ -524,6 +530,7 @@ function compilation(providerId: TestProviderId = 'element-plus'): ProjectCompil
           id: 'close-all',
           nodeId: 'closeAll',
           trigger: 'activate',
+          validate: { scope: 'surface' },
           action: { kind: 'closeAll' },
         },
       ],
@@ -696,12 +703,12 @@ function bindingResolver(): SourceConfigFormBindingResolver {
         success: true,
         value: {
           component: { moduleSpecifier: '@moluoxixi/config-form-element', importName: 'ElementConfigForm' },
-          model: { moduleSpecifier: '@moluoxixi/config-form-headless', importName: 'createConfigFormModel' },
+          useForm: { moduleSpecifier: '@moluoxixi/config-form-headless', importName: 'useForm' },
           styleImports: ['@moluoxixi/config-form-element/styles'],
           dependencies: {
-            '@moluoxixi/config-form': '^0.3.0',
-            '@moluoxixi/config-form-element': '^0.2.6',
-            '@moluoxixi/config-form-headless': '^0.2.6',
+            '@moluoxixi/config-form': '^0.3.4',
+            '@moluoxixi/config-form-element': '^0.3.2',
+            '@moluoxixi/config-form-headless': '^0.3.4',
             'element-plus': '^2.9.0',
             'zod': '^3.24.2',
           },
@@ -909,6 +916,20 @@ describe('source generators', () => {
     await verifyGeneratedConsumer(result.data)
   }, 30_000)
 
+  it('renders form-level readonly in both generated surface formats', async () => {
+    const compiled = compilationWithValue(['ir', 'surfacesById', 'details', 'form'], { readonly: true })
+    const raw = await generateVueSource(rawInput({ compilation: compiled }))
+    const binding = await generateConfigFormBindings(bindingInput({ compilation: compiled }))
+    if (!raw.success || !binding.success)
+      throw new Error(JSON.stringify([raw.diagnostics, binding.diagnostics]))
+    const dialog = textAt(raw.data, 'src/surfaces/details/Surface.vue')
+    expect(dialog).toContain('aria-readonly="true"')
+    expect(dialog).not.toContain('<el-input')
+    expect(textAt(binding.data, 'src/surfaces/details/Surface.vue')).toContain('readonly: () => true')
+    assertGeneratedVueFilesCompile(raw.data)
+    assertGeneratedVueFilesCompile(binding.data)
+  })
+
   it('generates deterministic raw Vue source that directly uses provider UI', async () => {
     const requests: SourceComponentRequest[] = []
     const reader = resourceReader()
@@ -1094,7 +1115,11 @@ describe('source generators', () => {
     expect(textAt(result.data, 'src/bindings.ts')).toContain('import \'./styles.css\'')
     const generated = text(result.data)
     expect(generated).toMatch(/import \{ ElementConfigForm \} from ['"]@moluoxixi\/config-form-element['"]/)
-    expect(generated).toMatch(/import \{ createConfigFormModel \} from ['"]@moluoxixi\/config-form-headless['"]/)
+    expect(generated).toContain('const form = useForm({ values, fields')
+    expect(generated).not.toContain(':fields=')
+    expect(generated).toContain(':form="form"')
+    expect(generated).not.toContain('formRef')
+    expect(generated).toMatch(/import \{ useForm \} from ['"]@moluoxixi\/config-form-headless['"]/)
     expect(generated).toContain('fields')
     expect(generated).not.toMatch(/src\/runtime|prototype-runtime|handlerRegistry|session reducer|overlay host|createDemoNavigation|useDemoNavigation|provideDemoNavigation/)
     const homeConfig = textAt(result.data, 'src/surfaces/home/config.ts')
@@ -1122,9 +1147,10 @@ describe('source generators', () => {
     expect(homeSurface).toContain('validation: ConfigBindingValidation')
     expect(homeSurface).toContain('const validation: ConfigBindingValidation')
     expect(homeSurface).toContain('form.validateInstance(instance.address)')
-    expect(homeSurface).toContain('actions: props.actions, validation')
+    expect(homeSurface).toContain('get actions() { return props.actions }')
     expect(homeSurface).not.toContain('props.validation')
-    expect(homeSurface).toContain(':reaction-projection="reactionProjection"')
+    expect(homeSurface).toContain('reactionProjection: () => reactionProjection.value')
+    expect(homeSurface).not.toContain(':reaction-projection=')
     expect(textAt(result.data, 'src/surfaces/details/config.ts')).toContain('"onClick": handleSaveDetails')
     expect(textAt(result.data, 'src/surfaces/details/config.ts')).toContain('actions.closeCurrent({ name: "saved"')
     expect(textAt(result.data, 'src/surfaces/drawer/config.ts')).toContain('actions.closeAll()')

@@ -15,10 +15,9 @@ import { createMetaChecker, extractContract, extractContracts, extractContractWi
 const FIXTURES_TSCONFIG = resolve(__dirname, '../tsconfig.fixtures.json')
 const WORKSPACE_ROOT = resolve(__dirname, '../../..')
 const COMPONENTS_TSCONFIG = resolve(WORKSPACE_ROOT, 'packages/components/tsconfig.app.json')
-const CONFIG_FORM_ANTD_TSCONFIG = resolve(WORKSPACE_ROOT, 'packages/ConfigForm/antd/tsconfig.app.json')
 const fx = (rel: string): string => resolve(__dirname, 'fixtures', rel)
 const component = (rel: string): string => resolve(WORKSPACE_ROOT, 'packages/components/src', rel)
-const antdConfigForm = (rel: string): string => resolve(WORKSPACE_ROOT, 'packages/ConfigForm/antd/src', rel)
+const configForm = (rel: string): string => resolve(WORKSPACE_ROOT, 'packages/ConfigForm', rel, 'index.vue')
 let fixtureChecker: ReturnType<typeof createMetaChecker> | undefined
 
 function extractFixtureContract(
@@ -294,20 +293,52 @@ describe('extractContract — vue-component-meta 引擎', () => {
 })
 
 describe('extractContracts — real workspace package types', () => {
+  it.each([
+    {
+      exportName: 'AntdConfigForm',
+      filePath: configForm('antd/src/services/components/AntdConfigForm'),
+      packageName: '@moluoxixi/config-form-antd-vue',
+    },
+    {
+      exportName: 'ElementConfigForm',
+      filePath: configForm('element/src/services/components/ElementConfigForm'),
+      packageName: '@moluoxixi/config-form-element',
+    },
+    {
+      exportName: 'ConfigForm',
+      filePath: configForm('runtime/src/components/ConfigForm'),
+      packageName: '@moluoxixi/config-form',
+    },
+    {
+      exportName: 'ConfigFormRenderer',
+      filePath: configForm('runtime/src/renderer'),
+      packageName: '@moluoxixi/config-form',
+    },
+  ])('展开 ConfigForm 泛型 emit payload 的字段与依赖定义（$exportName）', async (entry) => {
+    const [contract] = await extractContracts([entry])
+    expect(contract.name).toBe(entry.exportName)
+    const events = ['change', 'error', 'errorsChange', 'fieldChange', 'metaChange', 'submit']
+    if (entry.packageName === '@moluoxixi/config-form')
+      events.push('variablesChange', 'dataSourceStateChange')
+    expect(contract.emits.map(event => event.name).sort()).toEqual(events.sort())
+    expect(contract.props.some(prop => prop.name === 'onFieldChange')).toBe(false)
+    const fieldChange = contract.emits.find(item => item.name === 'fieldChange')!
+    expect(fieldChange.typeRefs).toContain('ConfigFormFieldChangePayload')
+
+    const payload = contract.typeDefs.find(item => item.name === 'ConfigFormFieldChangePayload')
+    expect(payload?.raw).toContain('ConfigFormFieldChangePayload<TValues extends ConfigFormValues')
+    expect(payload?.fields.map(field => field.name)).toEqual(['field', 'address', 'scope', 'value', 'values'])
+    expect(contract.typeDefs.map(item => item.name)).toEqual(
+      expect.arrayContaining(['ConfigFormFieldKey', 'ConfigFormValues', 'ConfigFormFieldAddress', 'ConfigFormScopePath']),
+    )
+  }, 30_000)
+})
+
+describe('extractContracts — @moluoxixi/components', () => {
   let contracts: Awaited<ReturnType<typeof extractContracts>>
 
   beforeAll(async () => {
-    const antdContracts = await extractContracts(
-      [
-        {
-          exportName: 'AntdConfigForm',
-          filePath: antdConfigForm('services/components/AntdConfigForm/index.vue'),
-          packageName: '@moluoxixi/config-form-antd-vue',
-        },
-      ],
-      CONFIG_FORM_ANTD_TSCONFIG,
-    )
-    const componentContracts = await extractContracts(
+    contracts = await extractContracts(
       [
         {
           exportName: 'ConfigTable',
@@ -322,7 +353,6 @@ describe('extractContracts — real workspace package types', () => {
       ],
       COMPONENTS_TSCONFIG,
     )
-    contracts = [...antdContracts, ...componentContracts]
   }, 30_000)
 
   it('保留导入的事件重载和 defineModel 各自的源码说明', () => {
@@ -348,19 +378,6 @@ describe('extractContracts — real workspace package types', () => {
       'clearAllModes',
     ].sort())
     expect(table.slots.find(slot => slot.name === '[dynamic]')?.description).toContain('自定义单元格')
-  })
-
-  it('展开 ConfigForm 泛型 emit payload 的字段与依赖定义', () => {
-    const contract = contracts.find(item => item.name === 'AntdConfigForm')!
-    const fieldChange = contract.emits.find(item => item.name === 'fieldChange')!
-    expect(fieldChange.typeRefs).toContain('ConfigFormFieldChangePayload')
-
-    const payload = contract.typeDefs.find(item => item.name === 'ConfigFormFieldChangePayload')
-    expect(payload?.raw).toContain('ConfigFormFieldChangePayload<TValues extends ConfigFormValues')
-    expect(payload?.fields.map(field => field.name)).toEqual(['field', 'address', 'scope', 'value', 'values'])
-    expect(contract.typeDefs.map(item => item.name)).toEqual(
-      expect.arrayContaining(['ConfigFormFieldKey', 'ConfigFormValues']),
-    )
   })
 
   it('展开 hooks workspace 包的查询泛型闭包且不收集框架类型', () => {

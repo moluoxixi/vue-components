@@ -1,6 +1,7 @@
 import type { ConfigFormNode, ConfigFormReactionError } from '../index'
 import { describe, expect, it, vi } from 'vitest'
-import { applyConfigFormReactions, createConfigFormController } from '../index'
+import { shallowRef } from 'vue'
+import { applyConfigFormReactions, useForm } from '../index'
 
 interface ReactionForm {
   enabled: boolean
@@ -77,31 +78,28 @@ describe('configForm reactions', () => {
   })
 
   it('commits one stable model and exposes reaction projections from the controller', async () => {
-    let model: ReactionForm = { enabled: false }
+    const model = shallowRef<ReactionForm>({ enabled: false })
     const onChange = vi.fn()
     const onFieldChange = vi.fn()
-    const controller = createConfigFormController<ReactionForm>({
+    const controller = useForm<ReactionForm>({
       fields: reactionFields,
-      model: {
-        read: () => model,
-        write: values => model = values,
-      },
+      values: model,
       onChange,
       onFieldChange,
     })
 
     controller.setValue('enabled', true)
-    expect(model).toEqual({ enabled: true, mode: 'active', summary: 'active' })
+    expect(model.value).toEqual({ enabled: true, mode: 'active', summary: 'active' })
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onFieldChange).toHaveBeenCalledWith({
       field: 'enabled',
       value: true,
-      values: model,
+      values: model.value,
     })
     expect(controller.getReactionState('name')).toEqual({ disabled: false, required: true })
     expect(controller.getReactionProps('name')).toEqual({ placeholder: 'active' })
 
-    await vi.waitFor(() => expect(controller.getErrors()).toEqual({ name: ['必填'] }))
+    await vi.waitFor(() => expect(controller.errors.value).toEqual({ name: ['必填'] }))
   })
 
   it('fails explicitly when value effects do not converge', () => {
@@ -162,25 +160,71 @@ describe('configForm reactions', () => {
   })
 
   it('refreshes reaction values and projections after a dynamic field-tree replacement', () => {
-    let model: ReactionForm = { enabled: true }
+    const model = shallowRef<ReactionForm>({ enabled: true })
     let fields: ConfigFormNode<ReactionForm, string>[] = reactionFields()
       .map(field => ({ ...field, reactions: undefined }))
     const onChange = vi.fn()
-    const controller = createConfigFormController<ReactionForm>({
+    const controller = useForm<ReactionForm>({
       fields: () => fields,
-      model: {
-        read: () => model,
-        write: values => model = values,
-      },
+      values: model,
       onChange,
     })
 
     fields = reactionFields()
     controller.refreshReactions()
 
-    expect(model).toEqual({ enabled: true, mode: 'active', summary: 'active' })
+    expect(model.value).toEqual({ enabled: true, mode: 'active', summary: 'active' })
     expect(controller.getReactionProps('name')).toEqual({ placeholder: 'active' })
     expect(controller.getReactionState('name')).toEqual({ disabled: false, required: true })
     expect(onChange).toHaveBeenCalledOnce()
   })
+})
+
+it.each(['input', 'rule'])('agrees with form validation after untracked %s changes a reaction', async (mutation) => {
+  const enabled = { kind: 'literal' as const, value: true }
+  const values = shallowRef({ enabled: false, note: '' })
+  const form = useForm({
+    values,
+    fields: [
+      { id: 'enabled', field: 'enabled', component: 'input', reactions: [{
+        id: 'toggle',
+        when: { kind: 'compare', operator: 'eq', left: { kind: 'field', field: 'enabled' }, right: enabled },
+        then: [{ kind: 'setState', target: 'note', state: { required: true } }],
+      }] },
+      { id: 'note', field: 'note', component: 'input', validateOn: ['blur', 'change'] },
+    ],
+  })
+  if (mutation === 'input')
+    values.value.enabled = true
+  else
+    enabled.value = false
+  for (const trigger of ['submit', 'blur', 'change'] as const)
+    expect(await form.validateField('note', trigger)).toBe(false)
+  expect(await form.validate()).toBe(false)
+  form.dispose()
+})
+
+it.each(['submit', 'blur', 'change'] as const)('checks %s against an added or retired reaction on another plain node', async (trigger) => {
+  const fields: ConfigFormNode<ReactionForm, string>[] = [
+    { id: 'name', field: 'name', component: 'input', validateOn: ['blur', 'change'] },
+  ]
+  const form = useForm<ReactionForm>({ fields, initialValues: { name: '', enabled: true } })
+  const toggle: ConfigFormNode<ReactionForm, string> = {
+    component: 'input',
+    field: 'enabled',
+    id: 'enabled',
+    reactions: [{
+      id: 'toggle',
+      when: { kind: 'compare', left: { kind: 'field', field: 'enabled' }, operator: 'eq', right: { kind: 'literal', value: true } },
+      then: [{ kind: 'setState', target: 'name', state: { required: true } }],
+    }],
+  }
+  fields.push(toggle)
+  expect(await form.validateField('name', trigger)).toBe(false)
+  expect(await form.validate()).toBe(false)
+  fields.pop()
+  expect(await form.validateInstance({ nodeId: 'name', scope: [] }, trigger)).toBe(true)
+  expect(await form.validate()).toBe(true)
+  expect(form.errors.value).toEqual({})
+  form.dispose()
 })
