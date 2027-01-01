@@ -16,7 +16,7 @@ const emit = defineEmits<RekaFieldEmits<number[] | undefined>>()
 </script>
 
 <template>
-  <FieldFrame v-slot="{ required }" v-bind="$attrs" kind="RekaSlider" :control="props" @blur="emit('blur')">
+  <FieldFrame v-bind="$attrs" kind="RekaSlider" :control="props" @blur="emit('blur')">
     <SliderRoot
       :model-value="props.modelValue?.length ? props.modelValue : [props.min ?? 0]"
       :min="props.min"
@@ -24,7 +24,7 @@ const emit = defineEmits<RekaFieldEmits<number[] | undefined>>()
       :step="props.step"
       :min-steps-between-thumbs="props.minStepsBetweenThumbs"
       :disabled="props.disabled"
-      :required="required"
+      :required="props.required"
       :name="props.name"
       style="position: relative; display: flex; align-items: center; min-width: 6rem; height: 1.5rem; touch-action: none"
       @update:model-value="emit('update:modelValue', $event)"

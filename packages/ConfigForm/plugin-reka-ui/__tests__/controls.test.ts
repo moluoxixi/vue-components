@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import { RekaCheckbox, RekaCombobox, RekaNumberField, RekaPinInput, RekaSelect, RekaSlider, RekaSwitch, RekaTagsInput } from '../index'
 import { options } from './fixture'
 import FocusFixture from './FocusFixture.vue'
+import FormSemantics from './FormSemantics.vue'
 
 afterEach(() => document.body.replaceChildren())
 enableAutoUnmount(afterEach)
@@ -189,9 +190,11 @@ it('renders manual readonly labels instead of editable controls and handles empt
   expect(select.find('button').exists()).toBe(false)
   const pin = mount(RekaPinInput, { props: { modelValue: ['4', '2'], mask: true, readonly: true }, attrs: { kind: 'otp' } })
   expect(pin.text()).toBe('••')
-  const check = mount(RekaCheckbox)
+  const check = mount(RekaCheckbox, { attrs: { 'aria-label': 'Accept' } })
   expect(check.get('[role="checkbox"]').attributes('aria-checked')).toBe('false')
-  const flag = mount(RekaSwitch, { props: { falseLabel: 'Off', trueLabel: 'On' } })
+  expect(check.get('[role="checkbox"]').attributes('aria-label')).toBe('Accept')
+  const flag = mount(RekaSwitch, { props: { falseLabel: 'Off', trueLabel: 'On' }, attrs: { 'aria-label': 'Enable' } })
+  expect(flag.get('[role="switch"]').attributes('aria-label')).toBe('Enable')
   expect(flag.text()).toBe('Off')
   await flag.setProps({ modelValue: true })
   expect(flag.text()).toBe('On')
@@ -235,4 +238,23 @@ it('passes help and invalid state to every part without duplicating IDs or leaki
   await flushPromises()
   expect(document.querySelector('[role="listbox"]')).not.toBeNull()
   expect(document.querySelector('[role="listbox"] [aria-invalid]')).toBeNull()
+})
+
+it('names all composite controls and keeps the part-specific Reka descriptions', async () => {
+  const wrapper = mount(FormSemantics, { props: { manual: false, named: true, override: null }, attachTo: document.body })
+  await flushPromises()
+  const group = wrapper.get('[role="radiogroup"]')
+  expect(group.attributes('aria-labelledby')).toBe(wrapper.get('[data-field="kind"] label').attributes('id'))
+  for (const field of ['price', 'pin']) {
+    const item = wrapper.get(`[data-field="${field}"]`)
+    const label = item.get('label')
+    const parts = item.findAll('[role="slider"], [data-reka-pin-input]')
+    expect(parts).toHaveLength(field === 'price' ? 2 : 4)
+    expect(label.attributes('for')).toBe(parts[0]!.attributes('id'))
+    for (const part of parts) {
+      expect(part.attributes('aria-label')).toBeTruthy()
+      expect(part.attributes('aria-labelledby')).toBe(`${label.attributes('id')} ${part.attributes('id')}`)
+      expect(document.getElementById(part.attributes('id')!)).toBe(part.element)
+    }
+  }
 })

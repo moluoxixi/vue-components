@@ -9,6 +9,7 @@ defineOptions({
 const props = withDefaults(
   defineProps<{
     label?: string
+    labelId?: string
     required?: boolean
     errors?: readonly string[]
     controlId?: string
@@ -39,6 +40,7 @@ const props = withDefaults(
   <div v-bind="$attrs" data-config-form-item>
     <label
       v-if="props.label"
+      :id="props.labelId"
       :class="props.labelClass"
       data-config-form-label
       :data-required="props.required || undefined"

@@ -22,6 +22,7 @@ import type {
   ConfigFormFieldValue,
   ConfigFormLifecycleInput,
   ConfigFormLifecycleKind,
+  ConfigFormValidateTrigger,
   ConfigFormValuePatch,
   ConfigFormValues,
   ConfigFormValueSchema,
@@ -29,15 +30,17 @@ import type {
   FormConfiguration,
 } from '../types'
 import type {
+  ControllerDefinitionCheck,
   ControllerMetaService,
   ControllerNode,
   ControllerScopeService,
   ControllerState,
+  ControllerValidationResult,
 } from '../types/controller-internal'
 import { createConfigFormValueScopeStore, getConfigFormValueScopeInstanceKey } from '@moluoxixi/config-form-core'
-import { isReactive, isShallow, toRaw } from 'vue'
-import { collectAllConfigFormFields, collectAllConfigFormNodes } from '../utils'
-import { resolveControllerFieldStates } from './controller-field-state'
+import { computed, isReactive, isShallow, toRaw } from 'vue'
+import { shouldValidateConfigFormOn } from '../schemas'
+import { indexControllerFields, resolveControllerFieldStates } from './controller-field-state'
 import { createControllerMetaService } from './controller-meta'
 import { createControllerResetService } from './controller-reset'
 import {
@@ -57,7 +60,7 @@ import {
   readControllerValue,
   setConfigFormValue,
 } from './controller-values'
-import { applyConfigFormReactions, applyNodeReactions } from './reactions'
+import { applyNodeReactions } from './reactions'
 
 const MAX_LIFECYCLE_REENTRY = 32
 
@@ -72,6 +75,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     fields: () => ControllerNode<TValues>[]
     isManualRoot: (field: string) => boolean
     flushRegistrations: () => void
+    syncDefinition: (mode?: ControllerDefinitionCheck) => void
     getContainerState: (address: ConfigFormFieldAddress) => ConfigFormContainerState
     source: Ref<TValues>
   },
@@ -82,6 +86,16 @@ export function createFormSession<TValues extends ConfigFormValues>(
     flushRegistrations()
     return options.fields()
   }
+  const fieldIndex = computed(() => indexControllerFields(options.fields()))
+  function readIndex() {
+    flushRegistrations()
+    return fieldIndex.value
+  }
+
+  function project(values: TValues): ConfigFormReactionProjection<TValues> {
+    return applyNodeReactions(readIndex().nodes, values)
+  }
+
   let disposed = false
   let lifecycleDepth = 0
   let operationLifetime = new AbortController()
@@ -118,7 +132,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
   let initialValues = scopeService
     ? scopeService.store.getValues() as unknown as TValues
     : createInitialControllerValues(source.value, initialFields, options.defaultValues)
-  let reactionProjection = applyConfigFormReactions(initialFields, initialValues)
+  let reactionProjection = project(initialValues)
 
   if (scopeService && !equalControllerValues(initialValues, reactionProjection.values))
     applyProjectionToScope(scopeService, reactionProjection.values)
@@ -141,7 +155,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
   function listInternalInstances(nodeId?: string): ConfigFormFieldInstance[] {
     if (scopeService)
       return scopeService.listInstances(nodeId)
-    return collectAllConfigFormFields(readFields()).flatMap((field) => {
+    return readIndex().fields.flatMap((field) => {
       if (nodeId !== undefined && field.id !== nodeId)
         return []
       return [{
@@ -154,12 +168,17 @@ export function createFormSession<TValues extends ConfigFormValues>(
     })
   }
 
-  function getFlatInstance(address: ConfigFormFieldAddress): ConfigFormFieldInstance {
+  function getFlatField(address: ConfigFormFieldAddress) {
     if (address.scope.length > 0)
       throw new Error(`Flat ConfigForm field ${address.nodeId} cannot use a row scope.`)
-    const field = collectAllConfigFormFields(readFields()).find(item => item.id === address.nodeId)
-    if (!field)
+    const field = readIndex().byId.get(address.nodeId)
+    if (!field || !('field' in field))
       throw new Error(`Unknown ConfigForm field node: ${address.nodeId}`)
+    return field
+  }
+
+  function getFlatInstance(address: ConfigFormFieldAddress): ConfigFormFieldInstance {
+    const field = getFlatField(address)
     return {
       address: { nodeId: field.id, scope: [] },
       field: field.field,
@@ -214,7 +233,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
       const snapshot = cloneControllerValue(hostValues) as unknown as ConfigFormJsonObject
       const mutation = scopeService.store.replaceValues(snapshot, observation?.retainedArrays)
       let next = mutation.values as unknown as TValues
-      let projection = applyConfigFormReactions(readFields(), next)
+      let projection = project(next)
       let retired = mutation.invalidatedScopes
       if (!equalControllerValues(next, projection.values)) {
         const projected = applyProjectionToScope(scopeService, projection.values)
@@ -241,7 +260,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
       metaService?.commitMeta()
       if (before)
         scheduleValuesChange(before, next, { instancesChanged: retired.length > 0 })
-      scheduleReactionValidation(projection.validate, undefined, reactionProjection)
+      scheduleReactionValidation(projection)
       return next
     }
     finally {
@@ -275,35 +294,34 @@ export function createFormSession<TValues extends ConfigFormValues>(
 
   function getInstanceKey(address: ConfigFormFieldAddress): string {
     synchronizeScopedModel()
-    return scopeService ? scopeService.getInstanceKey(address) : getFlatInstance(address).instanceKey
+    return scopeService ? scopeService.getInstanceKey(address) : getFlatField(address).field
   }
 
   function listFieldInstances(nodeId?: string): readonly ConfigFormFieldInstance[] {
+    options.syncDefinition('structure')
     synchronizeScopedModel()
     return listInternalInstances(nodeId)
   }
 
   function resolvePolicy(
     values: TValues,
-    projection?: ConfigFormReactionProjection<TValues>,
+    target?: ConfigFormFieldAddress,
+    refreshProjection = false,
   ) {
-    const fields = readFields()
-    const nodes = collectAllConfigFormNodes(fields)
-    const nextProjection = projection ?? applyNodeReactions(nodes, values)
+    const index = readIndex()
+    // 写值时已经计算联动。显式校验还要考虑未触发 watch 的宿主或规则变更。
+    const current = !target
+      ? project(values)
+      : refreshProjection && index.reactionNodes.length
+        ? applyNodeReactions(index.reactionNodes, values)
+        : reactionProjection
+    const input = current === reactionProjection ? values : current.values
     const readonly = readFormReadonly()
-    // Only user-supplied conditions need a private copy of the projected values.
-    const dynamic = typeof readonly === 'function' || nodes.some(node =>
-      typeof node.visible === 'function' || typeof node.hidden === 'function'
-      || (node.slots && (typeof node.props?.readonly === 'function' || typeof node.props?.disabled === 'function'))
-      || ('field' in node && (typeof node.required === 'function'
-        || typeof node.readonly === 'function' || typeof node.disabled === 'function')))
-    const policyValues = dynamic ? cloneControllerValue(nextProjection.values) : nextProjection.values
-    const projectedStates = {
-      ...nextProjection.states,
-      ...(options.reactionProjection?.()?.states ?? {}),
-    }
-    reactionProjection = nextProjection
-    return resolveControllerFieldStates(nodes, policyValues, projectedStates, readonly, dynamic, scopeService)
+    const dynamic = typeof readonly === 'function' || index.hasConditions(target)
+    const policyValues = dynamic ? cloneControllerValue(input) : input
+    const overlay = options.reactionProjection?.()?.states
+    const projectedStates = overlay ? { ...current.states, ...overlay } : current.states
+    return resolveControllerFieldStates(index, policyValues, projectedStates, readonly, dynamic, scopeService, target)
   }
 
   function bindingSnapshot() {
@@ -340,8 +358,9 @@ export function createFormSession<TValues extends ConfigFormValues>(
   async function runLifecycle(
     kind: ConfigFormLifecycleKind,
     input: ConfigFormLifecycleInput<TValues> = {},
+    signal = operationLifetime.signal,
   ): Promise<boolean> {
-    if (disposed || operationLifetime.signal.aborted)
+    if (disposed || signal.aborted || operationLifetime.signal.aborted)
       return false
     if (!hasLifecycle(kind))
       return true
@@ -369,15 +388,17 @@ export function createFormSession<TValues extends ConfigFormValues>(
         ...(input.fields === undefined ? {} : { fields: [...input.fields] }),
         ...(address === undefined ? {} : { address }),
         ...(scope === undefined ? {} : { scope: cloneScope(scope) }),
-        signal: lifetime.signal,
-      }), lifetime.signal)
+        signal,
+      }), signal)
+      if (kind === 'form.beforeSubmit' || kind === 'form.validationSuccess' || kind === 'form.validationFailure' || kind === 'form.submit')
+        options.syncDefinition()
       return result !== false
         && !disposed
         && operationLifetime === lifetime
-        && !lifetime.signal.aborted
+        && !signal.aborted
     }
     catch (cause) {
-      if (!disposed && operationLifetime === lifetime && !lifetime.signal.aborted) {
+      if (!disposed && operationLifetime === lifetime && !signal.aborted) {
         reportDiagnostic({
           cause,
           code: 'CONFIG_FORM_LIFECYCLE_ERROR',
@@ -456,7 +477,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     if (!scopeService)
       throw new Error('ConfigForm value scopes are not enabled.')
     let next = mutation.values as unknown as TValues
-    let projection = commitOptions.projection ?? applyConfigFormReactions(readFields(), next)
+    let projection = commitOptions.projection ?? project(next)
     let invalidatedScopes = mutation.invalidatedScopes.map(cloneScope)
     if (!equalControllerValues(next, projection.values)) {
       const projected = applyProjectionToScope(scopeService, projection.values)
@@ -493,7 +514,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     if (commitOptions.commitMeta !== false)
       meta.commitMeta()
 
-    if (commitOptions.emitFieldChange) {
+    if (commitOptions.emitFieldChange && projection === reactionProjection) {
       const instance = commitOptions.address
         ? scopeService.getInstance(commitOptions.address)
         : undefined
@@ -509,8 +530,9 @@ export function createFormSession<TValues extends ConfigFormValues>(
         })
       }
     }
-    notifyChange(next)
-    if (commitOptions.notifyValuesChange !== false) {
+    if (projection === reactionProjection)
+      notifyChange(next)
+    if (projection === reactionProjection && commitOptions.notifyValuesChange !== false) {
       scheduleValuesChange(previousValues, next, {
         instancesChanged: invalidatedScopes.length > 0,
         ...(commitOptions.address ? { address: cloneAddress(commitOptions.address) } : {}),
@@ -552,7 +574,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
           values = service.store.replaceValues(cloneControllerValue(host) as ConfigFormJsonObject, retained).values as unknown as TValues
         }
       }
-      return { host, service, projection: { ...applyConfigFormReactions(readFields(), values), values } }
+      return { host, service, projection: { ...project(values), values } }
     }
     finally {
       synchronizingModel = wasSynchronizing
@@ -577,13 +599,14 @@ export function createFormSession<TValues extends ConfigFormValues>(
     if (disposed)
       return reactionProjection
     const previousValues = change?.previous ?? (hasLifecycle('form.valuesChange') ? getValues() : readValues())
-    reactionProjection = writeValues(applyConfigFormReactions(readFields(), values)).projection
+    const projection = writeValues(project(values)).projection
+    reactionProjection = projection
     validation.invalidate(change ? 'field value committed' : 'values committed')
     validation.clearErrors(fieldsToClear)
     meta.commitMeta()
-    const committed = reactionProjection.values
+    const committed = projection.values
     const address = change?.address
-    if (change) {
+    if (change && projection === reactionProjection) {
       options.onFieldChange?.({
         ...(address ? { address: cloneAddress(address), scope: cloneScope(address.scope) } : {}),
         field: change.field,
@@ -591,10 +614,11 @@ export function createFormSession<TValues extends ConfigFormValues>(
         values: cloneControllerValue(committed),
       })
     }
-    notifyChange(committed)
-    if (notifyValuesChange)
+    if (projection === reactionProjection)
+      notifyChange(committed)
+    if (projection === reactionProjection && notifyValuesChange)
       scheduleValuesChange(previousValues, committed, address ? { address } : {})
-    return reactionProjection
+    return projection
   }
 
   function patchScopedRootFields(
@@ -696,7 +720,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
       // Share patch validation without restricting unrelated non-JSON host values.
       const store = createConfigFormValueScopeStore({
         scopes: [],
-        fields: collectAllConfigFormFields(readFields()).map(field => ({ nodeId: field.id, field: field.field })),
+        fields: readIndex().fields.map(field => ({ nodeId: field.id, field: field.field })),
       })
       const mutation = store.applyPatch(corePatch)
       const next = cloneControllerValue(previousValues)
@@ -706,7 +730,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
         .map(instance => store.resolvePath(instance.address.nodeId, instance.address.scope)[0] as string)
       removedFields.forEach(field => delete next[field])
       const projection = commitFlatValues(next, [...Object.keys(mutation.values), ...(patch.remove ?? []), ...removedFields])
-      scheduleReactionValidation(projection.validate)
+      scheduleReactionValidation(projection)
       return
     }
 
@@ -718,7 +742,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     ])]
     const prepared = service.store.transaction((store) => {
       const mutation = store.applyPatch(corePatch)
-      let projection = applyConfigFormReactions(readFields(), mutation.values as unknown as TValues)
+      let projection = project(mutation.values as unknown as TValues)
       let invalidatedScopes = mutation.invalidatedScopes.map(cloneScope)
       if (!equalControllerValues(mutation.values, projection.values)) {
         const projected = applyProjectionToScope({ ...service, store }, projection.values)
@@ -731,7 +755,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
       clearInstanceKeys,
       projection: prepared.projection,
     })
-    scheduleReactionValidation(commit.projection.validate, undefined, commit.projection)
+    scheduleReactionValidation(commit.projection)
   }
 
   function setValue<TField extends string>(
@@ -741,7 +765,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     if (disposed)
       return
     const projection = commitRootFieldValue(field, value)
-    scheduleReactionValidation(projection.validate)
+    scheduleReactionValidation(projection)
   }
 
   function setInstanceValue(address: ConfigFormFieldAddress, value: ConfigFormJsonValue): void {
@@ -750,7 +774,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     if (!scopeService) {
       const instance = getFlatInstance(address)
       const projection = commitFlatFieldValue(instance.field, value, address)
-      scheduleReactionValidation(projection.validate, instance.instanceKey)
+      scheduleReactionValidation(projection, instance.instanceKey)
       return
     }
     const previousValues = getValues()
@@ -761,7 +785,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
       clearInstanceKeys: [instance.instanceKey],
       emitFieldChange: true,
     })
-    scheduleReactionValidation(commit.projection.validate, instance.instanceKey)
+    scheduleReactionValidation(commit.projection, instance.instanceKey)
   }
 
   function setValues(values: Partial<TValues>, replace?: false): void
@@ -778,26 +802,34 @@ export function createFormSession<TValues extends ConfigFormValues>(
       })
     }
     const projection = commitValues(next as TValues, Object.keys(args[0]), true, args[1] !== true)
-    scheduleReactionValidation(projection.validate)
+    scheduleReactionValidation(projection)
   }
 
   function applyFieldChange(request: ConfigFormFieldChangeRequest<TValues>): void {
     if (disposed)
       return
+    const lifetime = operationLifetime
     const projection = commitRootFieldValue(request.field, request.value)
+    synchronizeScopedModel()
+    if (disposed || lifetime !== operationLifetime)
+      return
     const instanceKey = resolveRootInstanceKey(request.field)
-    void validation.validateField(instanceKey, 'change', projection)
-    scheduleReactionValidation(projection.validate, instanceKey)
+    void validateCurrentField(request.field, 'change')
+    scheduleReactionValidation(projection, instanceKey)
   }
 
   function applyFieldInstanceChange(request: ConfigFormFieldInstanceChangeRequest): void {
     if (disposed)
       return
+    const lifetime = operationLifetime
     if (!scopeService) {
       const instance = getFlatInstance(request.address)
       const projection = commitFlatFieldValue(instance.field, request.value, request.address)
-      void validation.validateField(instance.instanceKey, 'change', projection)
-      scheduleReactionValidation(projection.validate, instance.instanceKey)
+      flushRegistrations()
+      if (disposed || lifetime !== operationLifetime)
+        return
+      void validateCurrentField(instance.address, 'change')
+      scheduleReactionValidation(projection, instance.instanceKey)
       return
     }
     const previousValues = getValues()
@@ -812,31 +844,36 @@ export function createFormSession<TValues extends ConfigFormValues>(
       clearInstanceKeys: [instance.instanceKey],
       emitFieldChange: true,
     })
-    void validation.validateField(instance.instanceKey, 'change', commit.projection)
-    scheduleReactionValidation(commit.projection.validate, instance.instanceKey)
+    synchronizeScopedModel()
+    if (disposed || lifetime !== operationLifetime)
+      return
+    void validateCurrentField(instance.address, 'change')
+    scheduleReactionValidation(commit.projection, instance.instanceKey)
   }
 
   function scheduleReactionValidation(
-    targets: string[],
+    projection: ConfigFormReactionProjection<TValues>,
     excludedInstanceKey?: string,
-    projection?: ConfigFormReactionProjection<TValues>,
   ): void {
-    if (disposed)
+    if (disposed || projection !== reactionProjection || !projection.validate.length)
       return
-    for (const key of new Set(targets.flatMap(resolveReactionTargetInstanceKeys))) {
-      if (key !== excludedInstanceKey)
-        void validation.validateField(key, 'change', projection)
+    const selected = new Map<string, string | ConfigFormFieldAddress>()
+    for (const target of projection.validate) {
+      const instances = scopeService?.listInstances(target)
+      if (instances?.length) {
+        for (const instance of instances)
+          selected.set(instance.instanceKey, instance.address)
+      }
+      else if (!scopeService || scopeService.getRootDefinition(target)) {
+        selected.set(resolveRootInstanceKey(target), target)
+      }
     }
-  }
-
-  function resolveReactionTargetInstanceKeys(target: string): string[] {
-    if (!scopeService)
-      return [resolveRootInstanceKey(target)]
-    const byNodeId = scopeService.listInstances(target)
-    if (byNodeId.length > 0)
-      return byNodeId.map(instance => instance.instanceKey)
-    const root = scopeService.getRootDefinition(target)
-    return root ? [scopeService.getInstanceKey({ nodeId: root.nodeId, scope: [] })] : []
+    for (const [key, target] of selected) {
+      if (projection !== reactionProjection)
+        return
+      if (key !== excludedInstanceKey)
+        void validateCurrentField(target, 'change')
+    }
   }
 
   function initializeDefaults(roots: ReadonlyMap<string, { defaultValue?: unknown }>) {
@@ -876,7 +913,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
       scoped,
       values: previousValues,
     })
-    let projection = applyConfigFormReactions(nodes, candidate.values)
+    let projection = project(candidate.values)
     if (candidate.scopeService) {
       if (!equalControllerValues(candidate.values, projection.values))
         applyProjectionToScope(candidate.scopeService, projection.values)
@@ -924,7 +961,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     meta.commitMeta()
     if (valuesChanged)
       notifyChange(projection.values)
-    scheduleReactionValidation(projection.validate, undefined, projection)
+    scheduleReactionValidation(projection)
     return true
   }
 
@@ -937,18 +974,18 @@ export function createFormSession<TValues extends ConfigFormValues>(
         validation.clearErrors()
     }
     const values = readValues()
-    const projection = applyConfigFormReactions(readFields(), values)
+    const projection = project(values)
     if (scopeService) {
       if (!equalControllerValues(values, projection.values)) {
         const mutation = applyProjectionToScope(scopeService, projection.values)
         const commit = finalizeScopedMutation(values, mutation, { notifyValuesChange: false })
-        scheduleReactionValidation(commit.projection.validate, undefined, commit.projection)
+        scheduleReactionValidation(commit.projection)
         return
       }
       reactionProjection = projection
       validation.invalidate('reactions refreshed')
       reconcileInstanceState()
-      scheduleReactionValidation(projection.validate, undefined, projection)
+      scheduleReactionValidation(projection)
       return
     }
 
@@ -959,7 +996,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
       notifyChange(reactionProjection.values)
     }
     meta.commitMeta()
-    scheduleReactionValidation(reactionProjection.validate, undefined, reactionProjection)
+    scheduleReactionValidation(reactionProjection)
   }
 
   function cancelPending(reason: string): void {
@@ -1020,30 +1057,63 @@ export function createFormSession<TValues extends ConfigFormValues>(
     return runLifecycle('form.reset', { fields: fieldNames, values: commit.values })
   }
 
-  async function validate(): Promise<boolean> {
-    if (disposed)
-      return false
-    const values = getValues()
+  async function validateForm(
+    values: TValues,
+    complete?: (result: ControllerValidationResult<TValues>) => Promise<boolean>,
+  ): Promise<boolean> {
     const result = await validation.validateValues(values)
     if (result.status === 'stale')
       return false
-    const kind = result.status === 'valid' ? 'form.validationSuccess' : 'form.validationFailure'
-    const allowed = !hasLifecycle(kind) || await runLifecycle(kind, { values })
-    return allowed
-      && result.status === 'valid'
-      && equalControllerValues(readValues(), values)
-      && (result.conditionsCurrent?.() ?? true)
+    try {
+      options.syncDefinition()
+      if (!result.isCurrent())
+        return false
+      const kind = result.status === 'valid' ? 'form.validationSuccess' : 'form.validationFailure'
+      if (hasLifecycle(kind) && (!await runLifecycle(kind, { values }, result.signal) || !result.isCurrent()))
+        return false
+      return complete ? await complete(result) : result.status === 'valid'
+    }
+    finally {
+      validation.release(result.signal)
+    }
   }
 
-  function validateField(field: string, trigger?: Parameters<typeof validation.validateField>[1]): Promise<boolean> {
-    return validation.validateField(resolveRootInstanceKey(field), trigger)
+  async function validate(): Promise<boolean> {
+    if (disposed)
+      return false
+    options.syncDefinition()
+    return validateForm(getValues())
   }
 
-  function validateInstance(
-    address: ConfigFormFieldAddress,
-    trigger?: Parameters<typeof validation.validateField>[1],
-  ): Promise<boolean> {
-    return validation.validateField(getInstanceKey(address), trigger)
+  function validateField(
+    target: string | ConfigFormFieldAddress,
+    trigger: ConfigFormValidateTrigger = 'submit',
+  ) {
+    if (disposed)
+      return Promise.resolve(false)
+    const check = () => options.syncDefinition({ target })
+    check()
+    return validateCurrentField(target, trigger, check)
+  }
+
+  function validateCurrentField(
+    target: string | ConfigFormFieldAddress,
+    trigger: ConfigFormValidateTrigger,
+    recheck?: () => void,
+  ) {
+    const key = typeof target === 'string' ? resolveRootInstanceKey(target) : getInstanceKey(target)
+    const index = readIndex()
+    const id = typeof target === 'string'
+      ? (scopeService ? scopeService.getRootDefinition(target)?.nodeId : index.byField.get(target)?.id)
+      : target.nodeId
+    const node = id === undefined ? undefined : index.byId.get(id)
+    // An existing error or request may still need clearing if the field has become inactive.
+    if (node && 'field' in node && !shouldValidateConfigFormOn(node.validateOn, trigger)
+      && !Object.hasOwn(state.validation.errors, key) && !validation.isFieldValidating(key)) {
+      return Promise.resolve(true)
+    }
+    const address = typeof target !== 'string' ? target : id === undefined ? undefined : { nodeId: id, scope: [] }
+    return validation.validateField(key, trigger, address, recheck)
   }
 
   function clearValidate(fields?: ConfigFormFieldSelector<TValues>): void {
@@ -1112,12 +1182,11 @@ export function createFormSession<TValues extends ConfigFormValues>(
     isOperationCurrent: token => !disposed && token === operationLifetime && !operationLifetime.signal.aborted,
     get onError() { return options.onError },
     get onSubmit() { return options.onSubmit },
-    readValues,
     reportDiagnostic,
     runLifecycle,
     get scoped() { return Boolean(scopeService) },
     setTouched: instanceKeys => meta.setTouched(instanceKeys),
-    validateValues: validation.validateValues,
+    validateForm,
   }, state)
 
   function requireScopeService(scopeId?: string, parentScope: ConfigFormScopePath = [], rowId?: string): ControllerScopeService {
@@ -1182,7 +1251,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     const previousValues = getValues()
     const result = service.store.removeRow(scopeId, rowId, parentScope)
     const commit = finalizeScopedMutation(previousValues, result, { scope: result.removedRow.scope })
-    scheduleReactionValidation(commit.projection.validate, undefined, commit.projection)
+    scheduleReactionValidation(commit.projection)
     return {
       ...result,
       invalidatedScopes: commit.invalidatedScopes,
@@ -1208,7 +1277,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     scope: ConfigFormScopePath,
   ): ConfigFormValueScopeRowMutationResult {
     const commit = finalizeScopedMutation(previousValues, result, { scope })
-    scheduleReactionValidation(commit.projection.validate, undefined, commit.projection)
+    scheduleReactionValidation(commit.projection)
     let { row, path } = result
     if (commit.values !== result.values && modelObserver) {
       const location = modelObserver.rowLocation(scope)
@@ -1260,7 +1329,12 @@ export function createFormSession<TValues extends ConfigFormValues>(
     removeRow,
     resetForm,
     runLifecycle,
-    setErrors: validation.setErrors,
+    setErrors(errors) {
+      // beforeSubmit 和触达通知早于整表校验，此时还没有可撤销的校验请求。
+      if (state.submitting && !validation.pendingForm && Object.values(errors).some(messages => messages.length))
+        renewOperationLifetime('server errors received')
+      validation.setErrors(errors)
+    },
     setInstanceTouched,
     setInstanceValue,
     setTouched,
@@ -1269,7 +1343,7 @@ export function createFormSession<TValues extends ConfigFormValues>(
     updateValueSchema,
     validate,
     validateField,
-    validateInstance,
+    validateInstance: validateField,
   }
   return {
     actions,
@@ -1282,6 +1356,12 @@ export function createFormSession<TValues extends ConfigFormValues>(
     scheduleValuesChange,
     submit,
     observeHostEcho,
+    get pendingValidation() { return validation.pending },
+    validateBlur(address: ConfigFormFieldAddress) {
+      // 键盘提交后移焦时，整表校验已覆盖同一字段。显式 validateField 不受此限制。
+      if (!disposed && !(state.submitting && validation.pendingForm))
+        return validateCurrentField(address, 'blur')
+    },
     get writing() { return synchronizingModel },
     get scoped() { return Boolean(scopeService) },
     synchronizeScopedModel,

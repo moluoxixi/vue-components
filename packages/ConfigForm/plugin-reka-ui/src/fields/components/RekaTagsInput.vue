@@ -15,12 +15,12 @@ const emit = defineEmits<RekaFieldEmits<string[]>>()
 </script>
 
 <template>
-  <FieldFrame v-slot="{ required }" v-bind="$attrs" kind="RekaTagsInput" :control="props" @blur="emit('blur')">
+  <FieldFrame v-bind="$attrs" kind="RekaTagsInput" :control="props" @blur="emit('blur')">
     <TagsInputRoot
       :model-value="props.modelValue ?? []"
       :disabled="props.disabled"
       :name="props.name"
-      :required="required"
+      :required="props.required"
       :delimiter="props.delimiter"
       :add-on-blur="props.addOnBlur"
       :add-on-paste="props.addOnPaste"

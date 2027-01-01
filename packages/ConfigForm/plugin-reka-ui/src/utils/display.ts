@@ -27,8 +27,10 @@ export function displayValue(kind: string, value: unknown, props: DisplayProps):
 
 /** Associate the form label with the first input and describe every part without duplicate IDs. */
 export function partAttrs(attrs: Record<string, unknown>, index: number) {
-  if (!index)
-    return attrs
-  const { id, ...rest } = attrs
-  return rest
+  const { id, 'data-config-form-field-id': fieldId, ...rest } = attrs
+  if (!id || !fieldId)
+    return index ? rest : attrs
+  // Include Reka's localized thumb or PIN position alongside the visible field label.
+  const partId = index ? `${fieldId}-part-${index + 1}` : id
+  return { ...rest, 'id': partId, 'aria-labelledby': `${rest['aria-labelledby']} ${partId}` }
 }

@@ -134,7 +134,11 @@ const components = createConfigFormComponentRegistry(modules)
 
 `useForm` 返回的 `getValues()` 提供独立快照。模板读取 `values`、`errors`、`issues` 和 `meta`。用 `setValue`、`setValues` 修改数据，`validate`、`validateField` 执行校验，`clearValidate` 清空校验结果，`resetForm` 恢复基线。
 
-`setErrors` 原子替换服务端错误，并使旧的异步校验失效。相同错误不会重复通知。`dirty` 记录当前值是否偏离基线，`setTouched` 可按全部或指定字段设置触达状态。提交时先标记可交互字段，再按最新动态条件校验和过滤。普通失焦和输入校验受 `validateOn` 控制，提交校验始终启用。
+`setErrors` 原子替换服务端错误，并使旧的异步校验失效。相同错误不会重复通知。提交前钩子或标记触达时收到的服务端错误也会阻止本次保存。
+
+同一字段的新校验会取消旧请求，其他字段的独立校验继续执行。整表校验会取代在途的字段校验。在整表校验及其钩子等待期间，`setErrors`、清空校验或新的有效校验会使旧结果失效，即使值未改变也不会启动保存。提交校验已覆盖当前字段时，控件自动失焦只标记触达。显式调用 `validateField` 或 `validateInstance` 仍按指定时机执行。
+
+`dirty` 记录当前值是否偏离基线，`setTouched` 可按全部或指定字段设置触达状态。提交时先标记可交互字段，再按最新动态条件校验和过滤。普通失焦和输入校验受 `validateOn` 控制，提交校验始终启用。
 
 ## Readonly
 

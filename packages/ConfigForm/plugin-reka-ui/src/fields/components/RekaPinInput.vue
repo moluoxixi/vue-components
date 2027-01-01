@@ -16,12 +16,12 @@ const emit = defineEmits<RekaFieldEmits<string[]>>()
 </script>
 
 <template>
-  <FieldFrame v-slot="{ required }" v-bind="$attrs" kind="RekaPinInput" :control="props" @blur="emit('blur')">
+  <FieldFrame v-bind="$attrs" kind="RekaPinInput" :control="props" @blur="emit('blur')">
     <PinInputRoot
       :model-value="props.modelValue ?? []"
       :disabled="props.disabled"
       :name="props.name"
-      :required="required"
+      :required="props.required"
       :mask="props.mask"
       :otp="props.otp"
       :placeholder="props.placeholder"

@@ -116,6 +116,9 @@ const submit = handleSubmit(values => props.save(values))
 
 - 每个选项的 `value` 使用唯一的字符串或数字。`Select` 和 `Combobox` 保留空字符串用于清空选择。选项可提供 `label`、`disabled` 和 `disabledReason`。只读态按值匹配标签，未匹配时显示原值。
 - 全部包装组件使用 `modelValue`、`update:modelValue` 和 `blur`。打开列表、在触发器和 Portal 间切换焦点、在组内移动或多选时继续选值均不触发失焦校验。单选确认并收起后校验一次。按 Escape 回到触发器时等实际离开再校验。
+- 在字段规则中设置 `required`。配置化渲染与手写绑定均通过 `aria-required` 表达必填状态，按钮提交和 `handleSubmit` 共用 Headless 的提示与触达逻辑。直接给控件传 `required` 则显式启用原生约束，包括具名 Checkbox 和 Switch，浏览器可以在 Headless 之前拦截提交。表单内其他原生输入的约束保持生效。
+- `RekaCheckbox` 和 `RekaSwitch` 的 Headless 字段规则 `required` 校验值是否存在，`false` 和复选框的 `'indeterminate'` 都是有效输入。条款确认等场景可设置 `validator: value => value === true ? undefined : '请同意条款'`。手写表单应通过 `handleSubmit` 提交。
+- 配置化表单的 `label` 会为单选组、滑块和 PIN 输入框提供名称。滑块和 PIN 各分段同时保留自身的位置说明。显式传入的 `aria-label` 或 `aria-labelledby` 优先。
 - 配置化表单在字段上声明 `disabled`、`readonly`，以便 Headless 同时处理输入、校验与提交。手写路径可直接使用绑定返回的状态和 ARIA 属性。用 `disabledReason` 说明禁用原因与恢复条件。
 
 ## 插件扩展

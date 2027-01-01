@@ -204,7 +204,8 @@ describe('antd config form', () => {
     expect(onError.mock.calls[0]).toEqual([{ name: ['请输入姓名'] }])
 
     await wrapper.get<HTMLInputElement>('[data-testid="antd-input-stub"]').setValue('Ada')
-    expect(onFieldChange.mock.calls[0][0]).toMatchObject({ field: 'name', value: 'Ada' })
+    expect(onFieldChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ field: 'name', value: 'Ada' }))
+    expect(wrapper.emitted('fieldChange')).toEqual(onFieldChange.mock.calls)
     expect(onMetaChange.mock.calls.at(-1)![0]).toMatchObject({ dirty: true, touched: true })
   })
 

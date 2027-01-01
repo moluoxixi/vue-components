@@ -2,12 +2,13 @@
 import type { ConfigFormRendererExpose, ConfigFormRendererField } from '@moluoxixi/config-form'
 import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
 import type {
+  AntdConfigFormEmits,
   AntdConfigFormExpose,
   AntdConfigFormProps,
   AntdConfigFormSlots,
 } from '../../../types'
 import { ConfigFormRenderer, createConfigFormRendererExpose } from '@moluoxixi/config-form'
-import { computed, useTemplateRef } from 'vue'
+import { computed, getCurrentInstance, provide, useTemplateRef } from 'vue'
 import { resolveAntdConfigFormFieldBinding } from '../../../adapters'
 import { ANTD_CONFIG_FORM_COMPONENTS } from '../../../registries'
 import '../../../styles/index.scss'
@@ -25,7 +26,9 @@ const props = withDefaults(defineProps<AntdConfigFormProps<TValues>>(), {
   layoutAttrs: () => ({}),
 })
 
+const emit = defineEmits<AntdConfigFormEmits<TValues>>()
 defineSlots<AntdConfigFormSlots<TValues>>()
+provide('moluoxixi:config-form:renderer-events', { owner: getCurrentInstance(), emit })
 const rendererRef = useTemplateRef<ConfigFormRendererExpose<TValues>>('rendererRef')
 const expose: AntdConfigFormExpose<TValues> = createConfigFormRendererExpose(rendererRef)
 const components = computed(() => ({

@@ -2,7 +2,7 @@ import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
 import type { ShallowRef } from 'vue'
 import type { ConfigFormRendererExpose } from '../types'
 
-/** 创建稳定的公开方法代理，renderer 挂载后始终读取最新实例。 */
+/** 创建稳定的公开方法代理，始终读取最新渲染实例。 */
 export function createConfigFormRendererExpose<TValues extends ConfigFormValues = ConfigFormValues>(
   rendererRef: Readonly<ShallowRef<ConfigFormRendererExpose<TValues> | null>>,
 ): ConfigFormRendererExpose<TValues> {

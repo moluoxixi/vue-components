@@ -2,12 +2,13 @@
 import type { ConfigFormRendererExpose } from '@moluoxixi/config-form'
 import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
 import type {
+  ElementConfigFormEmits,
   ElementConfigFormExpose,
   ElementConfigFormProps,
   ElementConfigFormSlots,
 } from '../../../types'
 import { ConfigFormRenderer, createConfigFormRendererExpose } from '@moluoxixi/config-form'
-import { computed, useTemplateRef } from 'vue'
+import { computed, getCurrentInstance, provide, useTemplateRef } from 'vue'
 import { ELEMENT_CONFIG_FORM_COMPONENTS } from '../../../registries'
 import '../../../styles/index.scss'
 
@@ -24,7 +25,9 @@ const props = withDefaults(defineProps<ElementConfigFormProps<TValues>>(), {
   layoutAttrs: () => ({}),
 })
 
+const emit = defineEmits<ElementConfigFormEmits<TValues>>()
 defineSlots<ElementConfigFormSlots<TValues>>()
+provide('moluoxixi:config-form:renderer-events', { owner: getCurrentInstance(), emit })
 const rendererRef = useTemplateRef<ConfigFormRendererExpose<TValues>>('rendererRef')
 const expose: ElementConfigFormExpose<TValues> = createConfigFormRendererExpose(rendererRef)
 const components = computed(() => ({

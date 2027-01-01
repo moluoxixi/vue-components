@@ -45,6 +45,8 @@ describe('renderer page variables and data sources', () => {
     expect(request).toHaveBeenCalledTimes(1)
     expect(api.getDataSourceState('choices')).toMatchObject({ status: 'success', scopeKey: '[]' })
     expect(onVariablesChange.mock.calls).toEqual([[{ v: 1 }]])
+    expect(wrapper.emitted('variablesChange')).toEqual(onVariablesChange.mock.calls)
+    expect(wrapper.emitted('dataSourceStateChange')).toEqual(onDataSourceStateChange.mock.calls)
     const state = api.getOptionState(address)!
     ;(state.options[0] as Record<string, unknown>).label = 'mutated'
     expect(api.getOptionState(address)!.options[0]).toEqual({ label: 'A', value: 'a' })

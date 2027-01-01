@@ -47,6 +47,7 @@ const form = useForm({ values, fields })
 - 将 `defaultValues` 传给 `useForm` 设置重置基线。用 `form.resetForm()` 重置，`form.setValues()` 更新字段，`form.validate()` 校验。保存回调可传给 `useForm({ values, onSubmit })`，也可以调用 `form.handleSubmit(save)` 创建事件处理器。
 - 组件 ref 通过 `.form` 访问同一实例。组件的 `submit()` 额外负责错误定位，`scrollToField()`、`scrollToFirstError()` 和数据源方法仍属于渲染器。
 - `change`、`fieldChange`、`metaChange`、`errorsChange`、`submit` 和 `error` 是通知事件，无需在事件中把值写回原 ref。
+- 使用 `ConfigFormRenderer` 时可以直接订阅这些事件。监听器支持动态替换和移除，`.once` 由 Vue 负责去重。自定义适配器仅需转发订阅的事件，`createConfigFormRendererExpose(rendererRef)` 只代理公开方法。
 
 ## 两个入口
 

@@ -25,6 +25,38 @@ export function combine<T, R>(first?: (value: T) => R, second?: (value: T) => R)
   }
 }
 
+function nodePolicy<T extends ConfigFormValues>(node: ControllerNode<T>, snapshot: boolean) {
+  const capture = snapshot ? cloneControllerValue : <V>(value: V) => value
+  const children = Object.values(node.slots ?? {}).flatMap(slot =>
+    typeof slot === 'function' ? [] : (Array.isArray(slot) ? slot : [slot]).map(child => child.id))
+  const common = {
+    id: node.id,
+    children,
+    visible: node.visible,
+    hidden: node.hidden,
+    reactions: capture(node.reactions),
+    lock: [node.props?.disabled, node.props?.readonly],
+  }
+  if (!('field' in node))
+    return { ...common, scope: capture(node.valueScope) }
+  const { field, required, requiredMessage, validateOn, validator, schema, disabled, readonly, submitWhenDisabled, submitWhenHidden, transform, defaultValue } = node
+  return {
+    ...common,
+    field,
+    required,
+    requiredMessage,
+    validator,
+    schema,
+    disabled,
+    readonly,
+    submitWhenDisabled,
+    submitWhenHidden,
+    transform,
+    validateOn: capture(validateOn),
+    defaultValue: capture(defaultValue),
+  }
+}
+
 /** Compare only execution policy. Props, slots that render functions and labels are presentation. */
 export function formPolicy<T extends ConfigFormValues>(fields: ControllerNode<T>[], schema?: ConfigFormValueSchema) {
   const ids = new Set<string>()
@@ -34,36 +66,30 @@ export function formPolicy<T extends ConfigFormValues>(fields: ControllerNode<T>
       if (ids.has(node.id))
         throw new Error(`ConfigForm node "${node.id}" is declared more than once.`)
       ids.add(node.id)
-      const children = Object.values(node.slots ?? {}).flatMap(slot =>
-        typeof slot === 'function' ? [] : (Array.isArray(slot) ? slot : [slot]).map(child => child.id))
-      const common = {
-        id: node.id,
-        children,
-        visible: node.visible,
-        hidden: node.hidden,
-        reactions: cloneControllerValue(node.reactions),
-        lock: [node.props?.disabled, node.props?.readonly],
-      }
-      if (!('field' in node))
-        return { ...common, scope: cloneControllerValue(node.valueScope) }
-      const { field, required, requiredMessage, validateOn, validator, schema, disabled, readonly, submitWhenDisabled, submitWhenHidden, transform, defaultValue } = node
-      return {
-        ...common,
-        field,
-        required,
-        requiredMessage,
-        validator,
-        schema,
-        disabled,
-        readonly,
-        submitWhenDisabled,
-        submitWhenHidden,
-        transform,
-        validateOn: cloneControllerValue(validateOn),
-        defaultValue: cloneControllerValue(defaultValue),
-      }
+      return nodePolicy(node, true)
     }),
   }
+}
+
+export function matchesFormPolicy<T extends ConfigFormValues>(
+  policy: ReturnType<typeof formPolicy<T>>,
+  fields: ControllerNode<T>[],
+  schema?: ConfigFormValueSchema,
+  target?: string | ConfigFormFieldAddress,
+) {
+  if (!equalControllerValues(policy.schema, schema))
+    return false
+  const nodes = collectAllConfigFormNodes(fields)
+  return nodes.length === policy.rules.length && nodes.every((node, index) => {
+    const rule = policy.rules[index]!
+    // Other leaves can change the target through reactions, never through their own validation rules.
+    if (target !== undefined && !node.slots && 'field' in node
+      && (typeof target === 'string' ? node.field !== target : node.id !== target.nodeId)) {
+      return 'field' in rule && rule.id === node.id && rule.field === node.field
+        && !rule.children.length && equalControllerValues(rule.reactions, node.reactions)
+    }
+    return equalControllerValues(rule, nodePolicy(node, false))
+  })
 }
 
 /** Merge hand-written root declarations without mutating the host tree or its compiled scopes. */
@@ -165,6 +191,7 @@ export function createFieldBinding<T extends ConfigFormValues>(
   target: string | ConfigFormFieldAddress,
   resolve: () => IndexedField<T> | undefined,
   options: FormFieldOptions<T>,
+  onBlur: (address: ConfigFormFieldAddress) => Promise<boolean> | undefined,
 ) {
   const read = () => cloneControllerValue(resolve()?.value)
 
@@ -178,12 +205,18 @@ export function createFieldBinding<T extends ConfigFormValues>(
       controller.applyFieldInstanceChange({ address: state.address, value: value as ConfigFormJsonValue })
   }
 
+  function validateBlur(key: string) {
+    const current = resolve()?.state
+    if (current?.validatable && current.instanceKey === key)
+      return onBlur(current.address)
+  }
+
   function blur() {
     const state = resolve()?.state
     if (!state?.validatable)
       return
     controller.setInstanceTouched(state.address)
-    return controller.validateInstance(state.address, 'blur')
+    return validateBlur(state.instanceKey)
   }
 
   function update(...args: unknown[]) {
@@ -198,7 +231,7 @@ export function createFieldBinding<T extends ConfigFormValues>(
     controller.setInstanceTouched(state.address)
     update(...args)
     if (!shouldValidateConfigFormOn(state.field.validateOn, 'change'))
-      return controller.validateInstance(state.address, 'blur')
+      return validateBlur(state.instanceKey)
   }
 
   function attrs(full: boolean, previous?: ConfigFormAttrs): ConfigFormAttrs {

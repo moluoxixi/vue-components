@@ -179,3 +179,52 @@ describe('configForm reactions', () => {
     expect(onChange).toHaveBeenCalledOnce()
   })
 })
+
+it.each(['input', 'rule'])('agrees with form validation after untracked %s changes a reaction', async (mutation) => {
+  const enabled = { kind: 'literal' as const, value: true }
+  const values = shallowRef({ enabled: false, note: '' })
+  const form = useForm({
+    values,
+    fields: [
+      { id: 'enabled', field: 'enabled', component: 'input', reactions: [{
+        id: 'toggle',
+        when: { kind: 'compare', operator: 'eq', left: { kind: 'field', field: 'enabled' }, right: enabled },
+        then: [{ kind: 'setState', target: 'note', state: { required: true } }],
+      }] },
+      { id: 'note', field: 'note', component: 'input', validateOn: ['blur', 'change'] },
+    ],
+  })
+  if (mutation === 'input')
+    values.value.enabled = true
+  else
+    enabled.value = false
+  for (const trigger of ['submit', 'blur', 'change'] as const)
+    expect(await form.validateField('note', trigger)).toBe(false)
+  expect(await form.validate()).toBe(false)
+  form.dispose()
+})
+
+it.each(['submit', 'blur', 'change'] as const)('checks %s against an added or retired reaction on another plain node', async (trigger) => {
+  const fields: ConfigFormNode<ReactionForm, string>[] = [
+    { id: 'name', field: 'name', component: 'input', validateOn: ['blur', 'change'] },
+  ]
+  const form = useForm<ReactionForm>({ fields, initialValues: { name: '', enabled: true } })
+  const toggle: ConfigFormNode<ReactionForm, string> = {
+    component: 'input',
+    field: 'enabled',
+    id: 'enabled',
+    reactions: [{
+      id: 'toggle',
+      when: { kind: 'compare', left: { kind: 'field', field: 'enabled' }, operator: 'eq', right: { kind: 'literal', value: true } },
+      then: [{ kind: 'setState', target: 'name', state: { required: true } }],
+    }],
+  }
+  fields.push(toggle)
+  expect(await form.validateField('name', trigger)).toBe(false)
+  expect(await form.validate()).toBe(false)
+  fields.pop()
+  expect(await form.validateInstance({ nodeId: 'name', scope: [] }, trigger)).toBe(true)
+  expect(await form.validate()).toBe(true)
+  expect(form.errors.value).toEqual({})
+  form.dispose()
+})

@@ -685,3 +685,40 @@ it.each(['disabled', 'readonly', 'hidden'] as const)('enforces inherited %s on s
   expect(save).toHaveBeenCalledExactlyOnceWith({ rows: [policy === 'readonly' ? { label: '' } : {}] })
   form.dispose()
 })
+
+it.each(['key', 'address'])('evaluates only the target and its ancestor while validating by %s', async (kind) => {
+  const unrelated = vi.fn(() => true)
+  const readUnrelatedRule = vi.fn(() => false)
+  const parent = vi.fn(() => true)
+  const target = vi.fn(() => true)
+  const child = { id: 'name-id', field: 'name', component: 'input', required: target, validateOn: 'submit' as const }
+  const address = { nodeId: child.id, scope: [] }
+  const form = useForm({
+    initialValues: { name: '', other: '' },
+    fields: [
+      { id: 'section', component: 'section', visible: parent, slots: { default: [child] } },
+      { id: 'other', component: 'input', field: 'other', visible: unrelated, get required() { return readUnrelatedRule() } },
+    ],
+  })
+  const binding = form.bindField(kind === 'key' ? 'name' : address)
+  const blur = binding.value.onBlur as () => Promise<void>
+  await nextTick()
+  void binding.value
+  unrelated.mockClear()
+  readUnrelatedRule.mockClear()
+  parent.mockClear()
+  target.mockClear()
+  await blur()
+  expect(form.meta.value.fields.name?.touched).toBe(true)
+  expect(target).not.toHaveBeenCalled()
+  expect(parent).not.toHaveBeenCalled()
+  expect(unrelated).not.toHaveBeenCalled()
+
+  expect(await (kind === 'key' ? form.validateField('name') : form.validateInstance(address))).toBe(false)
+  expect(form.errors.value.name).toEqual(['必填'])
+  expect(target).toHaveBeenCalled()
+  expect(parent).toHaveBeenCalled()
+  expect(unrelated).not.toHaveBeenCalled()
+  expect(readUnrelatedRule).not.toHaveBeenCalled()
+  form.dispose()
+})

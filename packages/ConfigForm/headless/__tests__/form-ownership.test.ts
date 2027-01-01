@@ -577,3 +577,178 @@ describe('conditions while validation is pending', () => {
     form.dispose()
   })
 })
+
+it('evaluates one row and its ancestors after reorder without visiting other fields or siblings', async () => {
+  const parent = vi.fn(() => false)
+  const required = vi.fn(() => true)
+  const unrelated = vi.fn(() => true)
+  const values = ref(initial())
+  const form = useForm({
+    values,
+    fields: [{
+      ...rows,
+      props: { disabled: parent },
+      slots: { default: [{ ...input, required }, { ...input, field: 'other', id: 'other', visible: unrelated }] },
+    }],
+  })
+  const { address, instanceKey } = form.listFieldInstances('name')[0]!
+  form.setInstanceValue(address, '')
+  values.value.rows.reverse()
+  await nextTick()
+  parent.mockClear()
+  required.mockClear()
+  unrelated.mockClear()
+  expect(await form.validateInstance(address)).toBe(false)
+  expect(form.errors.value[instanceKey]).toEqual(['必填'])
+  expect(form.issues.value[0]?.valuePath).toEqual(['rows', 1, 'name'])
+  expect(parent).toHaveBeenCalledTimes(2)
+  expect(required).toHaveBeenCalledTimes(2)
+  expect(unrelated).not.toHaveBeenCalled()
+  form.dispose()
+})
+
+describe('field execution across configuration and callback changes', () => {
+  it.each(['array', 'getter', 'slots'])('observes untracked structure changes before validation and submit (%s)', async (source) => {
+    const fields: ConfigFormNode[] = [input, { ...input, id: 'private', field: 'private' }]
+    const nodes = source === 'slots' ? shallowReactive([{ id: 'box', component: 'section', slots: { default: fields } }]) : fields
+    const save = vi.fn()
+    const form = useForm<Record<string, unknown>>({
+      fields: source === 'getter' ? () => nodes : nodes,
+      initialValues: { name: 'Ada', private: 'omit', email: '' },
+      onSubmit: save,
+    })
+    fields.push({ ...input, id: 'email', field: 'email', required: true })
+    expect(await form.validate()).toBe(false)
+    expect(form.errors.value.email).toHaveLength(1)
+    expect(await form.handleSubmit()()).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+    fields.pop()
+    fields[1] = { ...input, id: 'private', field: 'private', hidden: true }
+    expect(await form.handleSubmit()()).toBe(true)
+    expect(save).toHaveBeenCalledExactlyOnceWith({ name: 'Ada' })
+    fields.pop()
+    expect(form.listFieldInstances('private')).toEqual([])
+    expect(await form.handleSubmit()()).toBe(true)
+    expect(save).toHaveBeenLastCalledWith({ name: 'Ada' })
+    form.dispose()
+  })
+
+  it('rejects a stale snapshot when plain definitions change in an awaited hook', async () => {
+    const fields = [input]
+    const save = vi.fn()
+    const form = useForm({
+      fields,
+      initialValues: { name: 'private' },
+      onLifecycle(kind) {
+        if (kind === 'form.submit')
+          fields.pop()
+      },
+    })
+    expect(await form.handleSubmit(save)()).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+    form.dispose()
+  })
+
+  it.each(['onChange', 'onFieldChange'] as const)('retires the address synchronously removed by %s', (event) => {
+    for (const scoped of [true, false]) {
+      const fields = shallowReactive<ConfigFormNode[]>([scoped ? rows : input])
+      let removed = false
+      const form = useForm<Record<string, unknown>>({
+        initialValues: scoped ? initial() : { name: 'A' },
+        fields,
+        [event]() {
+          if (removed)
+            return
+          removed = true
+          if (scoped)
+            form.removeRow('rows', form.listRows('rows')[0]!.rowId)
+          else
+            fields.splice(0, 1)
+        },
+      })
+      const { address } = form.listFieldInstances('name')[0]!
+      const binding = form.bindField(address)
+      const write = binding.value['onUpdate:modelValue'] as (value: string) => void
+      expect(() => write('remove')).not.toThrow()
+      expect(form.listFieldInstances('name').map(i => i.value)).toEqual(scoped ? ['B'] : [])
+      expect(() => form.getInstanceValue(address)).toThrow()
+      form.dispose()
+    }
+  })
+
+  it.each(['key', 'address'])('keeps the latest projection when a scoped %s update reenters the form', async (target) => {
+    const form = useForm<Record<string, unknown>>({
+      initialValues: { rows: [], source: 'A', enabled: false, note: '' },
+      fields: [
+        rows,
+        { ...input, id: 'source', field: 'source', required: true, validateOn: 'change' },
+        { ...input, id: 'note', field: 'note' },
+        { ...input, id: 'enabled', field: 'enabled', reactions: [{
+          id: 'require-note',
+          when: { kind: 'compare', operator: 'eq', left: { kind: 'field', field: 'enabled' }, right: { kind: 'literal', value: true } },
+          then: [{ kind: 'setState', target: 'note', state: { required: true } }],
+        }] },
+      ],
+      onFieldChange({ field }) {
+        if (field === 'source')
+          form.setValue('enabled', true)
+      },
+    })
+    const binding = form.bindField(target === 'key' ? 'source' : { nodeId: 'source', scope: [] })
+    const write = binding.value['onUpdate:modelValue'] as (value: string) => void
+    write('B')
+    expect(form.getReactionState('note').required).toBe(true)
+    expect(await form.validateField('note')).toBe(false)
+    expect(await form.validate()).toBe(false)
+    form.dispose()
+  })
+})
+
+it('checks a directly validated field against current plain and nested definitions', async () => {
+  const fields: ConfigFormNode[] = [input]
+  const form = useForm<Record<string, unknown>>({
+    fields: [{ id: 'box', component: 'section', slots: { default: fields } }],
+    initialValues: { name: '', email: '' },
+  })
+  const address = { nodeId: input.id, scope: [] }
+  fields[0] = { ...input, required: true }
+  expect(await form.validateInstance(address)).toBe(false)
+  fields[0] = { ...input, required: true, hidden: true }
+  expect(await form.validateField('name')).toBe(true)
+  fields.push({ ...input, id: 'email', field: 'email', required: true })
+  expect(await form.validateField('email')).toBe(false)
+  fields.pop()
+  expect(await form.validateField('email')).toBe(true)
+  form.dispose()
+})
+
+it.each(['blur', 'commit'])('stops a %s event if touching its row retires it', (event) => {
+  let first = true
+  const form = useForm({
+    initialValues: initial(),
+    fields: [rows],
+    onMetaChange(meta) {
+      if (meta.touched && first) {
+        first = false
+        form.removeRow('rows', form.listRows('rows')[0]!.rowId)
+      }
+    },
+  })
+  const binding = form.bindField(form.listFieldInstances('name')[0]!.address, { trigger: 'commit', blurTrigger: event })
+  const send = binding.value[event === 'blur' ? 'onBlur' : 'onCommit'] as (v: string) => void
+  expect(() => send('stale')).not.toThrow()
+  expect(form.getValues().rows).toEqual([{ id: 'b', name: 'B' }])
+  form.dispose()
+})
+
+it('rechecks inherited plain rules after merging a manual field declaration', async () => {
+  const name = { ...input, hidden: false }
+  const form = useForm({ fields: [name], initialValues: { name: '' } })
+  form.defineField('name', { required: true })
+  expect(await form.validateField('name')).toBe(false)
+  name.hidden = true
+  expect(await form.validateField('name')).toBe(true)
+  expect(await form.validate()).toBe(true)
+  expect(form.errors.value).toEqual({})
+  form.dispose()
+})

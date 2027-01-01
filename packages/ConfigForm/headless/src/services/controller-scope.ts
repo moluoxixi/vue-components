@@ -79,14 +79,10 @@ export function createControllerScopeService(
   }
 
   function listInstances(nodeId?: string): ConfigFormFieldInstance[] {
-    return definitions.flatMap((definition) => {
-      if (nodeId !== undefined && definition.nodeId !== nodeId)
-        return []
-      return enumerateFieldScopes(definition, scopeById, store).map(scope => getInstance({
-        nodeId: definition.nodeId,
-        scope,
-      }))
-    })
+    const selected = nodeId === undefined ? undefined : definitionById.get(nodeId)
+    const fields = nodeId === undefined ? definitions : selected ? [selected] : []
+    return fields.flatMap(definition => enumerateFieldScopes(definition, scopeById, store).map(scope =>
+      getInstance({ nodeId: definition.nodeId, scope })))
   }
 
   function listRowIds(scopeIds?: ReadonlySet<string>): Map<string, string[]> {

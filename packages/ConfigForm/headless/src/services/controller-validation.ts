@@ -1,6 +1,6 @@
-import type { ConfigFormReactionProjection } from '@moluoxixi/config-form-core'
 import type {
   ConfigFormErrors,
+  ConfigFormFieldAddress,
   ConfigFormFieldInstance,
   ConfigFormValidateTrigger,
   ConfigFormValidationIssue,
@@ -40,12 +40,10 @@ export function createControllerValidationService<TValues extends ConfigFormValu
   options: CreateControllerValidationServiceOptions<TValues>,
   status = createControllerState(),
 ) {
-  let valuesRevision = 0
-  let validationRequestId = 0
   let disposed = false
   const activeFieldValidationCounts = status.validating
-  const latestFieldRequest = new Map<string, number>()
-  const activeValidations = new Set<ActiveValidation>()
+  // undefined owns the whole form. Completed results remain revocable until delivered.
+  const requests = new Map<string | undefined, ActiveValidation>()
 
   function getErrors(): ConfigFormErrors {
     return cloneControllerValue(status.validation.errors)
@@ -79,16 +77,25 @@ export function createControllerValidationService<TValues extends ConfigFormValu
       options.onErrorsChange?.(getErrors())
   }
 
-  function beginValidation(instanceKeys: string[]): ActiveValidation {
+  function release(signal: AbortSignal, field?: string) {
+    if (requests.get(field)?.controller.signal === signal)
+      requests.delete(field)
+  }
+
+  function beginValidation(instanceKeys: string[], field?: string): ActiveValidation {
     const validation: ActiveValidation = {
       active: true,
       controller: new AbortController(),
-      instanceKeys: [...instanceKeys],
+      instanceKeys,
     }
-    activeValidations.add(validation)
-    if (instanceKeys.length === 0)
-      return validation
-
+    const previous = field === undefined
+      ? [...requests.values()]
+      : [requests.get(undefined), requests.get(field)]
+    if (field === undefined)
+      requests.clear()
+    else
+      requests.delete(undefined)
+    requests.set(field, validation)
     const wasValidating = getValidating()
     instanceKeys.forEach((instanceKey) => {
       activeFieldValidationCounts.set(
@@ -96,16 +103,20 @@ export function createControllerValidationService<TValues extends ConfigFormValu
         (activeFieldValidationCounts.get(instanceKey) ?? 0) + 1,
       )
     })
-    if (!wasValidating)
+    // Register first so a replacement never publishes an idle state between requests.
+    for (const request of previous) {
+      if (request)
+        cancel(request, 'validation superseded')
+    }
+    if (!wasValidating && validation.active && instanceKeys.length)
       options.onValidatingChange?.(true)
     return validation
   }
 
-  function finishValidation(validation: ActiveValidation, publish = true): void {
+  function finishValidation(validation: ActiveValidation): void {
     if (!validation.active)
       return
     validation.active = false
-    activeValidations.delete(validation)
     if (validation.instanceKeys.length === 0)
       return
 
@@ -116,52 +127,64 @@ export function createControllerValidationService<TValues extends ConfigFormValu
       else
         activeFieldValidationCounts.set(instanceKey, count)
     })
-    if (publish && !disposed && !getValidating())
+    if (!disposed && !getValidating())
       options.onValidatingChange?.(false)
   }
 
-  function cancelActive(reason: string, publish = true): void {
-    for (const validation of [...activeValidations]) {
-      validation.controller.abort(reason)
-      finishValidation(validation, publish)
-    }
+  function cancel(validation: ActiveValidation, reason: string): void {
+    validation.controller.abort(reason)
+    finishValidation(validation)
   }
 
   function invalidate(reason = 'values changed'): void {
-    if (disposed)
-      return
-    valuesRevision += 1
-    latestFieldRequest.clear()
-    cancelActive(reason)
+    const pending = [...requests.values()]
+    requests.clear()
+    for (const request of pending)
+      cancel(request, reason)
   }
 
   async function validateField(
     instanceKey: string,
     trigger: ConfigFormValidateTrigger = 'submit',
-    projection?: ConfigFormReactionProjection<TValues>,
+    address?: ConfigFormFieldAddress,
+    recheck?: () => void,
   ): Promise<boolean> {
     if (disposed)
       return false
     const values = options.readValues()
-    const policy = options.resolvePolicy(values, projection)
+    const policy = options.resolvePolicy(values, address, !!recheck)
     const state = policy.fields.find(item => item.instanceKey === instanceKey)
     if (!state || !shouldValidateControllerField(state, trigger)) {
       // An unrelated blur must not supersede the most recent change request.
       if (state?.validatable && !shouldValidateConfigFormOn(state.field.validateOn, trigger))
         return true
-      latestFieldRequest.set(instanceKey, ++validationRequestId)
+      const previous = requests.get(instanceKey)
+      if (previous) {
+        requests.delete(instanceKey)
+        cancel(previous, 'field inactive')
+      }
       clearErrors([instanceKey])
       return true
     }
     const result = await runValidation(values, policy, state)
-    return result.status === 'valid'
+    if (result.status === 'stale')
+      return false
+    try {
+      if (result.status !== 'valid' || !result.isCurrent())
+        return false
+      recheck?.()
+      return result.isCurrent()
+    }
+    finally {
+      release(result.signal, instanceKey)
+    }
   }
 
   async function validateValues(
     snapshot: TValues,
-  ): Promise<ControllerValidationResult<TValues>> {
+  ): Promise<ControllerValidationResult<TValues> | { status: 'stale' }> {
     if (disposed)
-      return { states: [], status: 'stale' }
+      return { status: 'stale' }
     return runValidation(snapshot, options.resolvePolicy(snapshot))
   }
 
@@ -169,18 +192,21 @@ export function createControllerValidationService<TValues extends ConfigFormValu
     snapshot: TValues,
     policy: ControllerFieldPolicy<TValues>,
     target?: ControllerFieldState<TValues>,
-  ): Promise<ControllerValidationResult<TValues>> {
+  ): Promise<ControllerValidationResult<TValues> | { status: 'stale' }> {
     const states = target ? [target] : policy.fields
     const active = target ? states : states.filter(state => shouldValidateControllerField(state, 'submit'))
-    const conditionsCurrent = policy.conditionsCurrent?.bind(undefined, states)
     const field = target?.instanceKey
     const previous = target ? cloneControllerValue(readControllerValue(snapshot, target.valuePath)) : snapshot
-    const revision = valuesRevision
-    const requestId = ++validationRequestId
-    states.forEach(state => latestFieldRequest.set(state.instanceKey, requestId))
-    const validation = beginValidation(active.map(state => state.instanceKey))
+    const validation = beginValidation(active.map(state => state.instanceKey), field)
     const signal = validation.controller.signal
+    const isLatest = () => !disposed && !signal.aborted && requests.get(field) === validation
+    const isCurrent = () => isLatest()
+      && equalControllerValues(previous, target ? readControllerValue(options.readValues(), target.valuePath) : options.readValues())
+      && policy.conditionsCurrent?.(states) !== false
+      && isLatest()
     try {
+      if (!isLatest())
+        return { status: 'stale' }
       let next: ConfigFormValidationIssue[]
       try {
         const results = await awaitValidation(
@@ -191,17 +217,19 @@ export function createControllerValidationService<TValues extends ConfigFormValu
       }
       catch (cause) {
         if (signal.aborted)
-          return { states, status: 'stale' }
+          return { status: 'stale' }
         next = active.map(state => createIssue(state, 'validation_exception', validationErrorMessage(cause)))
       }
-      if (disposed || revision !== valuesRevision || signal.aborted
-        || !equalControllerValues(previous, target ? readControllerValue(options.readValues(), target.valuePath) : options.readValues())
-        || states.some(state => latestFieldRequest.get(state.instanceKey) !== requestId)
-        || conditionsCurrent?.() === false) {
-        return { states, status: 'stale' }
+      if (!isCurrent()) {
+        release(signal, field)
+        return { status: 'stale' }
       }
       commitIssues(field === undefined ? next : [...status.validation.issues.filter(issue => issue.instanceKey !== field), ...next])
-      return { states, conditionsCurrent, status: next.length ? 'invalid' : 'valid' }
+      return { states, signal, isCurrent: target ? isLatest : isCurrent, status: next.length ? 'invalid' : 'valid' }
+    }
+    catch (error) {
+      release(signal, field)
+      throw error
     }
     finally {
       finishValidation(validation)
@@ -298,9 +326,7 @@ export function createControllerValidationService<TValues extends ConfigFormValu
     if (disposed)
       return
     disposed = true
-    valuesRevision += 1
-    latestFieldRequest.clear()
-    cancelActive('controller disposed', false)
+    invalidate('controller disposed')
     activeFieldValidationCounts.clear()
   }
 
@@ -315,6 +341,9 @@ export function createControllerValidationService<TValues extends ConfigFormValu
     invalidate,
     isFieldValidating,
     reconcileInstances,
+    release,
+    get pending() { return requests.size > 0 },
+    get pendingForm() { return requests.has(undefined) },
     setErrors,
     validateField,
     validateValues,

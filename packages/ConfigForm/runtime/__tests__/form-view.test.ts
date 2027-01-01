@@ -61,7 +61,65 @@ it.each(['hidden', 'required'])('keeps nested %s policy when mounted', async (ru
   }
 })
 
-it('isolates form callbacks from view notifications for both success and failure', async () => {
+const views = { ConfigForm, ConfigFormRenderer }
+
+it.each(Object.entries(views))('%s subscribes only to current listeners when handlers change without a rerender', async (_, view) => {
+  const form = useForm({ initialValues: { name: 'A' }, fields: [field] })
+  const connect = vi.spyOn(form, 'connectRenderer')
+  const first = vi.fn()
+  const next = vi.fn()
+  const current = shallowRef<typeof first>()
+  const wrapper = mount(defineComponent({
+    setup: () => () => h(view as Component, { form, onFieldChange: current.value }),
+  }))
+  try {
+    const [hooks] = connect.mock.calls[0]!
+    expect(hooks.onFieldChange).toBeUndefined()
+    current.value = first
+    await nextTick()
+    form.setValue('name', 'B')
+    current.value = next
+    await nextTick()
+    form.setValue('name', 'C')
+    current.value = undefined
+    await nextTick()
+    expect(hooks.onFieldChange).toBeUndefined()
+    form.setValue('name', 'D')
+    expect(first).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ value: 'B', values: { name: 'B' } }))
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ value: 'C', values: { name: 'C' } }))
+    expect(connect).toHaveBeenCalledOnce()
+  }
+  finally {
+    wrapper.unmount()
+    form.dispose()
+  }
+})
+
+it('keeps a renderer in a slot independent of the outer form and honors once listeners', () => {
+  const outer = useForm({ initialValues: { name: 'A' }, fields: [field] })
+  const inner = useForm({ initialValues: { name: 'B' }, fields: [field] })
+  const onChange = vi.fn()
+  const onChangeOnce = vi.fn()
+  const wrapper = mount(ConfigForm as Component, {
+    props: { form: outer, onChange },
+    slots: { default: () => h(ConfigFormRenderer as Component, { form: inner, onChangeOnce }) },
+  })
+  try {
+    inner.setValue('name', 'C')
+    inner.setValue('name', 'D')
+    outer.setValue('name', 'E')
+    expect(onChangeOnce).toHaveBeenCalledExactlyOnceWith({ name: 'C' })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ name: 'E' })
+    expect(wrapper.emitted('change')).toEqual([[{ name: 'E' }]])
+  }
+  finally {
+    wrapper.unmount()
+    inner.dispose()
+    outer.dispose()
+  }
+})
+
+it.each(Object.entries(views))('%s isolates form callbacks from view notifications for both success and failure', async (_, view) => {
   const saved = vi.fn()
   const error = vi.fn()
   const changed = vi.fn()
@@ -70,7 +128,7 @@ it('isolates form callbacks from view notifications for both success and failure
   const mutate = (value: Record<string, unknown>) => {
     value.name = 'modified'
   }
-  const wrapper = mount(ConfigFormRenderer as Component, { props: { form, onSubmit: mutate, onError: mutate, onChange: mutate } })
+  const wrapper = mount(view as Component, { props: { form, onSubmit: mutate, onError: mutate, onChange: mutate } })
   try {
     await flushPromises()
     form.setValue('name', 'B')
@@ -351,6 +409,66 @@ it('respects live field locks when an editor keeps a slot setter', async () => {
     await wrapper.setProps({ mode: 'design' })
     saved('design')
     expect(form.getValue('name')).toBe('current')
+  }
+  finally {
+    wrapper.unmount()
+    form.dispose()
+  }
+})
+
+it.each(Object.entries(views))('%s lets Vue deliver once, supports replacement, and stops requesting payloads on removal', async (_, view) => {
+  const form = useForm({ initialValues: { name: 'A' }, fields: [field] })
+  const connect = vi.spyOn(form, 'connectRenderer')
+  const once = vi.fn()
+  const regular = vi.fn()
+  const enabled = shallowRef(false)
+  const single = shallowRef(true)
+  const wrapper = mount(defineComponent({
+    setup: () => () => h(view as Component, {
+      form,
+      onChangeOnce: single.value ? once : undefined,
+      onChange: enabled.value ? regular : undefined,
+    }),
+  }))
+  try {
+    const [notifications] = connect.mock.calls[0]!
+    expect(notifications.onChange).toBeTypeOf('function')
+    form.setValue('name', 'B')
+    expect(once).toHaveBeenCalledExactlyOnceWith({ name: 'B' })
+    form.setValue('name', 'again')
+    expect(once).toHaveBeenCalledOnce()
+    enabled.value = true
+    await nextTick()
+    form.setValue('name', 'C')
+    expect(regular).toHaveBeenCalledExactlyOnceWith({ name: 'C' })
+    enabled.value = false
+    single.value = false
+    await nextTick()
+    expect(notifications.onChange).toBeUndefined()
+    form.setValue('name', 'unobserved')
+    expect(regular).toHaveBeenCalledOnce()
+    expect(once).toHaveBeenCalledOnce()
+    expect(connect).toHaveBeenCalledOnce()
+  }
+  finally {
+    wrapper.unmount()
+    form.dispose()
+  }
+})
+
+it('refreshes the rendered tree when submission observes a removed plain field', async () => {
+  const fields = [field, { ...field, field: 'private', id: 'secret' }]
+  const saved = vi.fn()
+  const form = useForm({ fields, initialValues: { name: 'Ada', private: 'omit' }, onSubmit: saved })
+  const wrapper = mount(ConfigForm as Component, { props: { form } })
+  try {
+    expect(wrapper.findAll('input')).toHaveLength(2)
+    fields.pop()
+    form.setValue('name', 'Grace')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(saved).toHaveBeenCalledExactlyOnceWith({ name: 'Grace' })
+    expect(wrapper.findAll('input')).toHaveLength(1)
   }
   finally {
     wrapper.unmount()

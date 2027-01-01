@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="TValues extends ConfigFormValues = ConfigFormValues">
-import type { ConfigFormValues, FormRendererOptions } from '@moluoxixi/config-form-headless'
+import type { ConfigFormValues } from '@moluoxixi/config-form-headless'
 import type { ConfigFormRendererEmits, ConfigFormRendererExpose, ConfigFormRendererNode, ConfigFormRendererProps } from './types'
 import { computed, defineComponent, nextTick, useAttrs, useId, useTemplateRef, watch } from 'vue'
 import { createFormRuntime, projectRuntimeFields } from '../runtime'
@@ -11,6 +11,7 @@ import {
 } from './composables'
 import { createRendererBindingService } from './services/binding'
 import { createComponentListenerService } from './services/component-listeners'
+import { createRendererNotifications } from './services/notifications'
 import { createRendererPipeline } from './services/renderer-pipeline'
 import { createBem } from './services/rendering'
 
@@ -52,14 +53,6 @@ const fields = computed(() => {
   const nodes = props.form.fields.value as ConfigFormRendererNode<TValues>[]
   return runtime.value ? projectRuntimeFields(nodes, runtime.value) : nodes
 })
-const listeners: FormRendererOptions<TValues> = {
-  onChange: values => emit('change', values),
-  onError: errors => emit('error', errors),
-  onErrorsChange: errors => emit('errorsChange', errors),
-  onFieldChange: payload => emit('fieldChange', payload),
-  onMetaChange: meta => emit('metaChange', meta),
-  onSubmit: values => emit('submit', values),
-}
 const validationIssues = computed(() => props.form.issues.value)
 const meta = computed(() => props.form.meta.value)
 const actions = computed(() => ({
@@ -124,18 +117,13 @@ const { renderLayout, clearBindings } = createRendererPipeline({
   responsiveLayouts,
 })
 
+const notifications = createRendererNotifications<TValues>(emit, {
+  onScopeInvalidated: dataLifecycle.cancelScope,
+  onLifecycle: dataLifecycle.lifecycle,
+  shouldRunLifecycle: dataLifecycle.hasLifecycle,
+})
 watch(() => props.form, (form, _, cleanup) => {
-  const detach = form.connectRenderer({
-    get onChange() { return props.onChange && listeners.onChange },
-    get onError() { return props.onError && listeners.onError },
-    get onErrorsChange() { return props.onErrorsChange && listeners.onErrorsChange },
-    get onFieldChange() { return props.onFieldChange && listeners.onFieldChange },
-    get onMetaChange() { return props.onMetaChange && listeners.onMetaChange },
-    get onSubmit() { return props.onSubmit && listeners.onSubmit },
-    onScopeInvalidated: dataLifecycle.cancelScope,
-    onLifecycle: dataLifecycle.lifecycle,
-    shouldRunLifecycle: dataLifecycle.hasLifecycle,
-  })
+  const detach = form.connectRenderer(notifications)
   cleanup(() => {
     clearBindings()
     detach()

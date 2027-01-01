@@ -105,7 +105,7 @@ watch(() => props.hidden || props.control.disabled || props.control.readonly, (l
     @focusout="settle"
   >
     <slot
-      :required="props.control.required || $attrs['aria-required'] === true || $attrs['aria-required'] === 'true'"
+      :aria-required="props.control.required || $attrs['aria-required'] === true || $attrs['aria-required'] === 'true'"
       :open="open"
       :change-open="changeOpen"
       :select="select"

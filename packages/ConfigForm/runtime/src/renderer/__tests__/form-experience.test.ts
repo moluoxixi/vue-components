@@ -59,6 +59,12 @@ describe('form experience presentation', () => {
       },
     })
     const controls = wrapper.findAll('[data-field="name"] input')
+    const labels = wrapper.findAll('[data-field="name"] label')
+    expect(new Set(labels.map(label => label.attributes('id'))).size).toBe(2)
+    controls.forEach((control, index) => {
+      expect(control.attributes('aria-labelledby')).toBe(labels[index]!.attributes('id'))
+      expect(labels[index]!.attributes('for')).toBe(control.attributes('id'))
+    })
     const scroll = vi.fn()
     const invalidShell = wrapper.findAll('[data-field="name"]')[1]!.element as HTMLElement
     invalidShell.scrollIntoView = scroll

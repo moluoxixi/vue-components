@@ -1,7 +1,7 @@
 import type { Component } from 'vue'
 import { ConfigForm, ConfigFormError, useForm } from '@moluoxixi/config-form'
 import { createFormRuntime } from '@moluoxixi/config-form/plugins'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import {
@@ -188,3 +188,111 @@ describe('read-only projections', () => {
     form.dispose()
   })
 })
+
+describe.each(['RekaCheckbox', 'RekaSwitch'])('%s presence validation', (component) => {
+  it.each([true, false])('preserves boolean values on native submit (named %s)', async (named) => {
+    const save = vi.fn()
+    const form = useForm<{ accepted: boolean | null }>({
+      initialValues: { accepted: false },
+      fields: [{ id: 'accepted', field: 'accepted', component, required: true, props: { name: named ? 'accepted' : undefined } }],
+      onSubmit: save,
+    })
+    const wrapper = mount(ConfigForm as Component, {
+      attachTo: document.body,
+      props: { form, runtime },
+      slots: { default: () => h('button', { type: 'submit' }, 'Save') },
+    })
+    const native = wrapper.get('form').element
+    const button = wrapper.get<HTMLButtonElement>('button[type=submit]').element
+    try {
+      await nextTick()
+      expect(native.noValidate).toBe(false)
+      expect(wrapper.get('[aria-checked]').attributes('aria-required')).toBe('true')
+      expect(await form.validate()).toBe(true)
+      expect(await form.handleSubmit()()).toBe(true)
+      expect(save).toHaveBeenCalledExactlyOnceWith({ accepted: false })
+      save.mockClear()
+      button.click()
+      await flushPromises()
+      expect(native.checkValidity()).toBe(true)
+      expect(save).toHaveBeenCalledExactlyOnceWith({ accepted: false })
+      form.setValue('accepted', null)
+      await nextTick()
+      button.click()
+      await flushPromises()
+      expect(form.errors.value.accepted).toEqual(['必填'])
+      expect(save).toHaveBeenCalledOnce()
+      form.setValue('accepted', true)
+      await nextTick()
+      button.click()
+      await flushPromises()
+      expect(save).toHaveBeenCalledTimes(2)
+      expect(save).toHaveBeenLastCalledWith({ accepted: true })
+    }
+    finally {
+      wrapper.unmount()
+      form.dispose()
+    }
+  })
+})
+
+it('honors explicit consent validation without disabling unrelated native constraints', async () => {
+  const save = vi.fn()
+  const form = useForm({
+    initialValues: { consent: false },
+    fields: [{
+      id: 'consent',
+      field: 'consent',
+      component: 'RekaCheckbox',
+      props: { name: 'consent' },
+      required: true,
+      validator: value => value === true ? undefined : '请同意条款',
+    }],
+    onSubmit: save,
+  })
+  const wrapper = mount(ConfigForm as Component, {
+    attachTo: document.body,
+    props: { form, runtime },
+    slots: { default: () => [h('input', { required: true }), h('button', { type: 'submit' }, 'Save')] },
+  })
+  try {
+    const native = wrapper.get('form').element
+    const button = wrapper.get<HTMLButtonElement>('button[type=submit]').element
+    await nextTick()
+    expect(native.checkValidity()).toBe(false)
+    await wrapper.get('input[required]').setValue('ok')
+    expect(native.checkValidity()).toBe(true)
+    button.click()
+    await flushPromises()
+    expect(form.errors.value.consent).toEqual(['请同意条款'])
+    expect(save).not.toHaveBeenCalled()
+    await wrapper.get('[role=checkbox]').trigger('click')
+    button.click()
+    await flushPromises()
+    expect(save).toHaveBeenCalledExactlyOnceWith({ consent: true })
+  }
+  finally {
+    wrapper.unmount()
+    form.dispose()
+  }
+})
+
+it.each([RekaCheckbox, RekaSwitch, RekaRadioGroup, RekaSelect, RekaCombobox, RekaNumberField, RekaPinInput, RekaTagsInput])(
+  'keeps explicit native constraints separate from Headless required for $name',
+  async (control) => {
+    const native = ref(false)
+    const wrapper = mount(defineComponent({
+      setup: () => () => h('form', h(control as Component, {
+        'aria-required': true,
+        'name': 'entry',
+        'required': native.value,
+      })),
+    }), { attachTo: document.body })
+    await flushPromises()
+    // Reka omits an empty tags array from FormData until a native constraint is requested.
+    expect(wrapper.find('[name="entry"][required]').exists()).toBe(false)
+    native.value = true
+    await flushPromises()
+    expect(wrapper.find('[name="entry"][required]').exists()).toBe(true)
+  },
+)

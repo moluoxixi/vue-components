@@ -22,7 +22,7 @@ function label(value: unknown) {
       :disabled="props.disabled"
       :name="props.name"
       :multiple="props.multiple"
-      :required="field.required"
+      :required="props.required"
       open-on-click
       @pointerleave.capture.self="field.open && $event.stopPropagation()"
       @update:open="field.changeOpen"

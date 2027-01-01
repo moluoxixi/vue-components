@@ -91,7 +91,7 @@ export function resolveConfigFormFieldStates<
   reactionStates: Record<string, Partial<Record<'disabled' | 'readonly' | 'required' | 'visible', boolean>>> = {},
 ): ConfigFormResolvedFieldState<TValues, TFieldAttrs, TCellAttrs, TComponent>[] {
   const all = collectAllConfigFormNodes(nodes)
-  const policy = createNodeStateResolver(all, values, formReadonly, reactionStates)
+  const policy = createNodeStateResolver(indexConfigFormNodes(all), values, formReadonly, reactionStates)
   return all.flatMap(node => 'field' in node ? [policy.field(node, [], true)] : [])
 }
 
@@ -102,12 +102,9 @@ export function isConfigFormContainerLocked(value: unknown, values: ConfigFormVa
   return value === true || (typeof value === 'function' && Boolean(value(values)))
 }
 
-/** Resolve each container once per row path. The same policy gates controls and submission. */
-export function createNodeStateResolver<T extends ConfigFormValues, Component, FieldAttrs, CellAttrs>(
+/** Structural edges are independent of the current values and row order. */
+export function indexConfigFormNodes<T extends ConfigFormValues, Component, FieldAttrs, CellAttrs>(
   nodes: ConfigFormNode<T, Component, FieldAttrs, CellAttrs>[],
-  values: T,
-  readonly: ConfigFormCondition<T> | undefined,
-  states: Record<string, NodeFlags>,
 ) {
   const byId = new Map(nodes.map(node => [node.id, node]))
   const parents = new Map<string, string>()
@@ -119,6 +116,16 @@ export function createNodeStateResolver<T extends ConfigFormValues, Component, F
       }
     }
   }
+  return { byId, parents }
+}
+
+/** Resolve each container once per row path. The same policy gates controls and submission. */
+export function createNodeStateResolver<T extends ConfigFormValues, Component, FieldAttrs, CellAttrs>(
+  { byId, parents }: ReturnType<typeof indexConfigFormNodes<T, Component, FieldAttrs, CellAttrs>>,
+  values: T,
+  readonly: ConfigFormCondition<T> | undefined,
+  states: Record<string, NodeFlags>,
+) {
   const rootState = () => ({ visible: true, disabled: false, readonly: resolveConfigFormCondition(readonly, values, false) })
   let base = rootState()
   const cache = new Map<string, InheritedState>()

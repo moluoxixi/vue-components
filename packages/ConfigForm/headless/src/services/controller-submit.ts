@@ -1,7 +1,7 @@
 import type { ConfigFormValues } from '../types'
 import type { ControllerFieldState, ControllerState, ControllerSubmitServiceOptions } from '../types/controller-internal'
 import { isControllerFieldSubmittable } from './controller-field-state'
-import { cloneControllerValue, equalControllerValues, readControllerValue, setConfigFormValue } from './controller-values'
+import { cloneControllerValue, readControllerValue, setConfigFormValue } from './controller-values'
 
 export function createControllerSubmitService<TValues extends ConfigFormValues>(
   options: ControllerSubmitServiceOptions<TValues>,
@@ -32,43 +32,26 @@ export function createControllerSubmitService<TValues extends ConfigFormValues>(
         return false
 
       // Marking touched can change dynamic required, visible and disabled policies.
-      const result = await options.validateValues(values)
-      const isValidated = () => isCurrent() && equalControllerValues(options.readValues(), values)
-        && (result.conditionsCurrent?.() ?? true)
-      if (result.status === 'stale' || !isValidated())
-        return false
-      if (result.status === 'invalid') {
-        const errors = options.getErrors()
-        if (options.hasLifecycle('form.validationFailure')
-          && (!await options.runLifecycle('form.validationFailure', { errors, values }) || !isValidated())) {
+      return await options.validateForm(values, async (result) => {
+        if (!isCurrent())
+          return false
+        if (result.status === 'invalid') {
+          options.onError?.(options.getErrors())
           return false
         }
-        try {
-          options.onError?.(errors)
+
+        const submittedValues = createSubmittedValues(result.states, values, options.scoped)
+        if (!isCurrent() || !result.isCurrent())
+          return false
+        if (options.hasLifecycle('form.submit')) {
+          const allowed = await options.runLifecycle('form.submit', { values: submittedValues }, result.signal)
+          if (!allowed || !isCurrent() || !result.isCurrent())
+            return false
         }
-        catch (cause) {
-          if (isCurrent())
-            reportSubmitError(options, cause)
-        }
-        return false
-      }
-
-      if (options.hasLifecycle('form.validationSuccess')
-        && (!await options.runLifecycle('form.validationSuccess', { values }) || !isValidated())) {
-        return false
-      }
-
-      const submittedValues = createSubmittedValues(result.states, values, options.scoped)
-      if (!isValidated())
-        return false
-      if (options.hasLifecycle('form.submit')
-        && (!await options.runLifecycle('form.submit', { values: submittedValues }) || !isValidated())) {
-        return false
-      }
-
-      const save = onValid ?? options.onSubmit
-      await save?.(cloneControllerValue(submittedValues))
-      return isCurrent()
+        const save = onValid ?? options.onSubmit
+        await save?.(cloneControllerValue(submittedValues))
+        return isCurrent()
+      })
     }
     catch (cause) {
       if (isCurrent())

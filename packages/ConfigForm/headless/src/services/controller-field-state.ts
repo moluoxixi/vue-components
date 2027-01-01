@@ -1,24 +1,49 @@
 import type { ConfigFormReactionProjection } from '@moluoxixi/config-form-core'
-import type { ConfigFormCondition, ConfigFormValidateTrigger, ConfigFormValues } from '../types'
+import type { ConfigFormCondition, ConfigFormFieldAddress, ConfigFormValidateTrigger, ConfigFormValues } from '../types'
 import type { ControllerFieldState, ControllerNode, ControllerScopeService } from '../types/controller-internal'
 import { shouldValidateConfigFormOn } from '../schemas'
-import { createNodeStateResolver } from '../utils/node'
+import { collectAllConfigFormNodes, createNodeStateResolver, indexConfigFormNodes } from '../utils/node'
+
+export function indexControllerFields<T extends ConfigFormValues>(tree: ControllerNode<T>[]) {
+  const nodes = collectAllConfigFormNodes(tree)
+  const { byId, parents } = indexConfigFormNodes(nodes)
+  const fields = nodes.filter(node => 'field' in node)
+  const byField = new Map(fields.map(node => [node.field, node]))
+  const reactionNodes = nodes.filter(node => node.reactions?.length)
+  function dynamic(node?: ControllerNode<T>) {
+    return node && (typeof node.visible === 'function' || typeof node.hidden === 'function'
+      || (node.slots && (typeof node.props?.readonly === 'function' || typeof node.props?.disabled === 'function'))
+      || ('field' in node && (typeof node.required === 'function'
+        || typeof node.readonly === 'function' || typeof node.disabled === 'function')))
+  }
+  function hasConditions(target?: ConfigFormFieldAddress) {
+    if (!target)
+      return nodes.some(dynamic)
+    for (let id: string | undefined = target.nodeId; id !== undefined; id = parents.get(id)) {
+      if (dynamic(byId.get(id)))
+        return true
+    }
+    return false
+  }
+  return { byId, byField, parents, fields, nodes, reactionNodes, hasConditions }
+}
 
 export function resolveControllerFieldStates<T extends ConfigFormValues>(
-  nodes: ControllerNode<T>[],
+  index: ReturnType<typeof indexControllerFields<T>>,
   values: T,
   states: ConfigFormReactionProjection<T>['states'],
   readonly: ConfigFormCondition<T> | undefined,
   dynamic: boolean,
   service?: ControllerScopeService,
+  target?: ConfigFormFieldAddress,
 ) {
-  const policy = createNodeStateResolver(nodes, values, readonly, states)
-  const definitions = nodes.filter(node => 'field' in node)
-  const byId = new Map(definitions.map(node => [node.id, node]))
+  const policy = createNodeStateResolver(index, values, readonly, states)
+  const selected = target && index.byId.get(target.nodeId)
+  const definitions = target ? (selected && 'field' in selected ? [selected] : []) : index.fields
   const fields: ControllerFieldState<T>[] = service
-    ? service.listInstances().flatMap(({ address, field, instanceKey, ownerScopeId, valuePath }) => {
-        const node = byId.get(address.nodeId)
-        if (!node)
+    ? (target ? [service.getInstance(target)] : service.listInstances()).flatMap(({ address, field, instanceKey, ownerScopeId, valuePath }) => {
+        const node = index.byId.get(address.nodeId)
+        if (!node || !('field' in node))
           return []
         const definition = node.field === field ? node : { ...node, field }
         return [{ ...policy.field(definition, address.scope, ownerScopeId === undefined), address, instanceKey, valuePath }]

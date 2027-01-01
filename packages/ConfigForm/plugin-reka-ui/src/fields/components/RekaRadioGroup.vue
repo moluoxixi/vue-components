@@ -17,21 +17,23 @@ function update(value: unknown) {
 </script>
 
 <template>
-  <FieldFrame v-slot="{ required }" v-bind="$attrs" kind="RekaRadioGroup" :control="props" @blur="emit('blur')">
+  <FieldFrame v-slot="{ ariaRequired }" v-bind="$attrs" kind="RekaRadioGroup" :control="props" @blur="emit('blur')">
     <RadioGroupRoot
-      v-bind="$attrs"
+      as-child
       :model-value="props.modelValue ?? null"
       :disabled="props.disabled"
       :name="props.name"
-      :required="required"
+      :required="props.required"
       @update:model-value="update"
     >
-      <span v-for="option in props.options" :key="option.value" :title="option.disabled ? option.disabledReason ?? '选项已禁用，启用后可选。' : undefined">
-        <RadioGroupItem :value="option.value" :disabled="option.disabled">
-          <RadioGroupIndicator aria-hidden="true">●</RadioGroupIndicator>
-          {{ option.label ?? option.value }}
-        </RadioGroupItem>
-      </span>
+      <div v-bind="$attrs" :aria-required="ariaRequired">
+        <span v-for="option in props.options" :key="option.value" :title="option.disabled ? option.disabledReason ?? '选项已禁用，启用后可选。' : undefined">
+          <RadioGroupItem :value="option.value" :disabled="option.disabled">
+            <RadioGroupIndicator aria-hidden="true">●</RadioGroupIndicator>
+            {{ option.label ?? option.value }}
+          </RadioGroupItem>
+        </span>
+      </div>
     </RadioGroupRoot>
   </FieldFrame>
 </template>

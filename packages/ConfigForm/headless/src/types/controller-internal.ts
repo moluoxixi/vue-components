@@ -1,5 +1,4 @@
 import type {
-  ConfigFormReactionProjection,
   ConfigFormScopedFieldDefinition,
   ConfigFormValueScopeStore,
 } from '@moluoxixi/config-form-core'
@@ -56,9 +55,10 @@ export interface ControllerFieldPolicy<TValues extends ConfigFormValues> {
 }
 
 export interface ControllerValidationResult<TValues extends ConfigFormValues> {
-  conditionsCurrent?: () => boolean
+  status: 'valid' | 'invalid'
   states: ControllerFieldState<TValues>[]
-  status: 'invalid' | 'stale' | 'valid'
+  signal: AbortSignal
+  isCurrent: () => boolean
 }
 
 export interface ControllerMetaService {
@@ -78,9 +78,12 @@ export interface ControllerMetaService {
   setTouched: (instanceKeys: readonly string[], touched?: boolean) => void
 }
 
+export type ControllerDefinitionCheck = 'structure' | { target: string | ConfigFormFieldAddress }
+
 export type ControllerFieldStateResolver<TValues extends ConfigFormValues> = (
   values: TValues,
-  projection?: ConfigFormReactionProjection<TValues>,
+  target?: ConfigFormFieldAddress,
+  refreshProjection?: boolean,
 ) => ControllerFieldPolicy<TValues>
 
 export interface ControllerResetServiceOptions<TValues extends ConfigFormValues> {
@@ -102,12 +105,14 @@ export interface ControllerSubmitServiceOptions<TValues extends ConfigFormValues
   isOperationCurrent: (token: object) => boolean
   onError?: (errors: ConfigFormErrors) => void
   onSubmit?: FormConfiguration<TValues>['onSubmit']
-  readValues: () => TValues
   reportDiagnostic: (diagnostic: ConfigFormDiagnostic) => void
-  runLifecycle: (kind: ConfigFormLifecycleKind, input?: ConfigFormLifecycleInput<TValues>) => Promise<boolean>
+  runLifecycle: (kind: ConfigFormLifecycleKind, input?: ConfigFormLifecycleInput<TValues>, signal?: AbortSignal) => Promise<boolean>
   scoped: boolean
   setTouched: (instanceKeys: readonly string[]) => void
-  validateValues: (snapshot: TValues) => Promise<ControllerValidationResult<TValues>>
+  validateForm: (
+    values: TValues,
+    complete: (result: ControllerValidationResult<TValues>) => Promise<boolean>,
+  ) => Promise<boolean>
 }
 
 export type ControllerReset = (fields?: string | string[]) => Promise<boolean>

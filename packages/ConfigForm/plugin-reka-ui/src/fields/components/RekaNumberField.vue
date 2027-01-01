@@ -21,12 +21,12 @@ function update(value: number | undefined) {
 </script>
 
 <template>
-  <FieldFrame v-slot="{ required }" v-bind="$attrs" kind="RekaNumberField" :control="props" @blur="emit('blur')">
+  <FieldFrame v-bind="$attrs" kind="RekaNumberField" :control="props" @blur="emit('blur')">
     <NumberFieldRoot
       :model-value="props.modelValue ?? null"
       :name="props.name"
       :disabled="props.disabled"
-      :required="required"
+      :required="props.required"
       :min="props.min"
       :max="props.max"
       :step="props.step"

@@ -16,15 +16,17 @@ const emit = defineEmits<RekaFieldEmits<RekaChoiceProps['modelValue']>>()
       :disabled="props.disabled"
       :name="props.name"
       :multiple="props.multiple"
-      :required="field.required"
+      :required="props.required"
       @update:open="field.changeOpen"
       @update:model-value="emit('update:modelValue', $event)"
     >
-      <SelectTrigger v-bind="$attrs">
-        <SelectValue :placeholder="props.placeholder" />
-        <SelectIcon aria-hidden="true">
-          ▾
-        </SelectIcon>
+      <SelectTrigger as-child>
+        <button v-bind="$attrs" type="button" :aria-required="field.ariaRequired">
+          <SelectValue :placeholder="props.placeholder" />
+          <SelectIcon aria-hidden="true">
+            ▾
+          </SelectIcon>
+        </button>
       </SelectTrigger>
       <SelectPortal>
         <SelectContent

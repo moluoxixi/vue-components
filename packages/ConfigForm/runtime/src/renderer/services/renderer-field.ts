@@ -98,12 +98,16 @@ export function createFieldRenderer<TValues extends ConfigFormValues>(
       return null
     const { [updateKey]: update, [blurKey]: blur, [valueProp]: value, ...attrs } = bound
     const staticProps = { ...registration?.props, ...field.props, ...attrs }
+    const fieldId = `${formId}-${toDomId(path)}`
     const configuredId = staticProps.id
     const controlId = typeof configuredId === 'string' && configuredId
       ? configuredId
-      : `${formId}-${toDomId(path)}-control`
-    const errorId = `${formId}-${toDomId(path)}-error`
-    const helpId = `${formId}-${toDomId(path)}-help`
+      : `${fieldId}-control`
+    const labelId = field.label && !staticProps['aria-label'] && !staticProps['aria-labelledby']
+      ? `${fieldId}-label`
+      : undefined
+    const errorId = `${fieldId}-error`
+    const helpId = `${fieldId}-help`
     const readonly = attrs.readonly === true
     const fieldErrors = readonly ? [] : props.form.errors.value[instanceKey] ?? []
     const fieldMeta = meta[instanceKey] ?? props.form.getInstanceMeta(address)
@@ -149,6 +153,7 @@ export function createFieldRenderer<TValues extends ConfigFormValues>(
         'errors': fieldErrors,
         'key': getNodeKey(field, path),
         'label': field.label,
+        'label-id': labelId,
         'label-class': bem('label'),
         required,
         ...(registerElement ? { ref: (element: unknown) => editorBridge.registerNodeElement(metadata, element) } : {}),
@@ -206,6 +211,10 @@ export function createFieldRenderer<TValues extends ConfigFormValues>(
 
       if (!isNonEmptyString(componentProps.id))
         componentProps.id = controlId
+      if (labelId) {
+        componentProps['aria-labelledby'] = labelId
+        componentProps['data-config-form-field-id'] = fieldId
+      }
       if (fieldErrors.length > 0)
         componentProps['aria-describedby'] = mergeAriaTokens(componentProps['aria-describedby'], errorId)
 

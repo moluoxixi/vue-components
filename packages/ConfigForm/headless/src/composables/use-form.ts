@@ -10,13 +10,13 @@ import type {
   UseFormOptions,
   UseFormReturn,
 } from '../types'
-import type { ControllerNode } from '../types/controller-internal'
+import type { ControllerDefinitionCheck, ControllerNode } from '../types/controller-internal'
 import { computed, getCurrentScope, isReactive, isReadonly, isShallow, markRaw, onScopeDispose, readonly, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import { createFormSession } from '../services/controller'
 import { deriveControllerValueSchema } from '../services/controller-scope'
 import { createControllerState } from '../services/controller-state'
 import { cloneControllerValue, equalControllerValues, protectFormValues } from '../services/controller-values'
-import { combine, createFieldBinding, formPolicy, indexFieldStates, resolveFormFields } from '../services/form-fields'
+import { combine, createFieldBinding, formPolicy, indexFieldStates, matchesFormPolicy, resolveFormFields } from '../services/form-fields'
 import { resolveConfigFormCondition } from '../utils'
 
 /** One form owns one value ref. Rendering and hand-written controls share the same session. */
@@ -58,6 +58,7 @@ export function useForm<T extends ConfigFormValues = ConfigFormValues>(
     fields: readFields,
     isManualRoot: field => manual.has(field),
     flushRegistrations,
+    syncDefinition,
     getContainerState,
     valueSchema: tree.value.schema,
     readonly: readonlyCondition,
@@ -112,6 +113,20 @@ export function useForm<T extends ConfigFormValues = ConfigFormValues>(
       session.updateValueSchema(tree.value.schema)
     else
       session.initializeDefaults(manual)
+  }
+
+  // 普通数组和浅响应式 slots 的原地修改不会触发 watch，主动校验时也要核对跨字段联动。
+  function syncDefinition(mode?: ControllerDefinitionCheck) {
+    flushRegistrations()
+    const { fields, schema } = definition.value
+    if (disposed || (!schema && !fields.length && !policy.rules.length))
+      return
+    const current = resolveFormFields(fields, schema, manual)
+    if (mode === 'structure' && equalControllerValues(current.schema ?? deriveControllerValueSchema(current.fields), state.schema))
+      return
+    const target = typeof mode === 'object' ? mode.target : undefined
+    if (!matchesFormPolicy(policy, current.fields, current.schema, target))
+      updateDefinition(fields, schema)
   }
 
   function updateDefinition(fields: ControllerNode<T>[], schema?: ConfigFormValueSchema) {
@@ -247,7 +262,7 @@ export function useForm<T extends ConfigFormValues = ConfigFormValues>(
       const prior = manual.get(target)
       const next = { ...prior, ...rules }
       if (!prior || !equalControllerValues(prior, next)) {
-        const pending = state.submitting || state.validating.size > 0
+        const pending = state.submitting || session.pendingValidation
         const current = pending || supplied.reactions ? fields.value(target)?.state.field : undefined
         const reactionsChanged = supplied.reactions && !equalControllerValues(current?.reactions ?? [], supplied.reactions)
         if (pending && (!current || Object.entries(rules).some(([key, value]) =>
@@ -268,7 +283,7 @@ export function useForm<T extends ConfigFormValues = ConfigFormValues>(
       ? fields.value(target)?.state
       : undefined
     const key = root?.valuePath.length === 1 && manual.has(root.field.field) ? root.field.field : target
-    return createFieldBinding(actions, state, target, () => fields.value(key), options)
+    return createFieldBinding(actions, state, target, () => fields.value(key), options, session.validateBlur)
   }
 
   function connectRenderer(next: FormRendererOptions<T>) {
@@ -305,7 +320,7 @@ export function useForm<T extends ConfigFormValues = ConfigFormValues>(
     dispose,
     getInstanceKey: address => fields.value(address)?.state.instanceKey ?? actions.getInstanceKey(address),
     getContainerState,
-    fields: computed(() => definition.value.fields),
+    fields: computed(() => [...definition.value.fields]),
     updateValueSchema: schema => updateDefinition(declared(), schema),
     valueSchema: computed(() => {
       flushRegistrations()
@@ -350,7 +365,7 @@ export function useForm<T extends ConfigFormValues = ConfigFormValues>(
     },
     handleSubmit: save => (event) => {
       event?.preventDefault()
-      flushRegistrations()
+      syncDefinition()
       return session.submit(save)
     },
   }
