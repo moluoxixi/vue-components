@@ -96,6 +96,98 @@ describe('configFormRenderer design and preview modes', () => {
     expect(cleanups[0]).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['field', 'component'])('keeps only current registrations when a %s reorder is undone', async (kind) => {
+    const node = (id: string) => kind === 'field' ? { id, field: id, component: Input } : { id, component: Host }
+    const first = node('first')
+    const second = node('second')
+    const fields = shallowRef([first, second])
+    const active = new Map<ConfigFormRuntimeNodeMetadata, HTMLElement>()
+    const wrapper = mount(ConfigFormRenderer as Component, {
+      props: {
+        form: useForm({ initialValues: {}, fields: () => fields.value }),
+        mode: 'design',
+        editor: {
+          registerNode(metadata: ConfigFormRuntimeNodeMetadata, element: HTMLElement) {
+            active.set(metadata, element)
+            return () => active.delete(metadata)
+          },
+        },
+      },
+    })
+
+    for (const order of [[second, first], [first, second], [second], [first]]) {
+      fields.value = order
+      await nextTick()
+      expect(active.size).toBe(order.length)
+      for (const [metadata, element] of active) {
+        expect(element.dataset.configNodeId).toBe(metadata.nodeId)
+        expect(element.dataset.configPath).toBe(metadata.path)
+        expect(element).toBe(wrapper.get(`[data-config-node-id="${metadata.nodeId}"]`).element)
+      }
+    }
+    wrapper.unmount()
+    expect(active.size).toBe(0)
+  })
+
+  it('keeps a transparent component and its child registered on their shared root element', () => {
+    const Transparent = defineComponent({
+      inheritAttrs: false,
+      setup: (_, { slots }) => () => slots.default?.()[0],
+    })
+    const active = new Map<string, HTMLElement>()
+    const wrapper = mount(ConfigFormRenderer as Component, {
+      props: {
+        inline: true,
+        mode: 'design',
+        form: useForm({ initialValues: {}, fields: [{
+          id: 'wrapper',
+          component: Transparent,
+          slots: { default: { id: 'content', component: 'button' } },
+        }] }),
+        editor: {
+          registerNode(metadata: ConfigFormRuntimeNodeMetadata, element: HTMLElement) {
+            active.set(metadata.nodeId, element)
+            return () => active.delete(metadata.nodeId)
+          },
+        },
+      },
+    })
+    const button = wrapper.get('button').element
+    expect(active.get('wrapper')).toBe(button)
+    expect(active.get('content')).toBe(button)
+    wrapper.unmount()
+    expect(active.size).toBe(0)
+  })
+
+  it('retires the previous owner of a reused cell without dropping other row instances', async () => {
+    const template = (id: string) => ({
+      id: 'rows',
+      component: 'section',
+      valueScope: { kind: 'array' as const, field: 'rows' },
+      slots: { default: [{ id, component: 'button', props: { key: 'action' } }] },
+    })
+    const fields = shallowRef([template('old')])
+    const active = new Set<ConfigFormRuntimeNodeMetadata>()
+    const wrapper = mount(ConfigFormRenderer as Component, {
+      props: {
+        form: useForm({ initialValues: { rows: [{}, {}] }, fields: () => fields.value }),
+        editor: {
+          registerNode(metadata: ConfigFormRuntimeNodeMetadata) { active.add(metadata) },
+          unregisterNode(metadata: ConfigFormRuntimeNodeMetadata) { active.delete(metadata) },
+        },
+      },
+    })
+    const actions = () => [...active].filter(node => node.scope?.length)
+    const rows = actions().map(node => node.scope![0]!.rowId)
+    expect(new Set(rows).size).toBe(2)
+    fields.value = [template('next')]
+    await nextTick()
+    expect(actions().map(node => node.nodeId)).toEqual(['next', 'next'])
+    expect(actions().map(node => node.scope![0]!.rowId)).toEqual(rows)
+    wrapper.unmount()
+    expect(active.size).toBe(0)
+  })
+
   it('cleans old registrations before registering nodes with a replacement editor bridge', async () => {
     const firstCleanup = vi.fn()
     const secondCleanup = vi.fn()

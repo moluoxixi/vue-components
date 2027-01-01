@@ -91,19 +91,36 @@ export async function response(page: Page, probe: Probe, act: () => Promise<void
       preview: 'click',
       handoff: 'click',
     }[probe.kind]
+    // A drag can start on the parent toolbar and finish inside the same-origin canvas.
+    const child = probe.kind === 'candidate' || probe.kind === 'drop'
+      ? document.querySelector<HTMLIFrameElement>(canvas)?.contentWindow
+      : undefined
+    const listeners = new AbortController()
+    const options = { capture: true, signal: listeners.signal }
+    let raf = 0
+    let timeout = 0
+    const stop = () => {
+      listeners.abort()
+      clearTimeout(timeout)
+      cancelAnimationFrame(raf)
+    }
     const result = new Promise<{ start: number, ms: number }>((resolve, reject) => {
-      let raf = 0
-      let timeout = 0
       const start = (input: Event) => {
         if (!input.isTrusted || (probe.kind === 'candidate' && !((input as PointerEvent).buttons & 1)))
           return
-        removeEventListener(event, start, true)
+        const source = input.currentTarget as Window
+        const timestamp = input.timeStamp + (source.performance.timeOrigin - performance.timeOrigin)
+        // Some automated WebKit events use a native clock. Only fall back to
+        // trusted event capture if the timestamp is outside the page lifetime.
+        const captured = performance.now()
+        const at = timestamp >= 0 && timestamp <= captured ? timestamp : captured
+        listeners.abort()
         let seen = false
         const check = () => {
           const current = ready()
           if (seen && current) {
             clearTimeout(timeout)
-            resolve({ start: input.timeStamp, ms: performance.now() - input.timeStamp })
+            resolve({ start: at, ms: performance.now() - at })
           }
           else {
             seen = current
@@ -112,18 +129,22 @@ export async function response(page: Page, probe: Probe, act: () => Promise<void
         }
         raf = requestAnimationFrame(check)
       }
-      addEventListener(event, start, true)
+      window.addEventListener(event, start, options)
+      child?.addEventListener(event, start, options)
       timeout = window.setTimeout(() => {
-        removeEventListener(event, start, true)
-        cancelAnimationFrame(raf)
+        stop()
         reject(new Error(`${probe.kind}: missing trusted ${event} or runtime transition`))
       }, 60_000)
     })
-    return { result }
+    return { result, stop }
   }, { canvas, preview, node, viewer, probe })
   try {
     await act()
     return await meter.evaluate(({ result }) => result)
+  }
+  catch (error) {
+    await meter.evaluate(({ stop }) => stop())
+    throw error
   }
   finally {
     await meter.dispose()
@@ -132,8 +153,11 @@ export async function response(page: Page, probe: Probe, act: () => Promise<void
 
 // Sample only a continuous pointer sweep. The gap spent waiting for the
 // candidate, the mouse-up assertion and Playwright calls outside it are excluded.
-export async function dragFrames(page: Page, x: number, y: number) {
-  const meter = await page.evaluateHandle(() => {
+export async function dragFrames(page: Page, move: () => Promise<void>) {
+  const meter = await page.evaluateHandle((canvas) => {
+    const child = document.querySelector<HTMLIFrameElement>(canvas)?.contentWindow
+    const listeners = new AbortController()
+    const options = { capture: true, signal: listeners.signal }
     const frames: number[] = []
     const moves: number[] = []
     const onMove = (event: PointerEvent) => {
@@ -146,19 +170,24 @@ export async function dragFrames(page: Page, x: number, y: number) {
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
-    addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointermove', onMove, options)
+    child?.addEventListener('pointermove', onMove, options)
     return {
       finish() {
         cancelAnimationFrame(raf)
-        removeEventListener('pointermove', onMove, true)
+        listeners.abort()
         const active = frames.filter(time => time >= moves[0]! && time <= moves.at(-1)!)
         return { moves: moves.length, intervals: active.slice(1).map((time, index) => time - active[index]!) }
       },
     }
-  })
+  }, canvas)
   try {
-    await page.mouse.move(x, y, { steps: 24 })
+    await move()
     return await meter.evaluate(meter => meter.finish())
+  }
+  catch (error) {
+    await meter.evaluate(meter => meter.finish())
+    throw error
   }
   finally {
     await meter.dispose()
